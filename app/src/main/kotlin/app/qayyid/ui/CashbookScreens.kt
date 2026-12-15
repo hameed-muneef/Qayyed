@@ -1074,7 +1074,7 @@ internal fun CashDateGroupedLedger(
                         dayTotal()
                     }
                 }
-                cardExclusionNotes(dayExcluded)?.let { note ->
+                exclusionNotes(dayExcluded, S::dayExcludedNoRate, S::dayExcludedTooLarge)?.let { note ->
                     CashLedgerExclusionNote(note, c.text3, 10.5.sp, Modifier
                         .align(Alignment.End).padding(horizontal = 4.dp).testTag("cash_day_exclusions"))
                 }
@@ -1124,8 +1124,6 @@ internal fun CashDateGroupedLedger(
                                         color = if (item.cancelled) c.text2 else c.text,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("cash_row_title_" + item.id),
                                     )
                                     Text(

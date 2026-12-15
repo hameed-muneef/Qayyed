@@ -53,7 +53,10 @@ class CashLedgerExclusionTest {
             layout.getLineBottom(last) > layout.size.height + 1f || layout.didOverflowWidth
     }
 
-    private fun verify(rate: Long?, foreignMinor: Long, cause: ExclusionCause, expectedNote: String, scale: Float = 1f) {
+    private fun verify(case: String, rate: Long?, foreignMinor: Long, cause: ExclusionCause, scale: Float = 1f, expectStack: Boolean = false) {
+        val name = S.currencyShort("USD")
+        val expectedNote = if (rate == null) S.excludedNoRate(name) else S.excludedTooLarge(name)
+        val dayNote = if (rate == null) S.dayExcludedNoRate(name) else S.dayExcludedTooLarge(name)
         val base = "YER"
         val included = CashItem("base", CashKind.INCOME, CashSource.MANUAL, S.cashIncomeWord, base, 10_000L, "2026-12-01")
         val excluded = included.copy(id = "foreign", currency = "USD", amountMinor = foreignMinor, category = "بضاعة مستوردة")
@@ -61,7 +64,10 @@ class CashLedgerExclusionTest {
         val converted = cashRowsInBase(listOf(included, excluded), base)
         assertEquals(listOf(included, excluded), converted.items)
         assertEquals(listOf(excluded to cause), converted.rejected)
-        if (rate != null) assertFalse(expectedNote.contains(S.noRateShort))
+        if (rate != null) {
+            assertFalse(expectedNote.contains(S.noRateShort))
+            assertFalse(dayNote.contains(S.noRateShort))
+        }
         rule.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
@@ -75,14 +81,14 @@ class CashLedgerExclusionTest {
             }
         }
         rule.onNodeWithTag("cash_day_amount", useUnmergedTree = true).assertIsDisplayed().assertTextEquals(dayNetText(10_000L, base))
-        rule.onNodeWithTag("cash_day_exclusions", useUnmergedTree = true).assertIsDisplayed().assertTextEquals(expectedNote)
+        rule.onNodeWithTag("cash_day_exclusions", useUnmergedTree = true).assertIsDisplayed().assertTextEquals(dayNote)
         rule.onNodeWithTag("cash_row_amount_foreign", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             .assertTextEquals(formatMoney(foreignMinor, "USD"))
         val stack = rule.onNodeWithTag("cash_row_stacked_foreign", useUnmergedTree = true)
-        if (rate != null || scale > 1f) stack.assertExists() else stack.assertDoesNotExist()
+        if (expectStack) stack.assertExists() else stack.assertDoesNotExist()
         val rowNote = rule.onNodeWithTag("cash_row_exclusion_foreign", useUnmergedTree = true)
         rowNote.performScrollTo().assertIsDisplayed().assertTextEquals(expectedNote)
-        val caseName = "fx_cash_row_" + cause.name.lowercase() + if (scale > 1f) "_font2" else ""
+        val caseName = "fx_cash_row_" + case + if (scale > 1f) "_font2" else ""
         captureFxExclusionEvidence(caseName, rule.onNodeWithTag("fx_cash_rows_capture").captureToImage().asAndroidBitmap())
         val titleLayouts = mutableListOf<TextLayoutResult>()
         rule.onNodeWithTag("cash_row_title_foreign", useUnmergedTree = true)
@@ -102,15 +108,25 @@ class CashLedgerExclusionTest {
         }
     }
 
-    @Test fun aRowThatCouldNotConvertWithARateKeepsItsAmountAndDoesNotSayNoRate() =
-        verify(2_000_000L, Long.MAX_VALUE, ExclusionCause.CONVERSION_OVERFLOW, S.excludedTooLarge(S.currencyShort("USD")))
-
     @Test fun aRowWithoutARateKeepsItsAmountAndNamesTheMissingRate() =
-        verify(null, 1_990L, ExclusionCause.NO_RATE, S.excludedNoRate(S.currencyShort("USD")))
+        verify("no_rate", null, 1_990L, ExclusionCause.NO_RATE)
+
+    @Test fun aMissingRateRowKeepsItsTitleAndAmountAtFontScaleTwo() =
+        verify("no_rate", null, 1_990L, ExclusionCause.NO_RATE, scale = 2f, expectStack = true)
+
+    @Test fun aRowThatCouldNotConvertWithARateKeepsItsAmountAndDoesNotSayNoRate() =
+        verify("conversion_overflow", Long.MAX_VALUE, 2_000_000L, ExclusionCause.CONVERSION_OVERFLOW)
+
+    @Test fun aConversionOverflowRowKeepsItsTitleAndAmountAtFontScaleTwo() =
+        verify("conversion_overflow", Long.MAX_VALUE, 2_000_000L, ExclusionCause.CONVERSION_OVERFLOW,
+            scale = 2f, expectStack = true)
+
+    @Test fun anExtremeAmountStacksBeforeTakingWidthFromTheTitle() =
+        verify("extreme_amount", 2_000_000L, Long.MAX_VALUE, ExclusionCause.CONVERSION_OVERFLOW, expectStack = true)
 
     @Test fun longReasonDoesNotSqueezeTheTransactionAtFontScaleTwo() =
-        verify(2_000_000L, Long.MAX_VALUE, ExclusionCause.CONVERSION_OVERFLOW,
-            S.excludedTooLarge(S.currencyShort("USD")), scale = 2f)
+        verify("extreme_amount", 2_000_000L, Long.MAX_VALUE, ExclusionCause.CONVERSION_OVERFLOW,
+            scale = 2f, expectStack = true)
 
     @Test fun aClippedTwoLineNoteOpensTheCompleteSentenceAtFontScaleTwo() {
         val note = S.excludedTooLarge(S.currencyShort("USD"))
