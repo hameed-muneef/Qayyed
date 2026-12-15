@@ -1071,6 +1071,7 @@ object S {
     const val csvImportPick = "اختيار ملف"
     const val csvImportPickHint = "اختر ملف CSV فيه أعمدة: الاسم، الهاتف، النوع، العملة، المبلغ، التاريخ، ملاحظة. لا شيء يُكتب في الدفتر من هذه الشاشة."
     const val csvImportFailed = "لم يُقرأ الملف."
+    fun csvImportEncoding(name: String) = "قُرئ الملف بترميز " + name
     const val csvImportNoHeader = "لم أتعرّف على سطر العناوين، فقرأت الملف بترتيب الأعمدة المعتاد."
     fun csvImportCounts(good: Int, bad: Int, ask: Int) = "مقروء: " + good + " · مرفوض: " + bad + " · يحتاج اختيارًا: " + ask
     fun csvImportLine(line: Int, date: String) = "سطر " + line + " · " + date

@@ -39,6 +39,10 @@ import kotlinx.coroutines.withContext
  * entry, so a wrong import is undone by reversing entries ONE BY ONE - there is no undo. That is why the write, when it comes, has
  * to sit behind a preview the merchant has actually read, in one transaction, on his own press.
  *
+ * The file is decoded before it is read ([CsvText]), and the encoding it was read in is named on screen when it is not UTF-8: a
+ * merchant whose Arabic names came out wrong, or whose file was refused, needs to know it was the file's code page and not his
+ * typing. A file that is neither UTF-8 nor the Windows Arabic code page is refused with that line, never read as noise.
+ *
  * What it shows, per row, is the three answers [CsvImportMatch] can give: this row joins that customer (named), this row would
  * create a new customer, or this row could be more than one customer and he has to say which. A row the reader refused is shown
  * with its Excel line number and the reason, never dropped: a file that silently loses three rows is worse than one that refuses
@@ -52,21 +56,27 @@ fun CsvImportPreviewScreen(snap: Snapshot, onBack: () -> Unit) {
     var parsed by remember { mutableStateOf<CsvImport.File?>(null) }
     var matches by remember { mutableStateOf<List<CsvImportMatch.Match>>(emptyList()) }
     var message by remember { mutableStateOf<String?>(null) }
+    // Which code page the file was read in, when it was not UTF-8: said on screen, because the merchant has to be able to tell a
+    // file problem from his own typing.
+    var encoding by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
         message = null
         scope.launch {
-            val text = withContext(Dispatchers.IO) {
+            val decoded = withContext(Dispatchers.IO) {
                 runCatching {
-                    ctx.contentResolver.openInputStream(uri)?.use { CsvText.decode(it.readBytes())?.first }
+                    ctx.contentResolver.openInputStream(uri)?.use { CsvText.decode(it.readBytes()) }
                 }.getOrNull()
             }
-            if (text == null) {
+            if (decoded == null) {
                 busy = false
+                encoding = null
                 message = S.csvImportFailed
                 return@launch
             }
+            val text = decoded.first
+            encoding = decoded.second
             val f = CsvImport.parse(text)
             val book = snap.parties.filter { it.archivedAt == null }
                 .map { CsvImportMatch.Party(it.id, it.name, it.phone) }
@@ -83,6 +93,9 @@ fun CsvImportPreviewScreen(snap: Snapshot, onBack: () -> Unit) {
                 picker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/vnd.ms-excel"))
             }
             message?.let { Text(it, fontSize = 13.sp, modifier = Modifier.testTag("csv_import_message")) }
+            encoding?.takeIf { it != "UTF-8" }?.let {
+                Text(S.csvImportEncoding(it), fontSize = 12.sp, modifier = Modifier.testTag("csv_import_encoding"))
+            }
             val f = parsed
             if (f != null) {
                 val good = matches.count { it.row.ok }
