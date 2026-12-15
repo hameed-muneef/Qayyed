@@ -270,25 +270,10 @@ fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.MORE -> S.more
 }
 
-/**
- * The tabs a book has: the same five in both books. The personal book has every feature the business book has, and only its names differ
- * (they live in [P]); the owner's decision, 2026-12-07. Which tabs a mode has is still this one function, so a future difference has one
- * place to live.
- */
-fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> {
-    val bar = if (mode == Mode.PERSONAL)
-        // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
-        // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
-        listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
-    else
-        // The business bar: الرئيسية · الديون · الصندوق · بحث · المزيد (settled structure, 13 Dec 2026). «بحث» takes the place of the
-        // two role tabs because the role filter lives inside that screen now.
-        listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
-    // One condition, applied to both bars, and kept apart from the shape of each bar on purpose: a book with its cashbook switched
-    // off never offers the tab, so the bar cannot open a screen the book does not have. The switch is PER BOOK (Prefs.k), which is
-    // why this reads the caller's own book's value and not a shared one.
-    return bar.filter { it != MainTab.CASHBOOK || cashbookEnabled }
-}
+/** Both books share five destinations when Cashbook is enabled in that book. */
+fun tabsFor(@Suppress("UNUSED_PARAMETER") mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> =
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
+        .filter { it != MainTab.CASHBOOK || cashbookEnabled }
 
 @Composable
 fun MainScaffold(
@@ -356,7 +341,7 @@ fun MainScaffold(
                 // The row decides the side: a «دين عليك» row is the shop's own debt, and opening it on the receivable side
                 // showed the merchant a profile whose actions were the other direction's. The «عملية جديدة» button is the tab's own,
                 // and it opens the form on the side the visible view names.
-                MainTab.DEBTS -> DebtsScreen(snap, onParty = { id, side -> onParty(id, side) }, onNewTx = onNewTxSide)
+                MainTab.DEBTS -> DebtsScreen(snap, onParty = { id, side -> onParty(id, side) }, onNewTx = onNewTxSide, onAddParty = onAddParty)
                 // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
                 MainTab.CASHBOOK -> {}
                 MainTab.PEOPLE -> PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, onSearchFocus = { listSearchFocused = it })
@@ -3227,12 +3212,20 @@ internal fun tabOpenTotals(snap: Snapshot, partyIds: List<String>, side: Side): 
     }
 
 @Composable
-fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {}) {
+fun DebtsScreen(
+    snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {},
+    /** The personal book's third view is the one people list, so the tab passes its add action down to that list. */
+    onAddParty: (Side) -> Unit = {},
+) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
-    // true = «دين لك» (people who owe the shop), false = «دين عليك» (people the shop owes).
-    var mine by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
-    val side = if (mine) Side.RECEIVABLE else Side.PAYABLE
+    // Which view the tab shows: «دين لك» (people who owe the shop), «دين عليك» (people the shop owes), and in a personal book the one
+    // people list as a third view. «الأشخاص» is a segment here and not a bar tab (Hameed, 14 Dec 2026), so this is where the people
+    // list lives. A saved "people" falls back to «دين لك» in a business book, so a stale index can
+    // never draw the personal list there.
+    var viewKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("mine") }
+    val view = if (!personal && viewKey == "people") "mine" else viewKey
+    val side = if (view == "onme") Side.PAYABLE else Side.RECEIVABLE
     // Both figures are built from the live parties of the side: an archived party is out of every other list and every other
     // figure in the app, and this tab listed it (a restore can bring back an archived party that still holds an open debt).
     // The same function the rows below are built from, so the figure above them is their sum and cannot drift from it.
@@ -3252,51 +3245,64 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, 
         TopBar(S.debts, null)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             androidx.compose.material3.FilterChip(
-                selected = mine, onClick = { mine = true },
+                selected = view == "mine", onClick = { viewKey = "mine" },
                 label = { Text(S.debtForMeTab, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).testTag("debts_view_mine"),
             )
             androidx.compose.material3.FilterChip(
-                selected = !mine, onClick = { mine = false },
+                selected = view == "onme", onClick = { viewKey = "onme" },
                 label = { Text(S.debtOnMeTab, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).testTag("debts_view_on_me"),
             )
+            // The third view, in the personal book only, in his own word for the list.
+            if (personal) androidx.compose.material3.FilterChip(
+                selected = view == "people", onClick = { viewKey = "people" },
+                label = { Text(P.people, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).testTag("debts_view_people"),
+            )
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // Every currency with either an open total or a credit, not only the ones with an open total: a currency where the shop holds
-            // only a credit never reached this summary, so the merchant was told nothing about money sitting with a supplier.
-            for (c in debtsSummaryCurrencies(totals, credits)) {
-                val v = totals.firstOrNull { it.first == c }?.second
-                if (v != null && v != 0L) {
-                    Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
-                        // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
-                        Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
-                            color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.testTag("debts_total_value_" + c))
+        // The people view has no direction, so its list has no directional total or new-operation button.
+        if (view != "people") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Every currency with either an open total or a credit, not only the ones with an open total: a currency where the shop holds
+                // only a credit never reached this summary, so the merchant was told nothing about money sitting with a supplier.
+                for (c in debtsSummaryCurrencies(totals, credits)) {
+                    val v = totals.firstOrNull { it.first == c }?.second
+                    if (v != null && v != 0L) {
+                        Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
+                            // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
+                            Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
+                                color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.testTag("debts_total_value_" + c))
+                        }
                     }
-                }
-                credits.firstOrNull { it.first == c }?.let { (_, credit) ->
-                    if (credit != 0L) {
-                        Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
-                            // The book's own word for a credit: the personal book says «لهم دين», the work book the owner's «رصيد زائد» for a
-                            // credit under a debt header. The personal label on a shop's supplier read as more money owed rather than money
-                            // already paid.
-                            Text(debtsCreditLabel(personal), color = t.textSecondary, fontSize = 11.sp)
-                            Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
-                                modifier = Modifier.testTag("debts_credit_value_" + c))
+                    credits.firstOrNull { it.first == c }?.let { (_, credit) ->
+                        if (credit != 0L) {
+                            Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                                // The book's own word for a credit: the personal book says «لهم دين», the work book the owner's «رصيد زائد» for a
+                                // credit under a debt header. The personal label on a shop's supplier read as more money owed rather than money
+                                // already paid.
+                                Text(debtsCreditLabel(personal), color = t.textSecondary, fontSize = 11.sp)
+                                Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
+                                    modifier = Modifier.testTag("debts_credit_value_" + c))
+                            }
                         }
                     }
                 }
+                if (debtsSummaryCurrencies(totals, credits).isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
             }
-            if (debtsSummaryCurrencies(totals, credits).isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
+            // «+ عملية جديدة» inside the debts tab, in both keys, starting from the key's own direction: under «دين لك» it opens the
+            // person picker already on the receivable side, under «دين عليك» on the payable side. It never asks the type again, which is
+            // the same rule the new-operation screen follows for the type it was opened with, and this tab is the one place the owner
+            // asked for the action and did not have it.
+            BigButton(S.newTx, "debts_new_tx", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { onNewTx(side) }
         }
-        // «+ عملية جديدة» inside the debts tab, in both keys, starting from the key's own direction: under «دين لك» it opens the
-        // person picker already on the receivable side, under «دين عليك» on the payable side. It never asks the type again, which is
-        // the same rule the new-operation screen follows for the type it was opened with, and this tab is the one place the owner
-        // asked for the action and did not have it.
-        BigButton(S.newTx, "debts_new_tx", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { onNewTx(side) }
-        if (mine) {
+        if (view == "people") {
+            // The personal book's one people list, drawn as the tab's third view: its own app bar is off, because the tab's bar and the
+            // segments above it are the header and the list is the body.
+            Box(Modifier.weight(1f)) { PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, withTopBar = false) }
+        } else if (view == "mine") {
             // The collection surface, unchanged: every control it had is inside this view.
             Box(Modifier.weight(1f)) { CollectionScreen(snap, { id -> onParty(id, Side.RECEIVABLE) }, withTopBar = false) }
         } else {

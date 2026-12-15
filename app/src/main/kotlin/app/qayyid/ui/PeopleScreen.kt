@@ -70,7 +70,9 @@ internal fun peopleNotesUnderRow(fontScale: Float): Boolean = fontScale > 1.3f
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> Unit, onSearchFocus: (Boolean) -> Unit = {}) {
+fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> Unit, onSearchFocus: (Boolean) -> Unit = {},
+    /** «ديون» nests this list as its third view in a personal book, so the app bar is drawn once, at the top of the tab, not again here. */
+    withTopBar: Boolean = true) {
     val t = LocalTokens.current
     var query by remember { mutableStateOf("") }
     // all, owes (he owes me), owed (I owe him), settled
@@ -144,7 +146,7 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
         }
     }.map { it.first }
     Column(Modifier.fillMaxSize()) {
-        TopBar(P.people, null)
+        if (withTopBar) TopBar(P.people, null)
         if (all.isEmpty()) {
             // The one-currency control is a mode indicator, not a data row: it stays on the empty list so a person who turned the
             // view on can see that it is on, and turn it off, before there is anything to count.
