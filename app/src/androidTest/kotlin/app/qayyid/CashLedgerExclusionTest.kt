@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
@@ -13,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -25,6 +27,7 @@ import app.qayyid.data.CashItem
 import app.qayyid.data.CashKind
 import app.qayyid.data.CashSource
 import app.qayyid.ui.CashDateGroupedLedger
+import app.qayyid.ui.CashLedgerExclusionNote
 import app.qayyid.ui.ExclusionCause
 import app.qayyid.ui.OneCurrencyView
 import app.qayyid.ui.QayyidTheme
@@ -34,12 +37,21 @@ import app.qayyid.ui.formatMoney
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class CashLedgerExclusionTest {
     @get:Rule val rule = createComposeRule()
     @After fun reset() = OneCurrencyView.clear()
+
+    private fun clipped(layout: TextLayoutResult): Boolean {
+        val last = layout.lineCount - 1
+        check(last >= 0) { "No line was laid out" }
+        return (0..last).any { layout.isLineEllipsized(it) } ||
+            layout.getLineEnd(last) < layout.layoutInput.text.length ||
+            layout.getLineBottom(last) > layout.size.height + 1f || layout.didOverflowWidth
+    }
 
     private fun verify(rate: Long?, foreignMinor: Long, cause: ExclusionCause, expectedNote: String, scale: Float = 1f) {
         val base = "YER"
@@ -76,10 +88,10 @@ class CashLedgerExclusionTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(titleLayouts) }
         val titleLayout = titleLayouts.single()
         println("cash row scale=$scale title size=${titleLayout.size} constraint=${titleLayout.layoutInput.constraints} lines=${titleLayout.lineCount}")
-        assertFalse("The note must not squeeze the transaction label", titleLayout.hasVisualOverflow)
+        assertFalse("The note must not squeeze the transaction label", clipped(titleLayout))
         val noteLayouts = mutableListOf<TextLayoutResult>()
         rowNote.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(noteLayouts) }
-        if (noteLayouts.single().hasVisualOverflow) {
+        if (clipped(noteLayouts.single())) {
             check(scale > 1f) { "The ordinary-font note must fit without truncation" }
             rowNote.performClick()
             val full = rule.onNodeWithTag("cash_exclusion_full", useUnmergedTree = true)
@@ -97,4 +109,28 @@ class CashLedgerExclusionTest {
     @Test fun longReasonDoesNotSqueezeTheTransactionAtFontScaleTwo() =
         verify(2_000_000L, Long.MAX_VALUE, ExclusionCause.CONVERSION_OVERFLOW,
             S.excludedTooLarge(S.currencyShort("USD")), scale = 2f)
+
+    @Test fun aClippedTwoLineNoteOpensTheCompleteSentenceAtFontScaleTwo() {
+        val note = S.excludedTooLarge(S.currencyShort("USD"))
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                QayyidTheme {
+                    Box(Modifier.width(160.dp)) {
+                        CashLedgerExclusionNote(note, Color.Black, 11.sp, Modifier.testTag("fx_tap_preview"))
+                    }
+                }
+            }
+        }
+        val preview = rule.onNodeWithTag("fx_tap_preview", useUnmergedTree = true).assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        preview.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals("the preview may use at most two lines", 2, layout.lineCount)
+        assertTrue("this narrow fixture must need the full-text fallback", layout.isLineEllipsized(1))
+        preview.performClick()
+        val full = rule.onNodeWithTag("cash_exclusion_full", useUnmergedTree = true)
+        full.assertIsDisplayed().assertTextEquals(note)
+        captureFxExclusionEvidence("fx_cash_row_font2_tap_full", full.captureToImage().asAndroidBitmap())
+    }
 }

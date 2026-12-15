@@ -974,9 +974,18 @@ fun CashbookHomeCardBody(
     }
 }
 
+private fun cashExclusionTextIsClipped(layout: androidx.compose.ui.text.TextLayoutResult): Boolean {
+    val last = layout.lineCount - 1
+    if (last < 0) return false
+    // Compose reports a visual overflow even when an Arabic line's fractional bottom only rounds past its pixel box.
+    // Ellipsis, lost characters, or a line extending beyond that rounding pixel are actual truncation.
+    return layout.isLineEllipsized(last) || layout.getLineEnd(last) < layout.layoutInput.text.length ||
+        layout.getLineBottom(last) > layout.size.height + 1f || layout.didOverflowWidth
+}
+
 /** Keep a large-print note within two lines. Only a note that overflows opens the complete text on tap. */
 @Composable
-private fun CashLedgerExclusionNote(note: String, color: Color, size: TextUnit, modifier: Modifier = Modifier) {
+internal fun CashLedgerExclusionNote(note: String, color: Color, size: TextUnit, modifier: Modifier = Modifier) {
     val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
     var clipped by remember(note, large) { mutableStateOf(false) }
     var open by remember(note) { mutableStateOf(false) }
@@ -985,7 +994,7 @@ private fun CashLedgerExclusionNote(note: String, color: Color, size: TextUnit, 
         overflow = TextOverflow.Ellipsis,
         textAlign = androidx.compose.ui.text.style.TextAlign.End,
         modifier = if (clipped) modifier.clickable { open = true } else modifier,
-        onTextLayout = { clipped = it.hasVisualOverflow })
+        onTextLayout = { clipped = cashExclusionTextIsClipped(it) })
     if (open) QayyidDialog(
         onDismiss = { open = false }, title = S.cashbookTitle,
         confirmButton = { TextButton(onClick = { open = false }) { Text(S.back) } }, dismissButton = {},
@@ -1111,7 +1120,9 @@ internal fun CashDateGroupedLedger(
                                         color = if (item.cancelled) c.text2 else c.text,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = if (big) 2 else 1,
+                                        // An extraordinarily long unconverted figure still gets its existing amount width.
+                                        // Let the adjacent title wrap within its own column rather than lose its last word.
+                                        maxLines = if (big || exclusion?.cause == ExclusionCause.CONVERSION_OVERFLOW) 2 else 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("cash_row_title_" + item.id),
                                     )
