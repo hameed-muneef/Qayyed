@@ -177,6 +177,10 @@ class CurrencyDropdownTest {
             // GBP would fail here on a row that is drawn correctly. When this case is next touched, read the name node
             // (itemTag + "_label") instead of the row. It cannot change what the screen looks like; it only stops a future
             // selection change from producing a red that means nothing.
+            // The grey band that sat on the first row while the tick was on another currency was invisible to every assertion in
+            // this file, because a painted background is not in the semantics tree - it was found by looking at the shots. So
+            // whoever changes this control: read 01_currency_menu_entry_320 and 05_currency_menu_entry_font2 as well as running
+            // this case. The picture is the only proof that a row paints nothing.
             walk(rule.onNodeWithTag("fx_cur_$code", useUnmergedTree = true).fetchSemanticsNode())
             assertEquals("fx_cur_$code: the row does not read the whole name at 2.0", S.currencyName(code), shown.joinToString(" ").trim())
             val b = rule.onNodeWithTag("fx_cur_$code").getUnclippedBoundsInRoot()
