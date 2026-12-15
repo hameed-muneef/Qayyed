@@ -3096,6 +3096,9 @@ fun EntryDetailsScreen(
                     }
                 }
             }
+            // The receipt, on the transaction itself: a debt or a payment, not the party. A reversal has no receipt of its own -
+            // it is the cancellation of one - so it carries none.
+            if (e.type != "REVERSAL") ReceiptPhotoSection(e.id) { msg = it }
             if (e.type != "REVERSAL" && !cancelled) {
                 Text(S.cancelExplain, color = t.textSecondary, fontSize = 14.sp)
                 BigButton(S.cancelEntry, "cancel_entry", color = t.rust, onColor = t.onRust, enabled = !busy) { confirm = true }

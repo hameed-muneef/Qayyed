@@ -1043,6 +1043,18 @@ object S {
     /** The totals screen's own line for the money the shop is holding for its customers. Never part of what they owe it. */
     const val walletHeldByShop = "أرصدة العملاء عندك"
 
+    // ---- the photo of a receipt, on one debt or one payment ----
+    // Composed by the agent, for Hameed to reword: the app had no word for a receipt photo, and inventing one silently is worse
+    // than writing it here where he can see it and change it.
+    /** The heading over the photo on a transaction's screen. */
+    const val receiptPhoto = "صورة السند"
+    const val receiptAttach = "إرفاق صورة"
+    const val receiptRemove = "حذف الصورة"
+    const val receiptSaved = "حُفظت الصورة."
+    const val receiptRemoved = "حُذفت الصورة."
+    const val receiptTooBig = "الصورة كبيرة: الحد 8 ميجابايت. اختر صورة أصغر."
+    const val receiptFailed = "لم تُقرأ الصورة. جرّب صورة أخرى."
+
     // Shared box: the group a book's daily file is sent to. The app knows which files arrived on THIS phone and
     // nothing about what other phones sent, so every word here says only what it can prove.
     const val boxTitle = "مشاركة الدفتر"
