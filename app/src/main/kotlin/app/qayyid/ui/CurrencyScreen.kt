@@ -117,13 +117,14 @@ fun CurrenciesScreen(
             }
             SectionTitle(S.currencyDefaultMark)
             GroupCard {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    codes.forEach { code ->
-                        FilterChip(default == code, { if (code != default) onSetDefault(code) }, label = { Text(S.currencyName(code)) },
-                            shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(default == code),
-                            modifier = Modifier.testTag("default_$code"))
-                    }
-                }
+                CurrencyDropdown(
+                    codes = codes,
+                    selected = default,
+                    onSelect = onSetDefault,
+                    fieldTag = "default_field",
+                    itemTag = { "default_$it" },
+                    fillWidth = true,
+                )
             }
         }
     }
