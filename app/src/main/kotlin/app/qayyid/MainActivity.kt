@@ -1076,6 +1076,19 @@ fun QayyidRoot(
                     // refusal gets its own line from the same place.
                     toastIfErr(res)
                 }
+            },
+            // Editing and deleting the party on screen. Both writes are audited by the repository (old value, new value, the
+            // reason typed in the dialog), and the screen only closes the dialog when the write really landed: a refusal keeps
+            // it open over the merchant's own words instead of dropping what he typed.
+            onEditParty = { name, phone, reason, onSaved ->
+                io({ s.editParty(r.id, name, phone, reason) }, label = "editParty") { res, _ ->
+                    if (res is Result.Ok) onSaved() else toast(S.errLine((res as Result.Err).error))
+                }
+            },
+            onDeleteParty = { reason, onDeleted ->
+                io({ s.deleteParty(r.id, reason) }, label = "deleteParty") { res, _ ->
+                    if (res is Result.Ok) onDeleted() else toast(S.errLine((res as Result.Err).error))
+                }
             })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
             save = { debt, pid, side, cur, amt, note, dateIso, dueIso, key, done ->

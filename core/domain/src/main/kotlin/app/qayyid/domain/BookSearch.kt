@@ -33,7 +33,18 @@ object BookSearch {
         val currency: String,
         /** The merchant's own words: the description and the note, joined. Empty when he wrote none. */
         val words: String,
+        /**
+         * True when this record was cancelled: either it is the reversal row, or a reversal in the book names it. The book never
+         * edits or deletes an entry, so this is the only status an entry itself has, and it is what the status filter selects on.
+         */
+        val cancelled: Boolean = false,
     )
+
+    /**
+     * The status a transaction can be filtered by. Two states, because two are what the ledger has: an entry stands, or a reversal
+     * cancelled it. [ANY] is no filter.
+     */
+    enum class Status { ANY, ACTIVE, CANCELLED }
 
     /** A query read in the shapes it can have. [text] is normalised; the others are null when the query is not that shape. */
     class Query(
@@ -131,6 +142,16 @@ object BookSearch {
         q.isoDate?.let { if (it == record.date) return true }
         amountOf(q, Currencies.exponent(record.currency))?.let { if (it == record.amountMinor) return true }
         return false
+    }
+
+    /**
+     * A record matches the status filter. The amount half of "search by amount and status" is [matchesRecord]'s exact-amount rule,
+     * which was already there; this is the half that was missing.
+     */
+    fun matchesStatus(record: Record, status: Status): Boolean = when (status) {
+        Status.ANY -> true
+        Status.ACTIVE -> !record.cancelled
+        Status.CANCELLED -> record.cancelled
     }
 
     /** A party matches by name or by any part of the phone, exactly as the people search always has. */

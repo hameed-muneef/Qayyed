@@ -1834,13 +1834,30 @@ fun shareCaptionFor(name: String, side: Side): String =
     if (side == Side.RECEIVABLE) S.customerShareText(name) else S.supplierShareText(name)
 
 @Composable
-fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -> Unit, onPayment: () -> Unit, onEntry: (String) -> Unit, onBack: () -> Unit, onWalletDeposit: (currency: String, amountMinor: Long) -> Unit = { _, _ -> }) {
+fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -> Unit, onPayment: () -> Unit, onEntry: (String) -> Unit, onBack: () -> Unit, onWalletDeposit: (currency: String, amountMinor: Long) -> Unit = { _, _ -> }, onEditParty: (name: String, phone: String?, reason: String?, onSaved: () -> Unit) -> Unit, onDeleteParty: (reason: String?, onDeleted: () -> Unit) -> Unit) {
     val t = LocalTokens.current
     val p = snap.party(partyId)
     val customers = side == Side.RECEIVABLE
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(p?.name ?: "", onBack)
         if (p == null) return@Column
+        // Editing and deleting this customer. The repository has carried both since it was written - editParty and deleteParty,
+        // audited with the old value, the new value and a reason - and no screen offered them: the ledger's own sweep recorded
+        // "no control calls deleteParty", which also left the archive refusal unreadable. Two plain buttons at the top of the
+        // profile, because the tiles below are his money and this is the account itself.
+        var editOpen by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var deleteOpen by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().padding(20.dp, 6.dp, 20.dp, 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoftButton(if (isPersonalBook()) P.personEdit else S.customerEdit, "profile_edit", Modifier.weight(1f)) { editOpen = true }
+            SoftButton(if (isPersonalBook()) P.personDelete else S.customerDelete, "profile_delete", Modifier.weight(1f)) { deleteOpen = true }
+        }
+        // The delete is refused while money is still open on either side, and the refusal names the side, the amount and the
+        // currency: the sentence is composed from the snapshot before the dialog opens, so the merchant reads why it is blocked
+        // instead of tapping a button that fails.
+        if (editOpen) PartyEditDialog(p.name, p.phone, onDismiss = { editOpen = false },
+            onSave = { n, ph, rs -> onEditParty(n, ph, rs) { editOpen = false } })
+        if (deleteOpen) PartyDeleteDialog(p.name, archiveRefusalText(snap, partyId, snap.currencies), onDismiss = { deleteOpen = false },
+            onConfirm = { rs -> onDeleteParty(rs) { deleteOpen = false; onBack() } })
         val todayDate = app.qayyid.data.LocalClock.today()
         val todayIso = todayDate.toString()
         var pFrom by remember(partyId, side) { mutableStateOf("") }

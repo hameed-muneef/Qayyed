@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import app.qayyid.P
 import app.qayyid.S
 import app.qayyid.data.Snapshot
+import app.qayyid.domain.BookSearch
 import app.qayyid.domain.PersonSearch
 import app.qayyid.domain.Side
 import app.qayyid.domain.amountText
@@ -79,26 +80,15 @@ fun SearchScreen(
     // Empty query and null side: null means All. Both survive a rotation.
     var query by rememberSaveable { mutableStateOf("") }
     var role by rememberSaveable { mutableStateOf<Side?>(null) }
+    // The status filter for the records below, also survived: a search the merchant set up should not reset because the phone rotated.
+    var status by rememberSaveable { mutableStateOf(BookSearch.Status.ANY) }
 
     val rows = remember(snap, query, role) { searchRows(snap, query, role) }
     val totals = remember(rows) { openTotals(rows) }
-    // The records the same query finds: the merchant's own words on an entry, an exact amount, or a date. Empty query means no
-    // records at all, because a book-wide list of every entry is the ledger, not a search. Capped: a search is a way to find a row,
-    // and the first hundred is enough to do it on a phone. The rule itself is domain BookSearch, tested on the JVM.
-    val recordHits = remember(snap, query) {
-        val q = app.qayyid.domain.BookSearch.parse(query)
-        if (q.isEmpty) emptyList() else snap.entries.asSequence()
-            .map { e ->
-                app.qayyid.domain.BookSearch.Record(
-                    id = e.id, partyId = e.partyId, partyName = snap.party(e.partyId)?.name.orEmpty(),
-                    date = e.entryDate, amountMinor = e.amountMinor, currency = e.currency,
-                    words = e.description.orEmpty(),
-                )
-            }
-            .filter { app.qayyid.domain.BookSearch.matchesRecord(it, q) }
-            .take(100)
-            .toList()
-    }
+    // The records the same query finds: the merchant's own words on an entry, an exact amount, or a date, narrowed by the status
+    // chips under the role chips. Empty query means no records at all, because a book-wide list of every entry is the ledger, not a
+    // search. The rule itself is domain BookSearch plus the status reading in SearchRecords.kt, both tested on a plain JVM.
+    val recordHits = remember(snap, query, status) { searchRecordHits(snap, query, status) }
     val colours = MaterialTheme.colorScheme
 
     Column(Modifier.fillMaxSize().testTag("search_screen")) {
@@ -127,6 +117,27 @@ fun SearchScreen(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.testTag("search_role_" + id),
                 )
+            }
+        }
+        // The status chips: which of the records found are shown. They filter the records only, never the people under them, because
+        // a party is not cancelled - his entry is. Shown only when a query can find records at all, so an empty search screen does not
+        // carry a filter that has nothing to act on.
+        if (query.isNotBlank()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                searchStatusChips().forEach { (id, st, label) ->
+                    val selected = status == st
+                    FilterChip(
+                        selected = selected,
+                        onClick = { status = st },
+                        label = { Text(label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("search_status_" + id),
+                    )
+                }
             }
         }
         // Adding a person is permanent here: the bar no longer carries a customers tab and a suppliers tab, so «بحث» owns the
