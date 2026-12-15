@@ -110,7 +110,9 @@ fun PaymentAllocationScreen(
     // 49406908826). The space is DISPLAY ONLY - it is never parsed, stored, exported or asserted on, and every consumer of the drawn form is
     // a Text; anything that ever needs the characters themselves takes distributedFraction, not distributedText.
     val distributedFraction = "${formatMinor(distributed, view.payment.currency)} / ${formatMinor(view.payment.amountMinor, view.payment.currency)}"
-    val distributedText = distributedFraction.replace(" / ", " /\u200B")
+    // The break opportunity sits inside an ordinary space on EACH side of the slash. With one only after it, the bidi reordering of an RTL
+    // paragraph moved the single space to the far side and the pair read «1,500/ 0» at the largest text (the 2.0 picture, run 49430045294).
+    val distributedText = distributedFraction.replace(" / ", " \u200B/ \u200B")
 
     Column(Modifier.fillMaxSize().background(t.bg).testTag("alloc_root")) {
         // The one bar that asks for the wide title: «توزيع الدفعة على الديون» at twice the type does not fit beside the pill and the
@@ -137,7 +139,11 @@ fun PaymentAllocationScreen(
         // picture). The rows are what he acts on and the note is reference he can scroll to, so at that size the rows come first and
         // the note after them. Below it the summary carries the figures and stays where it was, above the rows.
         val summaryBlock: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 8.dp).testTag("alloc_fixed_total")) {
+        Column(
+            Modifier.fillMaxWidth().background(t.surface)
+                .padding(horizontal = 16.dp, vertical = if (bigFont) 4.dp else 8.dp)
+                .testTag("alloc_fixed_total"),
+        ) {
             // At the largest text size the fraction is drawn in the pinned summary above the pad, with the remaining figure, and the
             // label moves above it because the two cannot share a 320dp row at twice the type. Inside the scroll block it hung past
             // the viewport's bottom edge and the pinned line was painted over its lower half, so at 2.0 a merchant read a label with
@@ -219,11 +225,13 @@ fun PaymentAllocationScreen(
         if (bigFont) {
             // Both payment-level figures, pinned: the fraction the merchant is dividing and what is left of it. Neither can be cut by
             // the viewport or covered by the line below it, because neither is inside the scroll region.
-            Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                // The label above the fraction, not beside it: side by side the fraction was squeezed and the layout reported it cut
-                // sideways at both 320dp and 360dp (run 49406908826). Above it, the fraction has the whole width and the break opportunity
-                // in distributedText is what lets it wrap instead of losing a digit.
-                Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
+            // A few dp less padding around the block at the largest text: this is the height the debt rows get back. With the app's own
+            // Arabic copy the block had grown enough that on a 320dp phone at 2.0 the first row showed 9px of the list's 81 (run 49430045294),
+            // and the merchant had no debt on screen to allocate against without scrolling.
+            Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 2.dp)) {
+                // No «الموزع من الدفعة» line at the largest text: it was the tallest thing in this block that is not a number, and the pair
+                // reads without it - one figure distributed, one remaining, and the second one is already labelled «الباقي غير موزع».
+                // At ordinary text the label is where it was.
                 Text(
                     distributedText,
                     color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
