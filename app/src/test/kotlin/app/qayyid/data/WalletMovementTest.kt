@@ -56,7 +56,8 @@ class WalletMovementTest {
     private fun Result<*>.error(): LedgerError = (this as Result.Err).error
     private val R = Side.RECEIVABLE
 
-    private fun deposit(amount: Long, date: String = "2026-01-01") = repo.recordWalletDeposit(cust, "YER", Minor(amount), date).ok()
+    // The deposit names its side now that the wallet is side-aware; this fixture is the customer's, so it is R.
+    private fun deposit(amount: Long, date: String = "2026-01-01") = repo.recordWalletDeposit(cust, R, "YER", Minor(amount), date).ok()
     private fun debt(amount: Long, date: String = "2026-01-05") = repo.recordDebt(cust, R, "YER", Minor(amount), date).ok()
 
     /**
