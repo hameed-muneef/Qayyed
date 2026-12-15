@@ -121,6 +121,9 @@ fun CurrencyDropdown(
                                 fontSize = if (compact) 13.sp else 15.sp,
                                 fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                                 softWrap = true,
+                                // The name carries its own tag: a case that measures "the row" gets whatever the item's own
+                                // Row measured last, which is not the same thing as the name the person reads.
+                                modifier = Modifier.testTag(itemTag(code) + "_label"),
                             )
                         }
                     },
