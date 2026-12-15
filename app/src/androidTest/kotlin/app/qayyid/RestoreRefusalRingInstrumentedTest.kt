@@ -42,6 +42,11 @@ import org.junit.runner.RunWith
  *
  * What it still does NOT drive, stated rather than implied: the screen's catch block itself, because the step before it is the system file
  * picker, which a Compose test cannot drive. A screen that stopped calling recordRestoreRefusal would leave these cases green.
+ *
+ * What the ring promises, and therefore what these cases assert: the newest line is this refusal's, and the ring keeps ONE line per distinct
+ * content - a line identical to the newest apart from its time is not added again (WriteFailure.appended, WriteFailure.kt:140-149). Two
+ * refusals that carry the same code produce the same line, because the reason never reaches it, so the second one does not grow the ring. That
+ * is the ring's rule and not a lost refusal, and the last case here pins it so nobody reads the collapse as a missing write.
  */
 @RunWith(AndroidJUnit4::class)
 class RestoreRefusalRingInstrumentedTest {
@@ -119,7 +124,9 @@ class RestoreRefusalRingInstrumentedTest {
      * One refusal, driven through the real staging path and the screen's own recording call, with the three facts asserted together.
      */
     private fun assertRefusedAndRecorded(bytes: ByteArray, expected: RestoreRefusal, reasonSays: String) {
-        val businessBefore = app.prefsOf(Mode.BUSINESS).startupFailures.size
+        val businessBeforeLines = app.prefsOf(Mode.BUSINESS).startupFailures
+        val businessBefore = businessBeforeLines.size
+        val businessBeforeLine = businessBeforeLines.firstOrNull() ?: ""
         val personalBefore = app.prefsOf(Mode.PERSONAL).startupFailures.size
 
         // discardWaiting: a cashbook left waiting by another case in the same run is not this case's subject, and the refusal happens inside
@@ -140,8 +147,15 @@ class RestoreRefusalRingInstrumentedTest {
         val line = WriteFailure.logLine(refusal, at)
 
         val ring = app.prefsOf(Mode.BUSINESS).startupFailures
-        assertEquals("one refused restore, one new line: " + ring, businessBefore + 1, ring.size)
-        assertEquals("the newest line is the one this refusal wrote", line, ring.first())
+        // The ring's rule, not a count: the newest line is this refusal's, and it grows by one unless the line it would add is the same as
+        // the newest one apart from its time - which is what a second refusal with the same code produces.
+        assertEquals("the newest line is the one this refusal wrote: " + ring, untimed(line), untimed(ring.first()))
+        assertTrue("the ring either added this line or already had it: " + ring,
+            ring.size == businessBefore + 1 || ring.size == businessBefore)
+        if (ring.size == businessBefore) {
+            // Nothing was added, and the reason is that the line the ring already holds is this one apart from its time.
+            assertEquals("the line it already held is this refusal's, so it was not added twice", untimed(line), untimed(businessBeforeLine))
+        }
         assertTrue("the persisted line carries the refusal's own code: " + line, line.contains("restore_refused:" + expected.code))
         assertFalse("and not the unclassified fallback", line.trim().endsWith("restore_refused:unclassified"))
         assertTrue("the class travels with the code: " + line, line.contains(RestoreFailedException::class.java.simpleName))
@@ -149,6 +163,41 @@ class RestoreRefusalRingInstrumentedTest {
         assertEquals("the merchant's sentence is the one this refusal's kind owes", sentenceFor(expected), sentence)
         assertEquals("the line belongs to the book the restore was for, and the other book's ring is untouched",
             personalBefore, app.prefsOf(Mode.PERSONAL).startupFailures.size)
+    }
+
+    /**
+     * The same line without its time, so two refusals that differ only in when they happened compare equal. It mirrors
+     * WriteFailure.untimed, which is private: "KIND 1700000000000 Class: code" becomes "KIND Class: code", with or without a task name in
+     * front.
+     */
+    private fun untimed(line: String): String = line.replaceFirst(Regex("^((?:[a-z][a-z ]* )?[A-Z]+) \\d+ "), "$1 ")
+
+    /**
+     * Two refusals with the same code, and the ring keeps one line: the second is the same line apart from its time, and WriteFailure.appended
+     * does not add it. This case exists because the collapse looked exactly like a refusal that never reached the recording call, and the first
+     * run of the three-fact case read it that way.
+     */
+    @Test fun aSecondRefusalWithTheSameCodeDoesNotGrowTheRing() {
+        val first = currencyDecimalsBackup("ring-source-same-a.db", 2, null)
+        val second = currencyDecimalsBackup("ring-source-same-b.db", 3, 6)
+        val a = try {
+            BackupController(app, Mode.BUSINESS).stage(first, Secret.Password(pw), discardWaiting = true)
+            throw AssertionError("accepted a file it must refuse")
+        } catch (e: RestoreFailedException) { e }
+        val b = try {
+            BackupController(app, Mode.BUSINESS).stage(second, Secret.Password(pw), discardWaiting = true)
+            throw AssertionError("accepted a file it must refuse")
+        } catch (e: RestoreFailedException) { e }
+        assertEquals("both refusals carry the same code", a.code, b.code)
+
+        recordRestoreRefusal(app, Mode.BUSINESS, a, 1_700_000_000_000L)
+        val afterFirst = app.prefsOf(Mode.BUSINESS).startupFailures
+        recordRestoreRefusal(app, Mode.BUSINESS, b, 1_700_000_009_000L)
+        val afterSecond = app.prefsOf(Mode.BUSINESS).startupFailures
+
+        assertEquals("the second refusal is the same line apart from its time",
+            untimed(afterFirst.first()), untimed(WriteFailure.logLine(b, 1_700_000_009_000L)))
+        assertEquals("so the ring does not grow, and the first line stands", afterFirst, afterSecond)
     }
 
     @Test fun anAllocationThatBreaksTheRulesIsRecordedUnderItsOwnCode() =
