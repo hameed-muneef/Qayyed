@@ -78,10 +78,14 @@ class CurrencyDropdownTest {
         return out.joinToString(" ").replace("\u25be", "").trim()
     }
 
-    /** Pixels for the artifact: the pull step fails on a run that writes nothing to the screens folder. */
-    private fun capture(name: String) {
+    /**
+     * Pixels for the artifact, taken from ONE node: with the list open there are two windows (the page and the popup), so a
+     * capture of "the root" has no single answer and throws. The pull step also fails on a run that writes no images, so the
+     * captures are part of the case rather than an extra.
+     */
+    private fun captureNode(tag: String, name: String) {
         rule.waitForIdle()
-        captureFxExclusionEvidence(name, rule.onRoot().captureToImage().asAndroidBitmap())
+        captureFxExclusionEvidence(name, rule.onNodeWithTag(tag).captureToImage().asAndroidBitmap())
     }
 
     private fun open() {
@@ -92,9 +96,9 @@ class CurrencyDropdownTest {
     @Test fun theFieldShowsTheShortFormAndEachRowTheFullName() {
         show()
         assertEquals(S.currencyShort("YER"), fieldLabel())
-        capture("currency_field_closed_1x")
+        captureNode("fx_cur_field", "currency_field_closed_1x")
         open()
-        capture("currency_field_menu_1x")
+        captureNode("fx_cur_field_menu", "currency_field_menu_1x")
         rule.onNodeWithTag("fx_cur_SAR").assertExists()
         val rowTexts = mutableListOf<String>()
         val k = androidx.compose.ui.semantics.SemanticsProperties.Text
@@ -131,10 +135,32 @@ class CurrencyDropdownTest {
         rule.onNodeWithTag("fx_cur_JPY").assertExists()
     }
 
+    /**
+     * The control for the clipping check above: the same name at 2.0 in a row far too narrow for it must be reported as
+     * overflow. Without this the check could get quieter and nothing would say so - the same reason the transaction label
+     * got a 40dp plant before its assertion was accepted.
+     */
+    @Test fun aSqueezedNameIsReportedByTheSameCheck() {
+        rule.setContent {
+            val d = LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(d.density, 2f)) {
+                QayyidTheme {
+                    Box(Modifier.width(48.dp)) {
+                        androidx.compose.material3.Text(S.currencyName("SAR"), modifier = Modifier.testTag("fx_squeezed"), maxLines = 1)
+                    }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithTag("fx_squeezed").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue("the squeezed name was readable", layouts.isNotEmpty())
+        assertTrue("a 48dp row did not report the name as cut off, so the check cannot fail", layouts.any { it.hasVisualOverflow })
+    }
+
     @Test fun atTwiceTheTypeNoRowIsCutOff() {
         show(fontScale = 2f)
         open()
-        capture("currency_field_menu_2x")
+        captureNode("fx_cur_field_menu", "currency_field_menu_2x")
         for (code in listOf("SAR", "USD", "GBP")) {
             // Scrolled into the viewport first: the list opens at the chosen row, and a row above it is laid out off-screen.
             rule.onNodeWithTag("fx_cur_field_menu").performScrollToNode(hasTestTag("fx_cur_$code"))

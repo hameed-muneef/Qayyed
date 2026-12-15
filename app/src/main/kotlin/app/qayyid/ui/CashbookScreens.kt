@@ -2273,17 +2273,19 @@ fun CashbookScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("الفترة:", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-CurrencyDropdown(
-                            codes = listOf("ALL") + curs,
-                            selected = activeExportCur,
-                            onSelect = { exportCur = it; exportMsg = null },
-                            fieldTag = "cash_exp_cur_field",
-                            itemTag = { "cash_exp_cur_$it" },
-                            fieldLabel = { if (it == "ALL") "\u0627\u0644\u0643\u0644" else S.currencyShort(it) },
-                            itemLabel = { if (it == "ALL") "\u0627\u0644\u0643\u0644 (\u062a\u0642\u0631\u064a\u0631 \u0643\u0644\u064a)" else S.currencyName(it) },
-                            compact = true,
-                            fillWidth = true,
-                        )
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        periodChoices.forEach { (pid, plbl) ->
+                            val selected = exportPeriod == pid
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) c.accentTint else c.surface,
+                                border = BorderStroke(1.dp, if (selected) c.accent else c.border),
+                                modifier = Modifier.clickable { exportPeriod = pid; exportMsg = null },
+                            ) {
+                                Text(plbl, color = if (selected) c.accent else c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                            }
+                        }
+                    }
                 }
 
                 if (exportPeriod == "custom") {
@@ -2315,23 +2317,19 @@ CurrencyDropdown(
                 if (curs.size > 1) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("العملة:", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val curOptions = listOf("ALL" to "الكل (تقرير كلي)") + curs.map { it to S.currencyName(it) }
-                            curOptions.forEach { (code, label) ->
-                                val selected = activeExportCur == code
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (selected) c.accentFill else c.surface,
-                                    border = BorderStroke(1.dp, if (selected) c.accentFill else c.border),
-                                    modifier = Modifier.testTag("cash_exp_cur_$code").clickable { exportCur = code; exportMsg = null },
-                                ) {
-                                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        if (selected) Text("✓", color = c.accentOn, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                                        Text(label, color = if (selected) c.accentOn else c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
-                                }
-                            }
-                        }
+                        // The same dropdown as everywhere else, with this sheet's own list: All first, then every currency,
+                        // and All still means separate native-currency sections rather than one combined total.
+                        CurrencyDropdown(
+                            codes = listOf("ALL") + curs,
+                            selected = activeExportCur,
+                            onSelect = { exportCur = it; exportMsg = null },
+                            fieldTag = "cash_exp_cur_field",
+                            itemTag = { "cash_exp_cur_$it" },
+                            fieldLabel = { if (it == "ALL") "الكل" else S.currencyShort(it) },
+                            itemLabel = { if (it == "ALL") "الكل (تقرير كلي)" else S.currencyName(it) },
+                            compact = true,
+                            fillWidth = true,
+                        )
                     }
                 }
 
