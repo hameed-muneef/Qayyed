@@ -2535,7 +2535,10 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     summaryColor = t.textSecondary,
                     expanded = openLog,
                     onToggle = { openLog = !openLog },
-                    modifier = mod,
+                    // The tile carries its key as a tag, the way the statement tile does: the log is where a payment is allocated
+                    // from, and a test that has to reach it cannot address a tile with no handle (run 49315957202 waited 30 s for
+                    // prof_log on the 2.0 profile screen while the tile was on screen at Rect(16,393,304,600)).
+                    modifier = mod.testTag("prof_log"),
                 ) {
                     if (allLog.isNotEmpty()) {
                         LazyRow(
