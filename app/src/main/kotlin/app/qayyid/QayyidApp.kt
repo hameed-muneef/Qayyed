@@ -116,6 +116,15 @@ class QayyidApp : Application() {
     fun markModeSeen(m: Mode) { rawPrefs().edit().putBoolean("mode_seen_" + m.key, true).apply() }
 
     /** The mode the app is showing now. Read from prefs each time: it is written last in a switch, after the target opened. */
+    /**
+     * The book the phone is on, read from the saved pointer and nothing else: no fallback, no note, no book opened.
+     *
+     * [mode] is the wrong answer for a background caller that only has to decide where a diagnostic line belongs: it falls back to business
+     * when the saved book cannot be opened this launch, and it records that fallback. A receiver filing a line must not change what the next
+     * launch does, and the fact belongs to the book it happened in even when that book is the one that is unopenable today.
+     */
+    fun savedMode(): Mode = Mode.fromKey(rawPrefs().getString("mode", null))
+
     fun mode(): Mode {
         // Read the saved mode STRAIGHT from SharedPreferences, never through [prefs]: prefs is the active mode's settings
         // (prefsOf(mode())), so going through it here would be mode() -> prefs -> mode() with no base case.
