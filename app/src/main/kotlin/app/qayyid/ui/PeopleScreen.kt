@@ -189,10 +189,12 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
                 }
             }
         }
-        // At the largest system text the list is a scrolling Column, not a LazyColumn: a lazy list measures each item with the space left in its
-        // viewport, and at 2.0 that capped a person row at 49px and measured the excluded-currency note inside it to 0x0 - so the total above
-        // said nothing about the currency it left out (run 49419067981). A scrolling Column gives every row its own height; a shop's people
-        // list is short, so nothing here needs the recycling. At ordinary text the LazyColumn is untouched.
+        // At the largest system text the list is a scrolling Column, not a LazyColumn, so every row is given its own height and the list
+        // scrolls to whatever does not fit. What run 49419067981 measured - a person row reported at 49px with the excluded-currency note
+        // inside it at 0x0 - was the note clipped by the list's viewport, not measured to nothing: at 2.0 the search field, the four filter
+        // chips and the three sort chips take 384 of a 640px screen, the list keeps 117px, and a node scrolled out of a viewport reports
+        // Rect(0,0,0,0), the same rect as one measured to nothing (run 49422429409 printed the note's full sentence on the node reporting it).
+        // At ordinary text the LazyColumn is untouched.
         if (peopleNotesUnderRow(androidx.compose.ui.platform.LocalDensity.current.fontScale)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("people_list_column")) {
                 if (snap.activeCurrencies().isNotEmpty()) Box(Modifier.padding(20.dp, 4.dp, 20.dp, 0.dp)) {
@@ -237,8 +239,9 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
  * One person's row: the name, the amount column, and - at the largest system text - the sentence naming a currency the total leaves out.
  *
  * Extracted so the LazyColumn (ordinary text) and the scrolling Column (large text) draw the SAME row rather than two copies that drift. The
- * large-text path exists because a LazyColumn measures each item with the space left in its viewport: at 2.0 that capped this row at 49px and
- * its last child, the excluded-currency note, was measured to 0x0 and never drawn (run 49419067981).
+ * large-text path exists so that every row is given its own height: at 2.0 this row is taller than the list's 117px viewport, so the row grows
+ * and the list scrolls to it, and the excluded-currency note at its foot is reachable and whole - 248x59px once scrolled to, against
+ * Rect(0,0,0,0) while it sat below the fold (run 49424250474).
  */
 @Composable
 private fun PersonRow(
@@ -258,11 +261,10 @@ val rowSide = if (openRec) Side.RECEIVABLE else Side.PAYABLE
 // every word is kept, it wraps in the space that exists, and the row grows taller only when it has to. The threshold is the
 // one the Home cards already stack at (Screens.kt:477); at ordinary type nothing about this row changes.
 val largeText = peopleNotesUnderRow(androidx.compose.ui.platform.LocalDensity.current.fontScale)
-// wrapContentHeight(unbounded = true): the row measures its own content instead of taking what is left of the list's
-// viewport. Without it, at twice the type the row was capped at the 49px left below the search field and the excluded-currency
-// note - its last child - was measured to 0x0 and never drawn, so the total above it said nothing about the currency it left
-// out (run 49416667217: note id 210 at Rect(0,0,0,0), row id 202 at 49px, list 117px). A row taller than the viewport is
-// the list's business: it scrolls.
+// wrapContentHeight(unbounded = true): the row measures its own content instead of taking what is left of the list's viewport,
+// so at twice the type it grows to hold the excluded-currency note at its foot instead of the note falling below the fold
+// (run 49416667217: note id 210 at Rect(0,0,0,0), row id 202 at 49px, list 117px - the row clipped by the viewport, not measured
+// to nothing). A row taller than the viewport is the list's business: it scrolls.
 Column(Modifier.fillMaxWidth().wrapContentHeight(unbounded = true).softCard(t, 20).clickable { onParty(p.id, rowSide) }
     .padding(horizontal = 16.dp, vertical = 12.dp).testTag("person_row_" + p.name)) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
