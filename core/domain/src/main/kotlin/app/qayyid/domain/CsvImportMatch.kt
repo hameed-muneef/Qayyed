@@ -18,8 +18,12 @@ package app.qayyid.domain
  *   a party of that name exists - he picks the customer - and new when none does.
  */
 object CsvImportMatch {
-    /** A party as the matcher needs it: what it is called, and the phone the merchant typed, if any. */
-    class Party(val id: String, val name: String, val phone: String?)
+    /**
+     * A party as the matcher needs it: what it is called, the phone the merchant typed if any, and whether he has put it away.
+     * [archived] is carried because a deleted customer is off every list, and an import that quietly put money back on him would be
+     * adding to an account the merchant cannot see.
+     */
+    class Party(val id: String, val name: String, val phone: String?, val archived: Boolean = false)
 
     enum class Kind {
         /** The row joins this party. */
@@ -51,8 +55,10 @@ object CsvImportMatch {
                     // A phone is the tie-breaker when the file has one; without it there is nothing to break a tie with.
                     val exact = if (wanted.isEmpty()) emptyList() else sameName.filter { p -> PersonSearch.digits(p.phone.orEmpty()) == wanted }
                     when {
-                        exact.size == 1 -> Match(row, Kind.EXISTING, exact[0].id, emptyList())
-                        exact.size > 1 -> Match(row, Kind.AMBIGUOUS, null, exact)
+                        // An archived party is never joined by itself, however well the row matches: he is off the lists, and the
+                        // merchant is the one who decides whether this row brings him back or belongs to a namesake.
+                        exact.size == 1 && !exact[0].archived -> Match(row, Kind.EXISTING, exact[0].id, emptyList())
+                        exact.size >= 1 -> Match(row, Kind.AMBIGUOUS, null, exact)
                         // No phone in the file is not a match, however few parties share the name: he picks, or it comes in as a
                         // new person. Only a phone that agrees on its digits joins a row to an existing party by itself.
                         else -> Match(row, Kind.AMBIGUOUS, null, sameName)

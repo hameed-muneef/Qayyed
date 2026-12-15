@@ -76,4 +76,26 @@ class CsvImportMatchTest {
         assertEquals(3, answers.size)
         assertEquals(listOf(CsvImportMatch.Kind.EXISTING, CsvImportMatch.Kind.NEW, CsvImportMatch.Kind.AMBIGUOUS), answers.map { it.kind })
     }
+
+    @Test fun anArchivedPartyIsNeverJoinedByItselfEvenOnAnExactMatch() {
+        // He was deleted from the lists; an import must not quietly put money back on an account the merchant cannot see.
+        val book = listOf(CsvImportMatch.Party("p1", "علي", "777123456", archived = true))
+        val m = CsvImportMatch.match(listOf(row("علي", "777123456")), book).single()
+        assertEquals(CsvImportMatch.Kind.AMBIGUOUS, m.kind)
+        assertNull(m.partyId)
+        assertTrue(m.candidates.single().archived, "the candidate says it is archived")
+    }
+
+    @Test fun aLiveAndAnArchivedPartyOnTheSamePhoneAreBothOfferedRatherThanOnePicked() {
+        // Two accounts, one hidden: the row could be either, and the app must not choose the one the merchant cannot see - nor
+        // choose for him at all.
+        val book = listOf(
+            CsvImportMatch.Party("p1", "علي", "777123456", archived = true),
+            CsvImportMatch.Party("p2", "علي", "777123456", archived = false),
+        )
+        val m = CsvImportMatch.match(listOf(row("علي", "777123456")), book).single()
+        assertEquals(CsvImportMatch.Kind.AMBIGUOUS, m.kind)
+        assertEquals(listOf("p1", "p2"), m.candidates.map { it.id })
+        assertTrue(m.candidates.first { it.id == "p1" }.archived)
+    }
 }

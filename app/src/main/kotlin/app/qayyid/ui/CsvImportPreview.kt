@@ -78,8 +78,9 @@ fun CsvImportPreviewScreen(snap: Snapshot, onBack: () -> Unit) {
             val text = decoded.first
             encoding = decoded.second
             val f = CsvImport.parse(text)
-            val book = snap.parties.filter { it.archivedAt == null }
-                .map { CsvImportMatch.Party(it.id, it.name, it.phone) }
+            // Every party, archived ones included: a row for a deleted customer must come back as a question rather than as a new
+            // person who looks exactly like the one the merchant put away.
+            val book = snap.parties.map { CsvImportMatch.Party(it.id, it.name, it.phone, it.archivedAt != null) }
             parsed = f
             matches = CsvImportMatch.match(f.rows, book)
             busy = false
@@ -120,7 +121,9 @@ fun CsvImportPreviewScreen(snap: Snapshot, onBack: () -> Unit) {
                             when (m.kind) {
                                 CsvImportMatch.Kind.EXISTING -> S.csvImportJoins(snap.party(m.partyId ?: "")?.name ?: m.row.name)
                                 CsvImportMatch.Kind.NEW -> S.csvImportNew
-                                CsvImportMatch.Kind.AMBIGUOUS -> S.csvImportAsk(m.candidates.joinToString("، ") { it.name })
+                                CsvImportMatch.Kind.AMBIGUOUS -> S.csvImportAsk(
+                                    m.candidates.joinToString("، ") { if (it.archived) S.csvImportArchived(it.name) else it.name },
+                                )
                             },
                             fontSize = 12.sp,
                             fontWeight = if (m.kind == CsvImportMatch.Kind.AMBIGUOUS) FontWeight.Bold else FontWeight.Normal,

@@ -1079,6 +1079,7 @@ object S {
     fun csvImportJoins(name: String) = "سيُضاف إلى: " + name
     const val csvImportNew = "عميل جديد"
     fun csvImportAsk(names: String) = "أي عميل تقصد؟ " + names
+    fun csvImportArchived(name: String) = name + " (محذوف من القوائم)"
     const val csvImportNoName = "بلا اسم"
     const val csvImportBadCurrency = "عملة غير معروفة"
     const val csvImportBadSide = "جهة غير معروفة"
