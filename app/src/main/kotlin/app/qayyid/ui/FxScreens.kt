@@ -252,10 +252,11 @@ fun RatesScreen(
             GroupCard {
                 Text(S.displayCurrencyTitle, color = t.text, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(10.dp))
-                // The same dropdown as every other currency field, and the same order: this list used to be built here by
-                // hand (active + book + USD), which was the one place it could drift from what the other screens show.
+                // The same dropdown as every other currency field, but NOT the same order: this list is deliberately its own
+                // (currencies with entries first, then the other enabled ones, then USD if it is absent), and it stays that
+                // way. The shared control renders whatever list the screen hands it; it does not decide what is in it.
                 CurrencyDropdown(
-                    codes = currencyOrder(allCurs),
+                    codes = allCurs,
                     selected = base,
                     onSelect = { if (it != base) pendingBase = it },
                     fieldTag = "display_field",

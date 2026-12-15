@@ -548,6 +548,7 @@ private fun <T> CashSegmentedTrack(
 private fun CashInlineCurrencyBar(
     currencies: List<String>,
     selected: String,
+    fullLabel: Boolean = false,
     onSelect: (String) -> Unit,
 ) {
     // The same dropdown as the entry form and the statement, in the cashbook's own compact size. It used to be a row of
@@ -558,6 +559,9 @@ private fun CashInlineCurrencyBar(
         onSelect = onSelect,
         fieldTag = "cash_cur_field",
         itemTag = { "cash_cur_$it" },
+        // The two label variants are the callers' own rule, kept as they were: the full name where the bar sits alone
+        // above two or more currencies, the short form where it shares a line with the period and a total.
+        fieldLabel = if (fullLabel) ({ S.currencyName(it) }) else ({ S.currencyShort(it) }),
         compact = true,
     )
 }
@@ -872,7 +876,7 @@ fun CashbookHomeCardBody(
                     selected = period,
                     onSelect = { period = it },
                 )
-                CashInlineCurrencyBar(currencies = curs, selected = activeCur, onSelect = { cur = it })
+                CashInlineCurrencyBar(currencies = curs, fullLabel = true, selected = activeCur, onSelect = { cur = it })
             }
         } else {
             Row(
@@ -2452,7 +2456,7 @@ CurrencyDropdown(
                 if (curs.size > 2) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PeriodRow(c = c, period = period, onPick = { period = it; exportMsg = null })
-                        CashInlineCurrencyBar(currencies = curs, selected = activeCur, onSelect = { cur = it })
+                        CashInlineCurrencyBar(currencies = curs, fullLabel = true, selected = activeCur, onSelect = { cur = it })
                     }
                 } else {
                     Row(
@@ -2670,7 +2674,7 @@ fun AddCashEntryScreen(
                         if (curs.size > 2) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                                CashInlineCurrencyBar(currencies = curs, selected = cur, onSelect = { picked ->
+                                CashInlineCurrencyBar(currencies = curs, fullLabel = true, selected = cur, onSelect = { picked ->
                                     // Changing the currency clears the draft amount. The typed figure is a string whose decimals
                                     // belong to the old currency: 1.234 typed in KWD cannot be read in YER, and saving it would
                                     // trim it to 1.23 - a saved amount that differs from what he typed, which is the one thing
@@ -2691,7 +2695,7 @@ fun AddCashEntryScreen(
                             ) {
                                 Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 if (curs.size > 1) {
-                                    CashInlineCurrencyBar(currencies = curs, selected = cur, onSelect = { picked ->
+                                    CashInlineCurrencyBar(currencies = curs, fullLabel = true, selected = cur, onSelect = { picked ->
                                     // Changing the currency clears the draft amount. The typed figure is a string whose decimals
                                     // belong to the old currency: 1.234 typed in KWD cannot be read in YER, and saving it would
                                     // trim it to 1.23 - a saved amount that differs from what he typed, which is the one thing
