@@ -23,10 +23,13 @@ class SearchRecordHitsTest {
         LedgerEntryEntity(id, "R-$id", type, "p1", Side.RECEIVABLE.name, "YER", amount,
             if (type == "PAYMENT") -amount else amount, date, null, "خضار", 1L, reverses, null, "t")
 
-    // A debt, and the reversal that cancels it: the two records a status filter has to separate.
+    // A debt, the reversal that cancels it, and a second debt that still stands: the two states a status filter has to separate.
+    // A cancelled debt counts as cancelled on both rows - the row itself is cancelled by the reversal that names it, and the
+    // reversal row is the cancellation - which is what the app's own "cancelled" means everywhere else.
     private val debt = entry("d1", "DEBT", 125_000, "2026-12-01")
     private val reversal = entry("r1", "REVERSAL", 125_000, "2026-12-02", reverses = "d1")
-    private val snap = Snapshot(null, listOf("YER"), listOf(party("p1", "علي")), listOf(debt, reversal))
+    private val standing = entry("d2", "DEBT", 125_000, "2026-12-03")
+    private val snap = Snapshot(null, listOf("YER"), listOf(party("p1", "علي")), listOf(debt, reversal, standing))
 
     @Test fun anEmptyQueryFindsNoRecords() {
         assertTrue(searchRecordHits(snap, "", BookSearch.Status.ANY).isEmpty())
@@ -34,22 +37,22 @@ class SearchRecordHitsTest {
 
     @Test fun theAmountFindsBothTheDebtAndItsCancellation() {
         val ids = searchRecordHits(snap, "1250", BookSearch.Status.ANY).map { it.id }.toSet()
-        assertEquals(setOf("d1", "r1"), ids)
+        assertEquals(setOf("d1", "r1", "d2"), ids)
     }
 
-    @Test fun activeKeepsTheDebtAndDropsItsCancellation() {
+    @Test fun activeKeepsTheStandingDebtAndDropsTheCancelledOne() {
         val ids = searchRecordHits(snap, "1250", BookSearch.Status.ACTIVE).map { it.id }.toSet()
-        assertEquals(setOf("d1"), ids)
+        assertEquals(setOf("d2"), ids)
     }
 
-    @Test fun cancelledKeepsTheCancellationAndDropsTheDebtItCancels() {
+    @Test fun cancelledKeepsTheCancellationAndTheDebtItCancels() {
         val ids = searchRecordHits(snap, "1250", BookSearch.Status.CANCELLED).map { it.id }.toSet()
-        assertEquals(setOf("r1"), ids)
+        assertEquals(setOf("d1", "r1"), ids)
     }
 
     @Test fun theWordOnTheEntryStillFindsItAndTheStatusStillNarrowsIt() {
         val byWord = searchRecordHits(snap, "خضار", BookSearch.Status.CANCELLED).map { it.id }.toSet()
-        assertEquals(setOf("r1"), byWord)
+        assertEquals(setOf("d1", "r1"), byWord)
     }
 
     @Test fun theStatusChipsCarryTheAppsOwnWords() {
