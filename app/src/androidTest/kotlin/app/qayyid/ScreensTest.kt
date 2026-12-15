@@ -1940,7 +1940,10 @@ class ScreensTest {
             // row was measured at during the popup's own layout pass rather than the width it is drawn at, so it called a
             // whole name clipped while the render showed it whole. CurrencyDropdownTest keeps a 48dp control that proves the
             // flag still fires on a name that really is squeezed.
-            val code = row.removePrefix("cur_")
+            // The row tag ends in the code on every surface (cur_SAR on the entry form, cash_cur_SAR in the cashbook), so the code is taken from
+            // the tag's last segment rather than by stripping one fixed prefix: cash_cur_SAR kept its prefix and the lookup
+            // came back empty, which failed on a row that read its whole name (run 49647583560).
+            val code = row.substringAfterLast('_')
             val label = textsUnder(row).joinToString(" ")
             check(label.contains(S.currencyName(code))) {
                 row + ": the row does not read the whole name at 2.0 - it reads \"" + label + "\""
