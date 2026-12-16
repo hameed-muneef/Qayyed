@@ -95,10 +95,13 @@ fun BudgetsScreen(
     // again on every visit; only the ask is ours, the prompt itself is the system's and carries the app name and nothing of ours.
     val mctx = androidx.compose.ui.platform.LocalContext.current
     val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
-    val hasBudgets = budgets.isNotEmpty()
-    androidx.compose.runtime.LaunchedEffect(hasBudgets) {
+    // Asked on the next visit, never on the visit where the save happens: a system dialog thrown over the screen in the same frame the
+    // first budget appears is what took the screen down in the instrumented case. So this is read once, at entry, and a screen that
+    // opened empty never asks in that same composition.
+    val hadBudgetsAtEntry = remember { budgets.isNotEmpty() }
+    androidx.compose.runtime.LaunchedEffect(hadBudgetsAtEntry) {
         val q = mctx.applicationContext as app.qayyid.QayyidApp
-        if (hasBudgets && android.os.Build.VERSION.SDK_INT >= 33 && !q.prefs.sp.getBoolean("budget_notif_asked", false) &&
+        if (hadBudgetsAtEntry && android.os.Build.VERSION.SDK_INT >= 33 && !q.prefs.sp.getBoolean("budget_notif_asked", false) &&
             androidx.core.content.ContextCompat.checkSelfPermission(mctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             q.prefs.sp.edit().putBoolean("budget_notif_asked", true).apply()
             notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
