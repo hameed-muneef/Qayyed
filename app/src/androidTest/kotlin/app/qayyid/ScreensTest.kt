@@ -4080,14 +4080,17 @@ class ScreensTest {
         try {
             click("tab_4"); click("menu_settings"); waitTag("settings_currencies"); click("settings_currencies")
             waitTag("default_field"); settle()
-            val cur = st.snapshot().business?.defaultCurrency.orEmpty()
-            check(cur.isNotEmpty()) { "the seeded shop has no default currency to re-pick" }
+            // The screen's own definition of the default: the stored one, or the country currency when none is stored. The
+            // seeded shop stores none, so this is the country currency - the row the dropdown opens on.
+            val snap0 = st.snapshot()
+            val cur = snap0.business?.defaultCurrency?.ifEmpty { snap0.countryCurrencyCode }.orEmpty()
+            check(cur.isNotEmpty()) { "the seeded shop has neither a default nor a country currency" }
             val before = st.auditLog().size
             click("default_field"); waitTag("default_$cur"); settle()
             click("default_$cur"); settle()
             val afterRePick = st.auditLog().size
             check(afterRePick == before) { "re-picking the default currency wrote " + (afterRePick - before) + " audit row(s)" }
-            val other = st.snapshot().currencies.firstOrNull { it != cur }
+            val other = snap0.currencies.firstOrNull { it != cur }
             check(other != null) { "the shop holds one currency, so the control cannot run" }
             click("default_field"); waitTag("default_$other"); settle()
             click("default_$other"); settle()
