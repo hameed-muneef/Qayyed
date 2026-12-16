@@ -279,7 +279,9 @@ fun MainTab.label(mode: Mode): String = when (this) {
  *  where a budget measures the household cashbook; the shop's bar keeps «بحث» where it was, because a shop has no budget to open and
  *  the bar it already had is not the thing being moved. */
 fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> =
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, if (mode == Mode.PERSONAL) MainTab.BUDGETS else MainTab.SEARCH, MainTab.MORE)
+    // «الميزانيات» has the fourth slot in both books: the shop's budgets are the shop's own, counted from the shop's own cashbook. «بحث»
+    // loses the slot in the shop the way it did in the personal book, and stays reachable from the More grid, which already has its row.
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.BUDGETS, MainTab.MORE)
         .filter { it != MainTab.CASHBOOK || cashbookEnabled }
 
 @Composable
@@ -412,9 +414,8 @@ fun MoreScreen(onOpen: (String) -> Unit, cashbookEnabled: Boolean = true, person
     val t = LocalTokens.current
     val itemsList = buildList {
         if (cashbookEnabled) add(Triple("cashbook", S.cashbookTitle, "المدخولات والمصروفات"))
-        // «الميزانيات» is the personal book's: a budget is a household heading measured against the personal cashbook's own
-        // spending, so a shop's More screen has no budget to open. The tile sits next to «الصندوق» for the same reason it exists.
-        if (personal) add(Triple("budgets", S.budgetsTitle, S.budgetsSub))
+        // «الميزانيات» in both books: each book has its own file and counts its own spending, so the shop's row opens the shop's budgets.
+        add(Triple("budgets", S.budgetsTitle, S.budgetsSub))
         add(Triple("search", S.searchTab, S.moreSearchSub))
         add(Triple("backup", S.backupTitle, "حفظ واسترجاع البيانات"))
         add(Triple("rates", S.ratesTitle, "تحويل العملات"))
@@ -545,7 +546,7 @@ fun HomeScreen(
             // «الميزانيات» first, because he asked to see it on Home without opening anything else. It carries the budget nearest its
             // limit (or the one already past it) with the same figure and the same words the budgets screen uses, so the tile and the
             // screen cannot describe the same budget differently. With no budget it says what the tile is for instead of sitting blank.
-            if (personal) add(SquareTileItem("home_budgets", false) { mod ->
+            add(SquareTileItem("home_budgets", false) { mod ->
                 SquareActionTile(
                     title = S.budgetsTitle,
                     subtitle = S.budgetsSub,

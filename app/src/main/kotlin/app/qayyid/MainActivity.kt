@@ -88,6 +88,7 @@ import app.qayyid.ui.CurrenciesScreen
 import app.qayyid.ui.EditLogScreen
 import app.qayyid.ui.BudgetsScreen
 import app.qayyid.data.BudgetAlerts
+import app.qayyid.data.BudgetBook
 import app.qayyid.data.BudgetStore
 import app.qayyid.database.AndroidKeyWrapper
 import app.qayyid.domain.Budgets
@@ -1018,13 +1019,14 @@ fun QayyidRoot(
         is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) { applyRestore() }
         Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
         Route.Budgets -> {
-            // Budgets are the PERSONAL book's (the owner's call, 16 Dec): the shop's categories are the shop's, and a household
-            // budget measured against them would measure the wrong spending. The file is the personal one and the categories are
-            // the personal cashbook's own, so nothing of a merchant book can reach a budget.
-            val budgetStore = remember { BudgetStore(app, Mode.PERSONAL, AndroidKeyWrapper("qayyid_budget_wrap")) }
+            // The budgets of the book he is standing in: the shop's file and the shop's categories in the shop, the personal ones in the
+            // personal book. The seam is what makes this one screen for both, and the categories below come from the same book's cashbook,
+            // so a budget can never be measured against another book's spending.
+            val bookMode = app.mode()
+            val budgetBook = remember(bookMode) { BudgetBook.of(app, bookMode) }
             // Null means the file is there and could not be read, which is a defect and not an empty book: it is recorded rather than
             // drawn as "no budgets yet", so a budget that vanishes on reopen leaves a line behind instead of a clean-looking screen.
-            val loadedBudgets = remember { budgetStore.loadOrNull() }
+            val loadedBudgets = remember(budgetBook) { budgetBook.load() }
             var budgets by remember { mutableStateOf(loadedBudgets ?: emptyList()) }
             LaunchedEffect(loadedBudgets) {
                 if (loadedBudgets == null) app.prefs.recordStartupFailure("budgets file unreadable")
@@ -1040,12 +1042,12 @@ fun QayyidRoot(
                 onAdd = { name, cur, period, lines ->
                     val b = Budgets.Budget(java.util.UUID.randomUUID().toString(), name, cur, period, lines)
                     val next = budgets + b
-                    io({ budgetStore.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
+                    io({ budgetBook.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
                 },
                 // A budget holds no entries of its own - it is a lens over the cashbook - so removing one never touches money.
                 onDelete = { id ->
                     val next = budgets.filterNot { it.id == id }
-                    io({ budgetStore.save(next) }, label = "budgetDelete") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
+                    io({ budgetBook.save(next) }, label = "budgetDelete") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
                 },
                 onBack = { pop() },
             )
