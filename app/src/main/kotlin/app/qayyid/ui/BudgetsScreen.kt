@@ -52,11 +52,14 @@ fun BudgetsScreen(
     /** The personal cashbook's rows: the one source of "spent", and what a line opens to when he taps it. */
     items: List<CashItem>,
     onAdd: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>) -> Unit,
+    onDelete: (id: String) -> Unit,
     onBack: () -> Unit,
 ) {
     var adding by remember { mutableStateOf(false) }
     // The entries behind one line: the figure a merchant trusts is the one he can open. Null when nothing is open.
     var drill by remember { mutableStateOf<Pair<Budgets.Budget, Budgets.Line>?>(null) }
+    // A budget can be removed. It holds no entries of its own - it is a lens over the cashbook - so deleting one never touches money.
+    var doomed by remember { mutableStateOf<Budgets.Budget?>(null) }
     Column(Modifier.fillMaxSize().testTag("budgets_screen")) {
         TopBar(S.budgetsTitle, onBack)
         if (budgets.isEmpty()) {
@@ -71,12 +74,23 @@ fun BudgetsScreen(
         ) {
             items(budgets, key = { it.id }) { b ->
                 val p = remember(b, today, items) { Budgets.progress(b, today) { cat -> spentInCategory(items, b.currency, b.period, cat) } }
-                BudgetCard(p, items = items, onOpenLine = { line -> drill = b to line })
+                BudgetCard(p, items = items, onOpenLine = { line -> drill = b to line }, onDelete = { doomed = b })
             }
         }
         Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 16.dp)) {
             BigButton(S.budgetNew, "budget_new", Modifier.fillMaxWidth()) { adding = true }
         }
+    }
+    doomed?.let { b ->
+        QayyidDialog(
+            onDismiss = { doomed = null },
+            title = S.budgetDelete,
+            content = { Text(S.budgetDeleteWarn(b.name), fontSize = 13.sp) },
+            confirmButton = {
+                TextButton(onClick = { doomed = null; onDelete(b.id) }, modifier = Modifier.testTag("budget_delete_confirm")) { Text(S.budgetDelete) }
+            },
+            dismissButton = { TextButton(onClick = { doomed = null }, modifier = Modifier.testTag("budget_delete_cancel")) { Text(S.back) } },
+        )
     }
     drill?.let { (b, line) ->
         val rows = itemsInCategory(items, b.currency, b.period, line.category)
@@ -113,7 +127,7 @@ fun BudgetsScreen(
 
 /** One budget as he reads it: the money first, then the clock, then the lines that make up the money. */
 @Composable
-private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (Budgets.Line) -> Unit) {
+private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (Budgets.Line) -> Unit, onDelete: () -> Unit) {
     val t = LocalTokens.current
     val b = p.budget
     Card {
@@ -124,6 +138,7 @@ private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (
                     Text(app.qayyid.export.StatementCsv.dateText(b.period.start) + " — " + app.qayyid.export.StatementCsv.dateText(b.period.end), color = t.textSecondary, fontSize = 11.5.sp)
                 }
                 Text(b.currency, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = onDelete, modifier = Modifier.testTag("budget_delete_" + b.id)) { Text(S.budgetDelete, fontSize = 12.sp) }
             }
             // Spent of budgeted, then what is left - or how much past it he is, as a minus rather than a hidden sign.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

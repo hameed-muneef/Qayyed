@@ -1027,6 +1027,11 @@ fun QayyidRoot(
                     val next = budgets + b
                     io({ budgetStore.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
                 },
+                // A budget holds no entries of its own - it is a lens over the cashbook - so removing one never touches money.
+                onDelete = { id ->
+                    val next = budgets.filterNot { it.id == id }
+                    io({ budgetStore.save(next) }, label = "budgetDelete") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
+                },
                 onBack = { pop() },
             )
         }
