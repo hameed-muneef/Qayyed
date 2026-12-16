@@ -600,7 +600,9 @@ fun HomeScreen(
                         summaryMore = if (netMore > 0) "+" + netMore else null,
                         // Two notes, and nothing when neither exists: joined with `+`, two nulls became the word «nullnull»
                         // under the figures (Hameed, 13 Dec 2026).
-                        summaryNote = notesText(estimateNotes(oneBase, netOne?.missing), tooLargeNote(netOne?.unrepresentable)),
+                        // One route for both causes, the same one the three cards below use: a currency left out of the total is named with
+                        // the reason that is actually its own, and the two overflow causes are not reported as a missing rate.
+                        summaryNote = notesText(estimateNotes(oneBase, null), cardExclusionNotes(netOne?.exclusions)),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
                         heroSheet = true,
@@ -1626,11 +1628,13 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                         }
                         if (tabTotals.isNotEmpty()) {
                             if (oneBase != null) {
-                                val (sum, missing) = totalInBase(tabTotals, oneBase)
-                                Text(S.debtTabTotal + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase), color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                val total = totalInBase(tabTotals, oneBase)
+                                Text(S.debtTabTotal + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(total.sumMinor), oneBase), color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 // Both notes keep their wording and their order, joined on the one line. The line is the last thing on the row, so a
                                 // screen too narrow for both cuts the end of the second note and never the estimate marker that starts the first.
-                                estimateNotes(oneBase, missing)?.let {
+                                // The exclusions come from the same helper as every other converted card, so a currency left out for being too
+                                // large is named here too - this line used to show only the no-rate note and drop the rest silently.
+                                notesText(estimateNotes(oneBase, null), cardExclusionNotes(total.exclusions))?.let {
                                     Text(it.replace("\n", " · "), color = t.textSecondary, fontSize = 10.sp, maxLines = 1,
                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 }
