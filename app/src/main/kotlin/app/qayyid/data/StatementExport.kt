@@ -43,12 +43,14 @@ object StatementExport {
     )
 
     /**
-     * The customer's wallet balance at the end of a statement, by the same rule the profile shows. Nothing for a
-     * supplier: a wallet is a customer's prepaid money. A period statement asks for the balance on its last day, so a
+     * The wallet balance at the end of a statement, by the same rule the profile shows, read on the side the statement
+     * reports: a customer's prepaid money on the receivable side, a supplier's on the payable one. It used to answer 0 for
+     * every supplier, so money a supplier had paid in - which the deposit path now writes on his own side - showed as a zero
+     * in the very field that is meant to account for it. A period statement asks for the balance on its last day, so a
      * deposit made afterwards stays out of it.
      */
     fun walletAt(snap: Snapshot, partyId: String, side: Side, currency: String, period: StatementPeriod.Period?): Long =
-        if (side != Side.RECEIVABLE) 0L else snap.wallet(partyId, side, currency, period?.to).total
+        snap.wallet(partyId, side, currency, period?.to).total
 
     /**
      * The entries a statement may call cancelled: those whose cancellation is dated on or before the period's last day.
