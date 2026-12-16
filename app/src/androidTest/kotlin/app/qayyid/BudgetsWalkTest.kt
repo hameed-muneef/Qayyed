@@ -278,6 +278,20 @@ class BudgetsWalkTest {
     }
 
     /**
+     * Reopen the app and stand on the budget screen, whether it comes back there by itself or has to be walked to.
+     *
+     * The app restores the route it was on, so a reopened app may already be showing the budget screen and have no tab bar to
+     * press at all - run 49760291786 waited thirty seconds for the screen it was already standing on. Which of the two happened is
+     * not what this case is about: what matters is that the screen and the card are there in a new process.
+     */
+    private fun relaunchAndReachTheScreen() {
+        relaunch()
+        runCatching { rule.waitUntil(15_000) { hasSafe("budgets_screen") || hasSafe("tab_4") } }
+        if (!hasSafe("budgets_screen")) walkToBudgets()
+        waitTag("budgets_screen")
+    }
+
+    /**
      * One budget, made in the dialog: a name, then two lines through «إضافة بند», then «حفظ».
      *
      * Returns the id the app minted, read back from the card's own tags - the screen is the only place that id exists.
@@ -410,8 +424,7 @@ class BudgetsWalkTest {
         // relaunch at font scale 2.0, so this asks the question in the plain case too, with nothing changed but the process: reopen the
         // app, walk the same door, and the card must read the same figures. A budget that lives only in the session that made it is a
         // budget he loses without ever being told.
-        relaunch()
-        walkToBudgets()
+        relaunchAndReachTheScreen()
         settle()
         shot("budgets_320_after_restart")
         budgetFileEvidence("after_restart")
