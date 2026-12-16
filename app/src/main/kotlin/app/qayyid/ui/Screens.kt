@@ -275,9 +275,11 @@ fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.MORE -> S.more
 }
 
-/** Both books share five destinations when Cashbook is enabled in that book. */
-fun tabsFor(@Suppress("UNUSED_PARAMETER") mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> =
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.BUDGETS, MainTab.MORE)
+/** Both books share five destinations when Cashbook is enabled in that book. «الميزانيات» takes «بحث»'s slot in the personal book,
+ *  where a budget measures the household cashbook; the shop's bar keeps «بحث» where it was, because a shop has no budget to open and
+ *  the bar it already had is not the thing being moved. */
+fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> =
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, if (mode == Mode.PERSONAL) MainTab.BUDGETS else MainTab.SEARCH, MainTab.MORE)
         .filter { it != MainTab.CASHBOOK || cashbookEnabled }
 
 @Composable
@@ -350,6 +352,9 @@ fun MainScaffold(
                 MainTab.DEBTS -> DebtsScreen(snap, onParty = { id, side -> onParty(id, side) }, onNewTx = onNewTxSide, onAddParty = onAddParty)
                 // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
                 MainTab.CASHBOOK -> {}
+                // The bar's «الميزانيات» opens its own route (the tab's onClick does it), so this scaffold never renders it - the same
+                // arrangement «الصندوق» already has. The slot only exists in the personal book, where budgets do.
+                MainTab.BUDGETS -> {}
                 MainTab.PEOPLE -> PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, onSearchFocus = { listSearchFocused = it })
                 MainTab.MORE -> MoreScreen(onMore, cashbookEnabled, personal = cashMode == Mode.PERSONAL)
             }
@@ -540,7 +545,7 @@ fun HomeScreen(
             // «الميزانيات» first, because he asked to see it on Home without opening anything else. It carries the budget nearest its
             // limit (or the one already past it) with the same figure and the same words the budgets screen uses, so the tile and the
             // screen cannot describe the same budget differently. With no budget it says what the tile is for instead of sitting blank.
-            add(SquareTileItem("home_budgets", false) { mod ->
+            if (personal) add(SquareTileItem("home_budgets", false) { mod ->
                 SquareActionTile(
                     title = S.budgetsTitle,
                     subtitle = S.budgetsSub,

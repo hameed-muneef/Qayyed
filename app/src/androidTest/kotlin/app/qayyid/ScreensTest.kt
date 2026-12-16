@@ -3024,8 +3024,8 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             if (runCatching { waitTag("backup_prompt_later", 20_000) }.isSuccess) click("backup_prompt_later")
             settle()
-            // The one people list is the third view inside «ديون» in a personal book, not a bar destination: the bar is the business
-            // bar's five slots, so tab_3 is «بحث» now. The add button is reached through the tab and its segment.
+            // The one people list is the third view inside «ديون» in a personal book, not a bar destination: «الميزانيات» holds the
+            // third slot in that book now. The add button is reached through the tab and its segment.
             clickTab(1); settle()
             click("debts_view_people"); settle()
             rule.expectTagShown("add_party", Step.name)
@@ -3051,8 +3051,7 @@ class ScreensTest {
             val mine = qApp.store().snapshot().parties.firstOrNull { it.name == "شخص دين لك" }
             check(mine != null) { "the person saved on «دين لك» is not in the book" }
             check(mine!!.isCustomer && !mine.isSupplier) { "a person saved on «دين لك» did not land on the receivable side: customer=" + mine.isCustomer + " supplier=" + mine.isSupplier }
-            // Back from the profile lands on the people list, which lives inside «ديون»: the same route as the first visit, because
-            // tab_3 is «بحث» on the personal bar now.
+            // Back from the profile lands on the people list, which lives inside «ديون»: the same route as the first visit.
             pressBack(); settle(); clickTab(1); settle(); click("debts_view_people"); settle()
 
             // The other side, chosen in the form: the payable role, and not the receivable one.
