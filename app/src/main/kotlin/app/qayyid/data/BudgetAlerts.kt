@@ -59,13 +59,25 @@ object BudgetAlerts {
      * nothing was posted and nothing was marked.
      */
     fun run(app: QayyidApp): Int {
+        // A launch must never depend on a count. This runs at every start once a budget exists, and to work out what is due it opens
+        // the budget file, the cashbook and the book itself. Any of those can be unreadable - a book deleted or restored out from
+        // under a budget, a key this phone will not open - and the answer to all of it is "nothing to say", never a launch that waits
+        // or a screen that never arrives. Startup work that can wedge the app is worse than a missing warning.
+        return runCatching { postDue(app) }.getOrDefault(0)
+    }
+
+    private fun postDue(app: QayyidApp): Int {
         val mode = Mode.PERSONAL
+        // modeExists reads the database file (or a swap marker left by an interrupted restore), so a book deleted under a budget is
+        // caught here. It cannot promise the store OPENS - a key this phone will not unlock, a file that is there and unreadable -
+        // which is why the read below is contained on its own as well as the whole call being contained by run().
         if (!app.modeExists(mode)) return 0
         val budgets = BudgetStore(app, mode, AndroidKeyWrapper("qayyid_budget_wrap")).load()
         if (budgets.isEmpty()) return 0
         val today = LocalClock.today().toString()
+        val book = runCatching { app.store(mode, create = false).snapshot() }.getOrNull() ?: return 0
         val items = app.cashbookOf(mode).snapshot().let { cash ->
-            CashbookAggregator.unifiedItems(app.store(mode, create = false).snapshot(), cash)
+            CashbookAggregator.unifiedItems(book, cash)
         }
         val memory = BudgetWarningMemory(app, mode)
         val due = due(budgets, items, today, memory.load())
