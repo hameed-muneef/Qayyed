@@ -156,6 +156,47 @@ class CurrencyDropdownTest {
         assertEquals(S.currencyShort("USD"), fieldLabel())
     }
 
+    /**
+     * A value that is not among the options is still named by the field. The cashbook's single-currency session base is
+     * app-wide while each book lists its own currencies, so switching books can leave the figures in a currency this list does
+     * not hold; the old bar then showed no selected currency, and the fallback inside this control showed the first option's
+     * name over another currency's figures. The field now says the currency the figures are in, and no row carries the tick.
+     */
+    @Test fun aValueOutsideTheListIsStillTheNameOnTheField() {
+        rule.setContent {
+            QayyidTheme {
+                Box(Modifier.width(320.dp)) {
+                    CurrencyDropdown(
+                        codes = codes,
+                        selected = "CHF",
+                        onSelect = { },
+                        fieldTag = "fx_cur_field",
+                        itemTag = { "fx_cur_$it" },
+                    )
+                }
+            }
+        }
+        assertEquals(S.currencyShort("CHF"), fieldLabel())
+        open()
+        // No option is ticked: the tick is a second Text inside the selected row, and no row is selected here.
+        val ticked = mutableListOf<String>()
+        for (code in codes) {
+            val texts = mutableListOf<String>()
+            val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+            val n = rule.onNodeWithTag("fx_cur_$code").fetchSemanticsNode()
+            if (n.config.contains(k)) n.config[k].forEach { texts += it.text }
+            if (texts.any { it.contains("\u2713") }) ticked += code
+        }
+        assertTrue("a row carried the tick while the field named a currency outside the list: " + ticked, ticked.isEmpty())
+        // The control still works: a pick from the list reaches the caller.
+        rule.onNodeWithTag("fx_cur_USD").performClick()
+        rule.waitForIdle()
+        assertTrue(
+            "the list stayed open after a pick",
+            rule.onAllNodesWithTag("fx_cur_USD").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
     @Test fun aFieldThatIgnoresThePickFailsTheSameCheck() {
         show(ignorePick = true)
         open()

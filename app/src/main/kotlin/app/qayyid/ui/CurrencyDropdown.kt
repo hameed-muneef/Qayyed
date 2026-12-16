@@ -73,7 +73,11 @@ fun CurrencyDropdown(
 ) {
     val t = LocalTokens.current
     var open by remember { mutableStateOf(false) }
-    val shown = if (selected in codes) selected else codes.firstOrNull().orEmpty()
+    // The field names the value the caller gave, even when that value is not among the options: the figures beside it are in
+    // that currency, and labelling them with the first option's name is a false statement about money (the cashbook's
+    // single-currency session base is app-wide, so a base that this book does not list is reachable by switching books). No
+    // option is ticked in that case. A caller with nothing selected passes an empty string and the field says what it is for.
+    val shown = selected
     val fieldShape = RoundedCornerShape(if (compact) 9.dp else 12.dp)
     val fieldText = if (shown.isEmpty()) S.currencyAddTitle else fieldLabel(shown)
     Box(modifier) {
