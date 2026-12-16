@@ -258,6 +258,16 @@ private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (
                         fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.testTag("budget_line_" + b.id + "_" + line.line.category),
                     )
+                    // The warning on the card itself, at the same two thresholds the notification uses, from the same function: a card
+                    // that said "fine" while a notification said "passed" would be worse than either alone.
+                    val level = app.qayyid.domain.BudgetWarnings.levelOf(line.spentMinor, line.budgetedMinor)
+                    if (level != app.qayyid.domain.BudgetWarnings.Level.NONE) Text(
+                        if (level == app.qayyid.domain.BudgetWarnings.Level.PASSED) S.budgetTagOver else S.budgetTagEighty,
+                        color = t.rust,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("budget_warn_" + b.id + "_" + line.line.category),
+                    )
                 }
             }
         }

@@ -87,6 +87,7 @@ import app.qayyid.ui.AboutScreen
 import app.qayyid.ui.CurrenciesScreen
 import app.qayyid.ui.EditLogScreen
 import app.qayyid.ui.BudgetsScreen
+import app.qayyid.data.BudgetAlerts
 import app.qayyid.data.BudgetStore
 import app.qayyid.database.AndroidKeyWrapper
 import app.qayyid.domain.Budgets
@@ -607,6 +608,9 @@ fun QayyidRoot(
             // with nothing behind it is the case where silence is the harm. One flag, set here, cleared by the next open.
             app.prefs.remindersScheduleFailed = !StartupTasks.attempt("reminders", record) { Reminders.schedule(app) }
             StartupTasks.attempt("nightly backup", record) { ScheduledBackup.schedule(app) }
+            // The budget warning is decided and remembered in domain, and posted here so it reaches him without opening the screen.
+            // It runs for the personal book only, and it marks nothing when the phone will not show a notification.
+            StartupTasks.attempt("budget warnings", record) { withContext(Dispatchers.IO) { BudgetAlerts.run(app) } }
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             // The book is readable only from here, so everything that depends on it is applied in one main-thread block: the

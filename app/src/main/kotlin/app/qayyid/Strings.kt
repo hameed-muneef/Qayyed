@@ -1067,6 +1067,15 @@ object S {
     const val budgetDrillEmpty = "لا توجد حركات في هذا البند بعد."
     const val budgetDrillTotal = "المجموع"
     const val budgetDelete = "حذف الميزانية"
+    // ---- the budget warning, as a notification ----
+    const val budgetAlertChannel = "تحذير الميزانية"
+    const val budgetAlertTitle = "تحذير الميزانية"
+    fun budgetAlertLine(category: String, spentMinor: Long, budgetedMinor: Long, currency: String, passed: Boolean): String =
+        category + ": " + app.qayyid.domain.amountText(spentMinor, currency) + " من " + app.qayyid.domain.amountText(budgetedMinor, currency) +
+            if (passed) " — تجاوز" else " — قارب 80%"
+    // ---- the same two thresholds, said on the card ----
+    const val budgetTagEighty = "قارب 80%"
+    const val budgetTagOver = "تجاوز"
     const val budgetViewLines = "البنود"
     const val budgetViewPeople = "المسؤولون"
     const val budgetNoResponsible = "بلا مسؤول"
