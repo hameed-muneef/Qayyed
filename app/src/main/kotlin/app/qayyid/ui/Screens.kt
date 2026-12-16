@@ -293,9 +293,6 @@ fun MainScaffold(
     cashMode: Mode,
     cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.emptyFor(cashMode),
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
-    /** The personal book's budgets, already counted: Home shows the one nearest its limit and opens the screen from it. */
-    budgetProgresses: List<app.qayyid.domain.Budgets.Progress> = emptyList(),
-    onOpenBudgets: () -> Unit = {},
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
     backupBanner: (@Composable () -> Unit)? = null,
@@ -334,8 +331,7 @@ fun MainScaffold(
                     cashUnreadable = cashUnreadable,
                     cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
-                    budgetProgresses = budgetProgresses,
-                    onOpenBudgets = onOpenBudgets,
+                    onOpenBudgets = { onMore("budgets") },
                     banner = backupBanner,
                 )
                 MainTab.SEARCH -> SearchScreen(
@@ -467,8 +463,6 @@ fun HomeScreen(
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
     onOpenCashbook: () -> Unit = {},
-    /** The personal book's budgets, counted once for the whole screen; empty means he has not made one yet. */
-    budgetProgresses: List<app.qayyid.domain.Budgets.Progress> = emptyList(),
     /** Opens the budgets screen - the same route the bottom bar's «الميزانيات» opens. */
     onOpenBudgets: () -> Unit = {},
     /** A banner at the top of Home, above everything else it shows: the once-per-book backup prompt, as the owner asked, a card and
@@ -547,14 +541,9 @@ fun HomeScreen(
             // limit (or the one already past it) with the same figure and the same words the budgets screen uses, so the tile and the
             // screen cannot describe the same budget differently. With no budget it says what the tile is for instead of sitting blank.
             add(SquareTileItem("home_budgets", false) { mod ->
-                val pick = budgetProgresses.maxByOrNull { it.spentPermille }
                 SquareActionTile(
                     title = S.budgetsTitle,
-                    subtitle = pick?.budget?.name ?: S.budgetsHomeEmpty,
-                    valueText = pick?.let { p ->
-                        formatMoney(p.spentMinor, p.budget.currency) + " / " + formatMoney(p.budgetedMinor, p.budget.currency)
-                    },
-                    valueColor = pick?.let { if (it.over) t.rust else null },
+                    subtitle = S.budgetsSub,
                     onClick = onOpenBudgets,
                     modifier = mod.testTag("home_budgets"),
                     iconBg = t.lavTint,

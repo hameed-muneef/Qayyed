@@ -62,8 +62,6 @@ class BudgetsWalkTest {
     private val budgetB = 20_000L
     private val who = "حامد"
     private val budgetName = "ميزانية البيت"
-    /** The name the seeded budget carries on Home's tile - the same words the dialog types, so the two cases agree. */
-    private val budgetNameForTile = "ميزانية البيت"
 
     // ---------- plumbing ----------
 
@@ -418,17 +416,6 @@ class BudgetsWalkTest {
 
     // ---------- the bar slot and the Home tile (owner's call, 16 Dec evening) ----------
 
-    /** A budget written straight into the personal book's store, so Home has one to show without walking the dialog first. */
-    private fun seedBudget(currency: String, category: String, budgetedMinor: Long) {
-        val store = app.qayyid.data.BudgetStore(ctx, app.qayyid.data.Mode.PERSONAL, app.qayyid.database.AndroidKeyWrapper("qayyid_budget_wrap"))
-        val period = app.qayyid.domain.Budgets.monthOf(today)
-        val b = app.qayyid.domain.Budgets.Budget(
-            "seed-budget", "ميزانية البيت", currency, period,
-            listOf(app.qayyid.domain.Budgets.Line(category, budgetedMinor, who)),
-        )
-        check(store.save(listOf(b))) { "the seeded budget did not reach the store" }
-    }
-
     private fun systemBack() {
         InstrumentationRegistry.getInstrumentation().uiAutomation
             .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
@@ -500,32 +487,21 @@ class BudgetsWalkTest {
     /**
      * The two doors he asked for: the tile on Home and the slot in the bottom bar, both opening the budgets screen.
      *
-     * Home's tile carries the budget nearest its limit, so the case reads the figure off the tile and then off the screen and they
-     * have to be the same numbers. With no budget at all the tile must say what it is for rather than sit blank, which is the state
-     * a fresh personal book is in, so the case looks at both.
+     * It is a move, so the case asks for exactly that and nothing about what the tile says: Home must carry a budgets tile, the fourth
+     * slot must be «الميزانيات», and each of them must open the screen. A move that loses either door fails here.
      */
     @Test fun theHomeTileAndTheBottomBarBothOpenTheBudgets() {
         deviceShape("nav")
         freshPersonalBook()
         settle()
         rule.expectTagShown("home_budgets", "Home has no budgets tile")
-        rule.expectTextShown(S.budgetsHomeEmpty, "with no budget the Home tile does not say what it is for")
-        shot("nav_home_no_budget")
-
-        val (currency, catA, _) = seedSpending()
-        seedBudget(currency, catA, budgetA)
-        relaunch()
-        rule.expectTagShown("home_budgets", "Home lost its budgets tile after the reopen")
-        rule.expectTextShown(budgetNameForTile, "the Home tile does not name the budget it is showing")
-        shot("nav_home_with_budget")
-
+        shot("nav_home")
         click("home_budgets")
         waitTag("budgets_screen")
         shot("nav_home_tile_opens_budgets")
         systemBack()
         rule.expectTagShown("home_budgets", "the way back from the budgets screen did not land on Home")
 
-        // The slot: «الميزانيات» where «بحث» used to be, and it opens the same screen.
         rule.expectTagShown("tab_3", "the bottom bar has no fourth slot")
         rule.expectTextContains("tab_3", S.budgetsTitle, "the fourth slot's label")
         shot("nav_bar")
@@ -534,18 +510,10 @@ class BudgetsWalkTest {
         shot("nav_bar_opens_budgets")
     }
 
-    /**
-     * The same bar at font scale 2.0, where a longer label is exactly what clips.
-     *
-     * The label must still be the whole word - an ellipsised or shortened label is what this asks about - and the screen's own title
-     * must still not run into the brand pill, the collision already seen at this size. Both are checked here because the bar and the
-     * header are the two places a new word changes the layout.
-     */
+    /** The same bar at font scale 2.0, where a longer label than the one it replaced is exactly what clips. */
     @Test fun theBottomBarAtDoubleTheFontSize() {
         setScreen(fontScale = 1.0f)
         freshPersonalBook()
-        val (currency, catA, _) = seedSpending()
-        seedBudget(currency, catA, budgetA)
         setScreen(fontScale = 2.0f)
         relaunch()
         settle()
