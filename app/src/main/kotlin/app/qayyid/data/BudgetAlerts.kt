@@ -30,28 +30,6 @@ object BudgetAlerts {
     const val CHANNEL = "budgets"
     private const val NOTIF_ID = 4100
 
-    /** One line with something to say: what it is called, its figures, and the level to say. */
-    class Due(val budget: Budgets.Budget, val line: Budgets.Line, val level: BudgetWarnings.Level, val spentMinor: Long)
-
-    /**
-     * Which lines are due, from the budgets, the cashbook rows and what has already been said. Pure apart from the cashbook read,
-     * which the caller does: every decision here is [BudgetWarnings]' own.
-     */
-    fun due(budgets: List<Budgets.Budget>, items: List<CashItem>, today: String, warned: Map<String, BudgetWarnings.Level>): List<Due> {
-        val out = ArrayList<Due>()
-        for (b in budgets) {
-            for (line in b.lines) {
-                // The same function the card draws its figure from, not a second copy of the rule: the phone and the screen
-                // cannot disagree about what counts as spending if there is only one of them.
-                val spent = spentInCategory(items, b.currency, b.period, line.category)
-                val key = BudgetWarnings.key(b.id, line.category, b.period)
-                val level = BudgetWarnings.due(b.id, line.category, b.period, spent, line.budgetedMinor, warned[key]) ?: continue
-                out.add(Due(b, line, level, spent))
-            }
-        }
-        return out
-    }
-
     fun notifId(mode: Mode): Int = if (mode == Mode.PERSONAL) NOTIF_ID else NOTIF_ID + 1
 
     /**
@@ -59,30 +37,24 @@ object BudgetAlerts {
      * nothing was posted and nothing was marked.
      */
     fun run(app: QayyidApp): Int {
-        // Contained, and NOT load-bearing: the caller already wraps this in StartupTasks.attempt, which catches Exception and records
-        // it, so no exception from here could ever have escaped into a launch. What this adds is that a book that cannot be read is
-        // answered with nothing instead of writing a startup failure line for a benign state, and that Errors are contained too.
-        // It is kept as belt and braces, and it is deliberately not presented as a defence - no case can make it go red, because the
-        // launch behaved the same before it. The cost of this path is handled where it belongs: the alert runs after the first screen
-        // rather than in front of it (MainActivity's startup effect).
-        return runCatching { postDue(app) }.getOrDefault(0)
+        // Contained, and NOT load-bearing: the caller already wraps this in StartupTasks.attempt, which catches Exception and records it,
+        // so no exception from here could ever have escaped into a launch. What this adds is that a book that cannot be read is answered
+        // with nothing instead of writing a startup failure line for a benign state, and that Errors are contained too.
+        //
+        // Every book that exists gets its own warning, from its own rows and its own memory: the shop's budgets warn about the shop's
+        // spending, and the personal ones about the personal spending. One notification per book, so two lines with the same category in
+        // two books cannot overwrite each other's text.
+        return runCatching { Mode.values().filter { app.modeExists(it) }.sumOf { postDue(app, it) } }.getOrDefault(0)
     }
 
-    private fun postDue(app: QayyidApp): Int {
-        val mode = Mode.PERSONAL
-        // modeExists reads the database file (or a swap marker left by an interrupted restore), so a book deleted under a budget is
-        // caught here. It cannot promise the store OPENS - a key this phone will not unlock, a file that is there and unreadable -
-        // which is why the read below is contained on its own as well as the whole call being contained by run().
-        if (!app.modeExists(mode)) return 0
-        val budgets = BudgetStore(app, mode, AndroidKeyWrapper("qayyid_budget_wrap")).load()
-        if (budgets.isEmpty()) return 0
+    private fun postDue(app: QayyidApp, mode: Mode): Int {
+        // The book owns its store, its rows and the warning arithmetic. A book whose file is there and unreadable says nothing here: the
+        // screen is where he can be told that, and a notification is the wrong place for a fault.
+        val book = BudgetBook.of(app, mode)
+        if ((book.load() ?: emptyList()).isEmpty()) return 0
         val today = LocalClock.today().toString()
-        val book = runCatching { app.store(mode, create = false).snapshot() }.getOrNull() ?: return 0
-        val items = app.cashbookOf(mode).snapshot().let { cash ->
-            CashbookAggregator.unifiedItems(book, cash)
-        }
         val memory = BudgetWarningMemory(app, mode)
-        val due = due(budgets, items, today, memory.load())
+        val due = book.due(today, memory.load())
         if (due.isEmpty()) return 0
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, S.budgetAlertChannel, NotificationManager.IMPORTANCE_DEFAULT))
@@ -90,7 +62,8 @@ object BudgetAlerts {
         if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return 0
         val open = PendingIntent.getActivity(app, 3, Intent(app, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val body = due.joinToString("\n") { d -> S.budgetAlertLine(d.line.category, d.spentMinor, d.line.budgetedMinor, d.budget.currency, d.level == BudgetWarnings.Level.PASSED) }
-        val title = S.budgetAlertTitle
+        // The book is in the title: two budgets, one per book, and the lock screen has to say which one is speaking.
+        val title = if (mode == Mode.PERSONAL) S.budgetAlertTitle else S.budgetAlertTitle + " · " + S.modeBusiness
         // Private by default like the collection reminder: a line's name and money stay off the lock screen.
         val publicVersion = Notification.Builder(app, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).build()
         val n = Notification.Builder(app, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)

@@ -1,0 +1,66 @@
+package app.qayyid.data
+
+import app.qayyid.QayyidApp
+import app.qayyid.database.AndroidKeyWrapper
+import app.qayyid.domain.Budgets
+import app.qayyid.domain.BudgetWarnings
+
+/**
+ * One book's budgets: its own file, its own rows, and the figures the screen and the warning both read.
+ *
+ * The personal book and the shop book are the same feature with different sources, so this is the seam. Give it a store and a way to read
+ * the book's rows, and everything above it - the card, the list a line opens, the warning - is book-blind. The alternative, a second copy
+ * of the screen's arithmetic for the shop, is how two books start disagreeing about what "spent" means.
+ *
+ * The store and the rows are injected rather than reached for, so a JVM case can hand it a shop book and a personal book and show that
+ * each counts only its own rows, with no device in the way.
+ */
+class BudgetBook(
+    val mode: Mode,
+    private val store: BudgetStore,
+    private val rows: () -> List<CashItem>,
+) {
+    /** Null when a file is there and cannot be read; the caller says which that is instead of drawing an empty book over it. */
+    fun load(): List<Budgets.Budget>? = store.loadOrNull()
+
+    fun save(budgets: List<Budgets.Budget>): Boolean = store.save(budgets)
+
+    fun items(): List<CashItem> = rows()
+
+    /** One budget at today, with this book's own rows as the "spent" side. */
+    fun progress(budget: Budgets.Budget, today: String): Budgets.Progress =
+        Budgets.progress(budget, today) { category -> spentInCategory(items(), budget.currency, budget.period, category) }
+
+    /** The lines of this book that have something new to say, given what this book has already said. */
+    fun due(today: String, warned: Map<String, BudgetWarnings.Level>): List<Due> {
+        val budgets = load() ?: return emptyList()
+        val items = items()
+        val out = ArrayList<Due>()
+        for (b in budgets) for (line in b.lines) {
+            val spent = spentInCategory(items, b.currency, b.period, line.category)
+            val key = BudgetWarnings.key(b.id, line.category, b.period)
+            val level = BudgetWarnings.due(b.id, line.category, b.period, spent, line.budgetedMinor, warned[key]) ?: continue
+            out.add(Due(b, line, level, spent))
+        }
+        return out
+    }
+
+    /** One line with something to say: the budget it belongs to, the line, its figures, and the level to say. */
+    class Due(val budget: Budgets.Budget, val line: Budgets.Line, val level: BudgetWarnings.Level, val spentMinor: Long)
+
+    companion object {
+        /**
+         * A book's budgets, wired to that book's own store and its own rows: the shop counts the shop's cashbook and the shop's ledger,
+         * the personal book counts its own. One key alias for both files, the same way the cashbook uses one - the files are separated
+         * by name and by which book opens them.
+         */
+        fun of(app: QayyidApp, mode: Mode): BudgetBook {
+            val store = BudgetStore(app, mode, AndroidKeyWrapper("qayyid_budget_wrap"))
+            return BudgetBook(mode, store) {
+                // A book that is not there, or that this phone cannot open, has no rows: the warning says nothing rather than guessing.
+                val ledger = runCatching { app.store(mode, create = false).snapshot() }.getOrNull() ?: return@BudgetBook emptyList()
+                CashbookAggregator.unifiedItems(ledger, app.cashbookOf(mode).snapshot())
+            }
+        }
+    }
+}
