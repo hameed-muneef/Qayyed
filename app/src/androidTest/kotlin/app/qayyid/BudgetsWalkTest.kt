@@ -150,6 +150,21 @@ class BudgetsWalkTest {
      * The screen is set explicitly rather than inherited from whatever AVD the job boots: 640x1280 at density 320 is 320x640dp,
      * which is the narrow phone this has to survive, and a run on a wider device would be a picture of a different phone.
      */
+    /**
+     * What the budget file looks like on disk, written beside the pictures.
+     *
+     * The screen said there was no budget after the app was reopened (run 49753996877), and the card had been on screen before
+     * that, so the question the author needs answered first is whether the file was ever written and whether it is still there:
+     * a file that exists and loads as nothing points at the keystore round-trip, a file that is not there points at the write.
+     */
+    private fun budgetFileEvidence(whenIt: String) {
+        val files = ctx.noBackupFilesDir.listFiles()?.filter { it.name.startsWith("budgets") }.orEmpty()
+        val line = whenIt + ": " + (if (files.isEmpty()) "no budgets file under noBackupFilesDir" else
+            files.joinToString("; ") { it.name + " " + it.length() + " bytes" })
+        println("BUDGETFILE " + line)
+        saveFile("06_budget_file_" + whenIt + ".txt", line.toByteArray())
+    }
+
     /** What the device actually is, written where the screenshots are pulled from, so a picture's width is a fact and not a guess. */
     private fun deviceShape(what: String) {
         val cfg = ctx.resources.configuration
@@ -280,6 +295,7 @@ class BudgetsWalkTest {
         rule.waitUntil(20_000) { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }
         settle()
         val card = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }
+        budgetFileEvidence("after_save")
         return card.removePrefix("budget_card_")
     }
 
@@ -390,6 +406,7 @@ class BudgetsWalkTest {
         walkToBudgets()
         settle()
         shot("budgets_320_after_restart")
+        budgetFileEvidence("after_restart")
         assertTheCard(id, currency, catA, catB)
     }
 
