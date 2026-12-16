@@ -3,6 +3,7 @@ package app.qayyid.ui
 import app.qayyid.data.CashItem
 import app.qayyid.data.CashKind
 import app.qayyid.data.CashSource
+import app.qayyid.data.spentInCategory
 import app.qayyid.domain.Budgets
 import org.junit.Assert.assertEquals
 import org.junit.Test

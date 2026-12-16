@@ -41,10 +41,9 @@ object BudgetAlerts {
         val out = ArrayList<Due>()
         for (b in budgets) {
             for (line in b.lines) {
-                val spent = items.filter {
-                    it.kind == CashKind.EXPENSE && !it.cancelled && it.currency == b.currency &&
-                        it.category == line.category && b.period.contains(it.dateIso)
-                }.sumOf { it.amountMinor }
+                // The same function the card draws its figure from, not a second copy of the rule: the phone and the screen
+                // cannot disagree about what counts as spending if there is only one of them.
+                val spent = spentInCategory(items, b.currency, b.period, line.category)
                 val key = BudgetWarnings.key(b.id, line.category, b.period)
                 val level = BudgetWarnings.due(b.id, line.category, b.period, spent, line.budgetedMinor, warned[key]) ?: continue
                 out.add(Due(b, line, level, spent))

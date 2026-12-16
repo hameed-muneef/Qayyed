@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.sp
 import app.qayyid.S
 import app.qayyid.data.CashItem
 import app.qayyid.data.CashKind
+import app.qayyid.data.itemsInCategory
+import app.qayyid.data.spentInCategory
 import app.qayyid.domain.Budgets
 
 /**
@@ -301,25 +303,6 @@ private fun BudgetBar(spentPermille: Int, elapsedPermille: Int) {
         Box(Modifier.fillMaxWidth(spentPermille.coerceIn(0, 1000) / 1000f).height(10.dp).background(if (spentPermille > 1000) t.rust else t.teal, RoundedCornerShape(6.dp)))
     }
 }
-
-/**
- * What was actually spent in one category, in one currency, inside one period, from the cashbook's own rows.
- *
- * Cancelled rows count nothing (the cashbook already shows them marked and excludes them from its totals, and a budget that counted
- * them would disagree with the screen beside it). Only expenses count: a budget is about money going out.
- */
-internal fun spentInCategory(items: List<CashItem>, currency: String, period: Budgets.Period, category: String): Long =
-    itemsInCategory(items, currency, period, category).sumOf { it.amountMinor }
-
-/**
- * The rows behind a line, in the order the cashbook holds them. The figure and the list it opens come from this one function, so a
- * line can never show a total that the rows under it do not add up to.
- */
-internal fun itemsInCategory(items: List<CashItem>, currency: String, period: Budgets.Period, category: String): List<CashItem> =
-    items.filter {
-        it.kind == CashKind.EXPENSE && !it.cancelled && it.currency == currency &&
-            it.category == category && period.contains(it.dateIso)
-    }
 
 /**
  * The smallest thing that makes a budget: a name, one currency, a period, and its lines.
