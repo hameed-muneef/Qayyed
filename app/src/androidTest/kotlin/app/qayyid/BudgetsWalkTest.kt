@@ -91,9 +91,17 @@ class BudgetsWalkTest {
 
     private fun has(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
+    /**
+     * The same question, asked safely. Between the app being closed and the new process drawing its first frame there is a window
+     * with no compose root at all, and Compose's own fetch throws "No compose hierarchies found in the app" instead of answering
+     * false. That is the harness asking during the window, not the screen being absent (run 49757975649, at the restart step), so
+     * every wait asks this way and a real absence still fails at the assertion it was waiting for.
+     */
+    private fun hasSafe(tag: String) = runCatching { has(tag) }.getOrDefault(false)
+
     private fun waitTag(tag: String, ms: Long = 30_000) {
-        try { rule.waitUntil(minOf(ms, 2_000L)) { has(tag) } }
-        catch (_: Throwable) { runCatching { rule.preciseScrollTo(tag, "budgets") }; settle(); rule.waitUntil(ms) { has(tag) } }
+        try { rule.waitUntil(minOf(ms, 2_000L)) { hasSafe(tag) } }
+        catch (_: Throwable) { runCatching { rule.preciseScrollTo(tag, "budgets") }; settle(); rule.waitUntil(ms) { hasSafe(tag) } }
     }
 
     private fun click(tag: String) {
@@ -140,7 +148,7 @@ class BudgetsWalkTest {
     private fun plain(s: String) = s.filter { it != '\u2066' && it != '\u2069' }
 
     private fun waitText(text: String, ms: Long = 30_000) =
-        rule.waitUntil(ms) { rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(ms) { runCatching { rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
 
     // ---------- device shape ----------
 
@@ -210,7 +218,7 @@ class BudgetsWalkTest {
         sc?.close()
         sc = ActivityScenario.launch(MainActivity::class.java)
         rule.waitUntil(20_000) {
-            has("start") || has("add_first")
+            hasSafe("start") || hasSafe("add_first")
         }
         if (has("start")) {
             click("start")
@@ -251,7 +259,7 @@ class BudgetsWalkTest {
     private fun relaunch() {
         sc?.close()
         sc = ActivityScenario.launch(MainActivity::class.java)
-        rule.waitUntil(20_000) { has("add_first") || has("tab_4") }
+        rule.waitUntil(20_000) { hasSafe("add_first") || hasSafe("tab_4") }
         settle()
     }
 
@@ -292,7 +300,7 @@ class BudgetsWalkTest {
         rule.expectTagShown("budget_save", "the add dialog's save button is not on screen after two lines were added")
         click("budget_save")
         // The list updates when the save returns, not when the button is tapped: wait for the card itself.
-        rule.waitUntil(20_000) { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
         settle()
         val card = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }
         budgetFileEvidence("after_save")
