@@ -90,20 +90,6 @@ fun BudgetsScreen(
     var doomed by remember { mutableStateOf<Budgets.Budget?>(null) }
     // «البنود» by budget, or «المسؤولون» by the person each line belongs to.
     var byPerson by remember { mutableStateOf(false) }
-    // The budget warning arrives as a notification, so the permission it needs is asked for here, at the moment the reason is obvious to
-    // him: his first budget exists and he can see what it is for. Asked once, guarded by its own pref flag, so a refusal is not asked
-    // again on every visit; only the ask is ours, the prompt itself is the system's and carries the app name and nothing of ours.
-    val mctx = androidx.compose.ui.platform.LocalContext.current
-    val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
-    val hasBudgets = budgets.isNotEmpty()
-    androidx.compose.runtime.LaunchedEffect(hasBudgets) {
-        val q = mctx.applicationContext as app.qayyid.QayyidApp
-        if (hasBudgets && android.os.Build.VERSION.SDK_INT >= 33 && !q.prefs.sp.getBoolean("budget_notif_asked", false) &&
-            androidx.core.content.ContextCompat.checkSelfPermission(mctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            q.prefs.sp.edit().putBoolean("budget_notif_asked", true).apply()
-            notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
     // Every line's figures once, whichever view is showing: the by-person view needs them all at once, and computing them inside the
     // list's scope would be a composable call where only a list scope exists.
     val progresses = remember(budgets, today, items) {
