@@ -360,12 +360,11 @@ class ScreensTest {
     private fun openPeople(side: Side) {
         when (bookMode()) {
             Mode.BUSINESS -> {
-                // «بحث» is the More grid's row in the personal book, not a bar slot: «الميزانيات» took slot 3 there on 16 Dec. The row is
-                // revealed, not waited for: it is the third tile and is not composed on the grid until it is scrolled to.
-                waitTag("tab_4")
-                clickTab(4); settle()
-                reveal("menu_search")
-                click("menu_search"); settle()
+                // The shop keeps «بحث» in slot 3: «الميزانيات» took that slot in the PERSONAL book only. Going through the More grid's row
+                // here would be the wrong door twice over - the row pushes the search ROUTE, which has no bottom bar, so every later
+                // pressBack lands on «المزيد» instead of Home and the case times out waiting for a Home tag.
+                waitTag("tab_3")
+                clickTab(3); settle()
                 waitTag("search_screen")
                 click(if (side == Side.RECEIVABLE) "search_role_customers" else "search_role_suppliers"); settle()
                 waitTag(SEARCH_RESULTS)
