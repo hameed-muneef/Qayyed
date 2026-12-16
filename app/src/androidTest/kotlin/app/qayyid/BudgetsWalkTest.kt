@@ -552,31 +552,82 @@ class BudgetsWalkTest {
     }
 
     /**
-     * The other side of the gate: the shop book has no budgets door at all - not the fourth slot, not the grid on Home, not the More row.
+     * The shop book's own budgets, through its own three doors: the Home tile, the fourth bar slot, and the More row.
      *
-     * He asked for the move in the book he keeps his house in, and said plainly that no shop budget is to be made now. So the case that
-     * proves the doors exist in the personal book is paired with this one, which proves they do not appear where he did not ask for them.
+     * This case replaced one that proved the opposite - that the shop had no budgets door at all - because the shop now has budgets of its
+     * own, counted from the shop's own cashbook and categories. The gate is what changed, not the layout: the doors the personal book has
+     * are the doors the shop has, and what this case adds is that the figures behind them are the shop's rows and not the household's.
+     *
+     * The fixture is the personal case's arithmetic, seeded into the shop book: 40,000 + 5,000 spent in the first category against 30,000
+     * budgeted is 15,000 over, and 10,000 in the second against 20,000 is 10,000 left, so the card reads 55,000 of 50,000, 5,000 over.
      */
-    @Test fun theShopBookHasNoBudgetsDoor() {
-        deviceShape("nav")
+    @Test fun theShopBookHasItsOwnBudgetsBehindItsOwnDoors() {
+        deviceShape("shop")
         freshShopBook()
         val qApp = ctx as QayyidApp
         check(qApp.mode() == app.qayyid.data.Mode.BUSINESS) { "this case is about the shop book, and the book open is " + qApp.mode().key }
-        // A row in the shop's own cashbook, so its Home is the tile grid and not «أضف أول عميل»: a tile that is absent proves nothing on a
-        // screen that shows no tiles at all.
+        // Rows in the shop's own cashbook, in the shop's own categories: without them Home is the empty state and the card would have
+        // nothing of the shop's to show, so the case could not tell the shop's figures from an empty budget.
         val shopCurrency = qApp.store().snapshot().activeCurrencies().first()
-        qApp.cashbook.addEntry(CashKind.EXPENSE, qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE).first(), shopCurrency, 1_000L, today, "بضاعة")
+        val shopCategories = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE)
+        val catA = shopCategories.first()
+        val catB = shopCategories.getOrElse(1) { shopCategories.first() }
+        check(catA != catB) { "the shop's cashbook offers one expense category only, so a two-line budget cannot be told apart: " + shopCategories }
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catA, shopCurrency, spendA1, today, "بضاعة")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catA, shopCurrency, spendA2, today, "بضاعة")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catB, shopCurrency, spendB, today, "بضاعة")
         relaunch()
         settle()
         check(!has("add_first")) { "the shop's Home is still the empty state, so this case cannot say anything about its tiles" }
-        check(!has("home_budgets")) { "the shop book's Home has a budgets tile" }
+
+        // Door one: the tile on the shop's Home. No budget exists yet, so the screen says so rather than drawing an empty card.
+        rule.expectTagShown("home_budgets", "the shop's Home has no budgets tile")
         shot("shop_home")
-        rule.expectTextContains("tab_3", S.searchTab, "the shop's fourth slot is not «بحث»")
+        click("home_budgets")
+        waitTag("budgets_screen")
+        rule.expectTagShown("budgets_empty", "the shop's budgets screen does not say it has no budgets yet")
+        shot("shop_budgets_empty")
+        click("back")
+        waitTag("tab_3")
+        settle()
+
+        // Door two: the fourth slot of the shop's bar, where «بحث» used to be.
+        rule.expectTextContains("tab_3", S.budgetsTitle, "the shop's fourth slot is not «الميزانيات»")
         shot("shop_bar")
+        click("tab_3")
+        waitTag("budgets_screen")
+        shot("shop_bar_opens_budgets")
+        click("back")
+        waitTag("tab_3")
+        settle()
+
+        // Door three: the More row.
         click("tab_4")
         rule.expectTagShown("menu_cashbook", "the shop's More screen did not open from the fourth tab")
-        check(!has("menu_budgets")) { "the shop book's More screen has a budgets row" }
+        rule.expectTagShown("menu_budgets", "the shop's More screen has no budgets row")
         shot("shop_more")
+        click("menu_budgets")
+        waitTag("budgets_screen")
+        settle()
+
+        // And what the screen says once a shop budget exists: the shop's own rows, in the shop's own categories.
+        val id = createBudget(shopCurrency, catA, catB)
+        rule.expectTagShown("budget_card_" + id, "the shop's budget card is not on screen after the save")
+        check(textsUnder("budget_spent_" + id).joinToString(" ").contains(formatMoney(spendA1 + spendA2 + spendB, shopCurrency))) {
+            "the shop card's spent figure is not the shop's own " + (spendA1 + spendA2 + spendB) + " minor: " + textsUnder("budget_spent_" + id)
+        }
+        check(textsUnder("budget_line_" + id + "_" + catA).joinToString(" ").contains(formatMoney(spendA1 + spendA2, shopCurrency))) {
+            "line " + catA + " on the shop card is not the shop's own spending: " + textsUnder("budget_line_" + id + "_" + catA)
+        }
+        shot("shop_budgets_card")
+        // The drill-down behind the line, from the shop's cashbook: two entries and their total.
+        click("budget_line_" + id + "_" + catA)
+        waitTag("budget_drill")
+        settle()
+        check(textsUnder("budget_drill").joinToString(" ").contains(formatMoney(spendA1 + spendA2, shopCurrency))) {
+            "the entries behind the shop's line do not add up to its figure: " + textsUnder("budget_drill")
+        }
+        shot("shop_budget_drill")
     }
 
     /** The same bar at font scale 2.0, where a longer label than the one it replaced is exactly what clips. */

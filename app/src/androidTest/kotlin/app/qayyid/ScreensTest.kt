@@ -360,11 +360,13 @@ class ScreensTest {
     private fun openPeople(side: Side) {
         when (bookMode()) {
             Mode.BUSINESS -> {
-                // The shop keeps «بحث» in slot 3: «الميزانيات» took that slot in the PERSONAL book only. Going through the More grid's row
-                // here would be the wrong door twice over - the row pushes the search ROUTE, which has no bottom bar, so every later
-                // pressBack lands on «المزيد» instead of Home and the case times out waiting for a Home tag.
-                waitTag("tab_3")
-                clickTab(3); settle()
+                // «الميزانيات» took slot 3 in the shop book on 17 Dec, so «بحث» is reached the way the personal book reaches it: the
+                // More grid's own row. That row pushes the search ROUTE, which has no bottom bar, so a later pressBack lands on «المزيد»
+                // rather than Home - which is why callers that need Home use backToHome() and not a single back.
+                waitTag("tab_4")
+                clickTab(4); settle()
+                waitTag("menu_search")
+                click("menu_search"); settle()
                 waitTag("search_screen")
                 click(if (side == Side.RECEIVABLE) "search_role_customers" else "search_role_suppliers"); settle()
                 waitTag(SEARCH_RESULTS)
@@ -2846,9 +2848,9 @@ class ScreensTest {
             // search destination. The bar is still five slots in his order, which is what this case is about; the role filter lives
             // inside «بحث» now.
             check(barLabels[2].contains(S.cashbookTitle)) { "tab 2 is not الصندوق: " + barLabels }
-            // «الميزانيات» took slot 3 in the PERSONAL book (16 Dec, evening). This case reads the shop's bar, and the shop keeps «بحث»
-            // where it was: budgets are the personal book's, so the shop must not grow a door to them.
-            check(barLabels[3].contains(S.searchTab)) { "the shop's tab 3 is not «بحث»: " + barLabels }
+            // «الميزانيات» took slot 3 in the personal book on 16 Dec, and in the shop book on 17 Dec when the shop got budgets of its
+            // own. «بحث» keeps its place in the More grid, which is where the shop reaches people from now.
+            check(barLabels[3].contains(S.budgetsTitle)) { "the shop's tab 3 is not «الميزانيات»: " + barLabels }
             check(barLabels[4].contains(S.more)) { "tab 4 is not المزيد: " + barLabels }
             check(barLabels.none { it.contains(S.collection) }) { "التحصيل is still on the bar: " + barLabels }
             shot("debts_bar")
