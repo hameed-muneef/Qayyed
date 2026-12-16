@@ -493,6 +493,11 @@ class BudgetsWalkTest {
     @Test fun theHomeTileAndTheBottomBarBothOpenTheBudgets() {
         deviceShape("nav")
         freshPersonalBook()
+        // An empty book's Home is the «أضف أول شخص» state, not the tile grid: a case that walked it empty would look for a tile on a
+        // screen that has none and report a missing door that is not missing (run 49845138985). One cashbook row is enough to make it
+        // the Home a person with anything in the book sees.
+        seedSpending()
+        relaunch()
         settle()
         rule.expectTagShown("home_budgets", "Home has no budgets tile")
         shot("nav_home")
