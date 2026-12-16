@@ -27,6 +27,13 @@ class BudgetBook(
 
     fun items(): List<CashItem> = rows()
 
+    /** Every budget in this book at today: what the list draws, and nothing about how it is drawn. */
+    fun progresses(today: String): List<Budgets.Progress> = (load() ?: emptyList()).map { progress(it, today) }
+
+    /** The rows behind one line: what the drill-down lists, from this book's own cashbook. */
+    fun rows(budget: Budgets.Budget, line: Budgets.Line): List<CashItem> =
+        itemsInCategory(items(), budget.currency, budget.period, line.category)
+
     /** One budget at today, with this book's own rows as the "spent" side. */
     fun progress(budget: Budgets.Budget, today: String): Budgets.Progress =
         Budgets.progress(budget, today) { category -> spentInCategory(items(), budget.currency, budget.period, category) }
