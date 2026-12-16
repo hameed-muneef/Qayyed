@@ -1067,6 +1067,9 @@ object S {
     const val budgetDrillEmpty = "لا توجد حركات في هذا البند بعد."
     const val budgetDrillTotal = "المجموع"
     const val budgetDelete = "حذف الميزانية"
+    const val budgetViewLines = "البنود"
+    const val budgetViewPeople = "المسؤولون"
+    const val budgetNoResponsible = "بلا مسؤول"
     fun budgetDeleteWarn(name: String) = "تُحذف ميزانية «" + name + "» وباقي حركاتك في الصندوق كما هي. لا يمكن التراجع."
 
     // Shared box: the group a book's daily file is sent to. The app knows which files arrived on THIS phone and

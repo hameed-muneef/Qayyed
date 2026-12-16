@@ -34,6 +34,34 @@ import app.qayyid.data.CashKind
 import app.qayyid.domain.Budgets
 
 /**
+ * The lines grouped by the person responsible for them, across every budget.
+ *
+ * The responsible name has to be worth typing, and it only is if it answers a question he actually asks: "what is أمينة's share of
+ * this month". A line with no name is not a person, so those lines are kept apart under [WITHOUT_NAME] rather than being hidden or
+ * attributed to somebody.
+ *
+ * Pure: it takes the progress already computed for each budget, so the figures in this view and on the cards are the same ones.
+ */
+internal class PersonLines(val name: String, val rows: List<Pair<Budgets.Budget, Budgets.LineProgress>>) {
+    val budgetedMinor: Long get() = rows.sumOf { it.second.budgetedMinor }
+    val spentMinor: Long get() = rows.sumOf { it.second.spentMinor }
+    val remainingMinor: Long get() = budgetedMinor - spentMinor
+    companion object { const val WITHOUT_NAME = "" }
+}
+
+internal fun linesByPerson(progresses: List<Budgets.Progress>): List<PersonLines> {
+    val map = LinkedHashMap<String, MutableList<Pair<Budgets.Budget, Budgets.LineProgress>>>()
+    for (p in progresses) for (line in p.lines) {
+        val who = line.line.responsible.trim()
+        map.getOrPut(who) { mutableListOf() }.add(p.budget to line)
+    }
+    // Named people first, alphabetically; the unnamed ones last, because they are a gap to fill rather than a person to ask.
+    return map.entries
+        .sortedWith(compareBy({ it.key.isEmpty() }, { it.key }))
+        .map { (name, rows) -> PersonLines(name, rows) }
+}
+
+/**
  * «الميزانيات»: what he means to spend this period, against what the cashbook says he actually spent.
  *
  * The screen reads two things and invents nothing: the budgets themselves, and the cashbook's own expense rows for the same
@@ -60,6 +88,13 @@ fun BudgetsScreen(
     var drill by remember { mutableStateOf<Pair<Budgets.Budget, Budgets.Line>?>(null) }
     // A budget can be removed. It holds no entries of its own - it is a lens over the cashbook - so deleting one never touches money.
     var doomed by remember { mutableStateOf<Budgets.Budget?>(null) }
+    // «البنود» by budget, or «المسؤولون» by the person each line belongs to.
+    var byPerson by remember { mutableStateOf(false) }
+    // Every line's figures once, whichever view is showing: the by-person view needs them all at once, and computing them inside the
+    // list's scope would be a composable call where only a list scope exists.
+    val progresses = remember(budgets, today, items) {
+        budgets.map { b -> Budgets.progress(b, today) { cat -> spentInCategory(items, b.currency, b.period, cat) } }
+    }
     Column(Modifier.fillMaxSize().testTag("budgets_screen")) {
         TopBar(S.budgetsTitle, onBack)
         if (budgets.isEmpty()) {
@@ -67,14 +102,26 @@ fun BudgetsScreen(
                 Text(S.budgetsEmpty, fontSize = 14.sp, modifier = Modifier.testTag("budgets_empty"))
             }
         }
+        if (budgets.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = !byPerson, onClick = { byPerson = false }, label = { Text(S.budgetViewLines, fontSize = 12.sp) }, modifier = Modifier.testTag("budget_view_lines"))
+                FilterChip(selected = byPerson, onClick = { byPerson = true }, label = { Text(S.budgetViewPeople, fontSize = 12.sp) }, modifier = Modifier.testTag("budget_view_people"))
+            }
+        }
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f).testTag("budgets_list"),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(budgets, key = { it.id }) { b ->
-                val p = remember(b, today, items) { Budgets.progress(b, today) { cat -> spentInCategory(items, b.currency, b.period, cat) } }
-                BudgetCard(p, items = items, onOpenLine = { line -> drill = b to line }, onDelete = { doomed = b })
+            if (byPerson) {
+                items(linesByPerson(progresses), key = { "who_" + it.name }) { group ->
+                    PersonCard(group)
+                }
+            } else {
+                items(budgets, key = { it.id }) { b ->
+                    val p = remember(b, today, items) { Budgets.progress(b, today) { cat -> spentInCategory(items, b.currency, b.period, cat) } }
+                    BudgetCard(p, items = items, onOpenLine = { line -> drill = b to line }, onDelete = { doomed = b })
+                }
             }
         }
         Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 16.dp)) {
@@ -122,6 +169,34 @@ fun BudgetsScreen(
             onDismiss = { adding = false },
             onSave = { name, currency, period, lines -> adding = false; onAdd(name, currency, period, lines) },
         )
+    }
+}
+
+/** One person across every budget: what his lines add up to, and each line with the budget it belongs to. */
+@Composable
+private fun PersonCard(group: PersonLines) {
+    val t = LocalTokens.current
+    Card {
+        Column(Modifier.fillMaxWidth().testTag("budget_person_" + (if (group.name.isEmpty()) "none" else group.name)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (group.name.isEmpty()) S.budgetNoResponsible else group.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(S.budgetRemaining + " " + formatMoney(group.remainingMinor, group.rows.first().first.currency), color = if (group.remainingMinor >= 0) t.teal else t.rust, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            for ((b, line) in group.rows) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(line.line.category, color = t.text, fontSize = 13.5.sp)
+                        Text(b.name, color = t.textSecondary, fontSize = 11.5.sp)
+                    }
+                    Text(
+                        formatMoney(line.spentMinor, b.currency) + " / " + formatMoney(line.budgetedMinor, b.currency),
+                        color = if (line.over) t.rust else t.text,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
     }
 }
 
