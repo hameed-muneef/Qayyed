@@ -194,6 +194,13 @@ class BudgetsWalkTest {
         runCatching { sh("wm size reset") }
         runCatching { sh("wm density reset") }
         runCatching { sc?.close() }
+        // The budgets file lives beside the database and the cashbook, and nothing was clearing it with them: a case that leaves a
+        // budget behind hands the next test a different app from the one it expected, because a leftover budget makes every later
+        // launch take the startup path that opens the personal store (MainActivity.kt:613 -> BudgetAlerts.run). The app is left as
+        // it was found.
+        runCatching {
+            ctx.noBackupFilesDir.listFiles()?.filter { it.name.startsWith("budgets") }?.forEach { it.delete() }
+        }
     }
 
     // ---------- the book ----------
