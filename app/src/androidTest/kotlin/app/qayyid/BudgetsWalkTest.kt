@@ -5,7 +5,10 @@ import android.graphics.Bitmap
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.core.app.ActivityScenario
@@ -125,6 +128,15 @@ class BudgetsWalkTest {
         return out
     }
 
+    /** Taps a node whose tag lives only in the unmerged tree, at its own centre: the touch still goes to the row under it. */
+    private fun tapUnmerged(tag: String) {
+        val nodes = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+        if (nodes.isEmpty()) throw AssertionError("no unmerged node with tag " + tag + ", so nothing was tapped")
+        settle()
+        rule.onAllNodesWithTag(tag, useUnmergedTree = true).onFirst().performTouchInput { click() }
+        settle()
+    }
+
     private fun plain(s: String) = s.filter { it != '\u2066' && it != '\u2069' }
 
     private fun waitText(text: String, ms: Long = 30_000) =
@@ -224,7 +236,9 @@ class BudgetsWalkTest {
     /** Personal book -> More -> the budgets row -> the screen. Nothing here knows the route's name. */
     private fun walkToBudgets() {
         click("tab_4")
-        rule.expectTagShown("menu_search", "the More screen did not open from the fourth tab")
+        // The first tile, which is composed wherever the grid is scrolled: menu_search is the third and is not composed at all
+        // at font scale 2.0 on a 320dp screen, so it is the wrong thing to ask whether the More screen opened (run 49744689533).
+        rule.expectTagShown("menu_cashbook", "the More screen did not open from the fourth tab")
         rule.expectTagShown("menu_budgets", "a personal book's More screen has no budgets row (menu_budgets); the feature has no door")
         click("menu_budgets")
         waitTag("budgets_screen")
@@ -276,22 +290,25 @@ class BudgetsWalkTest {
         rule.expectTextIs("budget_spent_" + id, spentOfBudgeted, "the card's spent-of-budgeted figure")
         rule.expectTextIs("budget_remaining_" + id, over, "the card's remaining line, which says how far over it is rather than showing a minus")
         rule.expectTextContains("budget_state_" + id, S.budgetStateOver, "the card's state sentence, which must say the budget was passed")
+        // A line is a clickable Row, and a clickable merges its children: its own tags live only in the unmerged tree.
         rule.expectTextIs(
             "budget_line_" + id + "_" + catA,
             formatMoney(spendA1 + spendA2, currency) + " / " + formatMoney(budgetA, currency),
             "the first line's own figure",
+            unmerged = true,
         )
         rule.expectTextIs(
             "budget_line_" + id + "_" + catB,
             formatMoney(spendB, currency) + " / " + formatMoney(budgetB, currency),
             "the second line's own figure",
+            unmerged = true,
         )
-        rule.expectTextIs("budget_who_" + id + "_" + catA, who, "the responsible person on the first line")
+        rule.expectTextIs("budget_who_" + id + "_" + catA, who, "the responsible person on the first line", unmerged = true)
     }
 
     /** A line opens to the entries behind its own figure, and the total it shows is that figure. */
     private fun assertTheLineOpens(id: String, currency: String, catA: String) {
-        click("budget_line_" + id + "_" + catA)
+        tapUnmerged("budget_line_" + id + "_" + catA)
         waitTag("budget_drill")
         settle()
         val shown = textsUnder("budget_drill")
