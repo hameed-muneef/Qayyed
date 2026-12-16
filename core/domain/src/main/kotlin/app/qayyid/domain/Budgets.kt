@@ -1,0 +1,105 @@
+package app.qayyid.domain
+
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+
+/**
+ * Budgets: what he means to spend on a thing this period, against what the cashbook says he actually spent.
+ *
+ * Pure: no Android, no file, no clock. The screen reads [progress] with today's date and the cashbook's own category totals, so the
+ * budget and the cashbook can never disagree about the same money - the same rule the collection list and the wallet follow.
+ *
+ * The four product calls this file encodes, each his to overturn (they are assumptions, not decisions):
+ * - A budget is per PERIOD, and the period is a property, not "this month" baked in: [Period] is a start and an end, and [monthOf]
+ *   is one way to make one. A school term or a season is the same object with different dates.
+ * - A budget is per CURRENCY and its lines are all in it. Nothing here converts: a minor unit of one currency is not a minor unit
+ *   of another, and the app does not invent rates.
+ * - A line maps to a SPENDING CATEGORY, because the "actually spent" side has to come from something the ledger already records.
+ * - The responsible person is a name, with an optional party id: "أمينة" on the groceries without her being a customer.
+ *
+ * What it deliberately does not decide: what happens when a budget is exceeded (warning, block, or nothing) and whether a budget
+ * may span currencies or periods. [State] reports the facts; nothing here acts on them.
+ */
+object Budgets {
+    /** An inclusive span of ISO dates. A month is the common one; a term or a season is the same object. */
+    data class Period(val start: String, val end: String) {
+        init {
+            require(IsoDate.isValid(start)) { "budget period start is not a date: " + start }
+            require(IsoDate.isValid(end)) { "budget period end is not a date: " + end }
+            require(start <= end) { "budget period ends before it starts: " + start + ".." + end }
+        }
+        fun contains(date: String): Boolean = date >= start && date <= end
+        override fun toString(): String = start + ".." + end
+    }
+
+    /** One line: a category, what he budgeted for it, and who is responsible for it. */
+    data class Line(val category: String, val budgetedMinor: Long, val responsible: String, val partyId: String? = null)
+
+    /** One budget: a name, one currency, one period, and its lines. */
+    data class Budget(val id: String, val name: String, val currency: String, val period: Period, val lines: List<Line>)
+
+    /**
+     * Where a budget stands. [OVER] is the only one that is a fact about the money; [AHEAD] and [ON_PACE] are the same money read
+     * against the clock, which is the difference between 80% spent in week one and 80% spent on the 28th.
+     */
+    enum class State { NOT_STARTED, ON_PACE, AHEAD, OVER }
+
+    /** One line's money. [remainingMinor] is negative when the line is over, which is the figure he needs to see as a minus. */
+    data class LineProgress(val line: Line, val spentMinor: Long) {
+        val budgetedMinor: Long get() = line.budgetedMinor
+        val remainingMinor: Long get() = line.budgetedMinor - spentMinor
+        val over: Boolean get() = spentMinor > line.budgetedMinor
+    }
+
+    /** A whole budget at one moment: every line, the totals, how far through the period he is, and the state that follows. */
+    data class Progress(val budget: Budget, val lines: List<LineProgress>, val elapsedPermille: Int) {
+        val budgetedMinor: Long get() = budget.lines.sumOf { it.budgetedMinor }
+        val spentMinor: Long get() = lines.sumOf { it.spentMinor }
+        val remainingMinor: Long get() = budgetedMinor - spentMinor
+        val over: Boolean get() = spentMinor > budgetedMinor
+        /** Spent as a fraction of the budget, in thousandths, so nothing here is a float that rounds differently on two phones. */
+        val spentPermille: Int get() = if (budgetedMinor <= 0L) (if (spentMinor > 0L) 1000 else 0) else ((spentMinor * 1000L) / budgetedMinor).toInt()
+        val state: State
+            get() = when {
+                over -> State.OVER
+                spentMinor == 0L -> State.NOT_STARTED
+                // Spending running faster than the calendar: the message that matters in week one.
+                spentPermille > elapsedPermille -> State.AHEAD
+                else -> State.ON_PACE
+            }
+    }
+
+    /** The month [iso] falls in, as a period: the first day to the last, with the month's real length. */
+    fun monthOf(iso: String): Period {
+        val d = LocalDate.parse(iso)
+        val m = YearMonth.of(d.year, d.month)
+        return Period(m.atDay(1).toString(), m.atEndOfMonth().toString())
+    }
+
+    /** How many days the period has, both ends counted. */
+    fun daysIn(p: Period): Int = (ChronoUnit.DAYS.between(LocalDate.parse(p.start), LocalDate.parse(p.end)) + 1).toInt()
+
+    /**
+     * How far through the period [today] is, in thousandths: 0 before it starts, 1000 on the last day and after it. The day counts
+     * as spent when it starts, so on the first day of a month one day of it is already gone rather than zero.
+     */
+    fun elapsedPermille(p: Period, today: String): Int {
+        if (today < p.start) return 0
+        if (today >= p.end) return 1000
+        val total = daysIn(p)
+        if (total <= 0) return 1000
+        val done = (ChronoUnit.DAYS.between(LocalDate.parse(p.start), LocalDate.parse(today)) + 1).toInt()
+        return ((done.toLong() * 1000L) / total).toInt().coerceIn(0, 1000)
+    }
+
+    /**
+     * The budget at [today], with what was actually spent per category from [spentOf].
+     *
+     * [spentOf] is asked per category rather than given a total, because a total cannot answer the only question a budget is for:
+     * which line is over. The caller reads the cashbook for the same period and currency, so nothing is counted twice and nothing
+     * is counted that the cashbook did not record.
+     */
+    fun progress(budget: Budget, today: String, spentOf: (category: String) -> Long): Progress =
+        Progress(budget, budget.lines.map { LineProgress(it, spentOf(it.category).coerceAtLeast(0L)) }, elapsedPermille(budget.period, today))
+}

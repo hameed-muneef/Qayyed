@@ -1042,6 +1042,28 @@ object S {
     const val walletDeposit = "إيداع في المحفظة"
     /** The totals screen's own line for the money the shop is holding for its customers. Never part of what they owe it. */
     const val walletHeldByShop = "أرصدة العملاء عندك"
+    // ---- budgets, in the personal book only ----
+    // Composed by the agent, for Hameed to reword. A budget is a heading he sets for a period and measures his own spending against.
+    const val budgetsTitle = "الميزانيات"
+    const val budgetsSub = "ما تنوي إنفاقه مقابل ما أنفقته"
+    const val budgetsEmpty = "لا توجد ميزانية بعد. أضف ميزانية للطعام أو الإيجار أو التعليم، وحدّد لكل بند مسؤوله."
+    const val budgetNew = "ميزانية جديدة"
+    const val budgetName = "اسم الميزانية"
+    const val budgetFrom = "من تاريخ"
+    const val budgetTo = "إلى تاريخ"
+    const val budgetPeriodBad = "التاريخ غير صحيح أو النهاية قبل البداية."
+    const val budgetLines = "البنود"
+    const val budgetCategory = "التصنيف"
+    const val budgetAmount = "المبلغ"
+    const val budgetResponsible = "المسؤول (اختياري)"
+    const val budgetAddLine = "إضافة بند"
+    const val budgetRemaining = "الباقي"
+    const val budgetOver = "تجاوز"
+    const val budgetStateOver = "تجاوزت الميزانية"
+    const val budgetStateAhead = "الإنفاق أسرع من الفترة"
+    const val budgetStateOnPace = "الإنفاق داخل الفترة"
+    const val budgetStateNotStarted = "لم يُنفق شيء بعد"
+    fun budgetElapsed(permille: Int) = "مضى " + (permille / 10) + "% من الفترة"
 
     // Shared box: the group a book's daily file is sent to. The app knows which files arrived on THIS phone and
     // nothing about what other phones sent, so every word here says only what it can prove.

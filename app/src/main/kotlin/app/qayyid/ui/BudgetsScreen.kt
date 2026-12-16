@@ -1,0 +1,242 @@
+package app.qayyid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.S
+import app.qayyid.data.CashItem
+import app.qayyid.data.CashKind
+import app.qayyid.domain.Budgets
+
+/**
+ * «الميزانيات»: what he means to spend this period, against what the cashbook says he actually spent.
+ *
+ * The screen reads two things and invents nothing: the budgets themselves, and the cashbook's own expense rows for the same
+ * currency and period. That is why a line has to name a category - the "spent" figure has to come from somewhere the ledger
+ * already records, and a budget that counted its own separate spending would be a second book.
+ *
+ * What this slice is: budgets with their lines, the responsible person on each line, and spent against budget for the current
+ * period. What it is not, and does not pretend to be: editing an existing budget, alerts when a line is passed, and charts.
+ */
+@Composable
+fun BudgetsScreen(
+    budgets: List<Budgets.Budget>,
+    today: String,
+    categories: List<String>,
+    currencies: List<String>,
+    spentOf: (currency: String, period: Budgets.Period, category: String) -> Long,
+    onAdd: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>) -> Unit,
+    onBack: () -> Unit,
+) {
+    var adding by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().testTag("budgets_screen")) {
+        TopBar(S.budgetsTitle, onBack)
+        if (budgets.isEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(S.budgetsEmpty, fontSize = 14.sp, modifier = Modifier.testTag("budgets_empty"))
+            }
+        }
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f).testTag("budgets_list"),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(budgets, key = { it.id }) { b ->
+                val p = remember(b, today) { Budgets.progress(b, today) { cat -> spentOf(b.currency, b.period, cat) } }
+                BudgetCard(p)
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 16.dp)) {
+            BigButton(S.budgetNew, "budget_new", Modifier.fillMaxWidth()) { adding = true }
+        }
+    }
+    if (adding) {
+        NewBudgetDialog(
+            today = today,
+            categories = categories,
+            currencies = currencies,
+            onDismiss = { adding = false },
+            onSave = { name, currency, period, lines -> adding = false; onAdd(name, currency, period, lines) },
+        )
+    }
+}
+
+/** One budget as he reads it: the money first, then the clock, then the lines that make up the money. */
+@Composable
+private fun BudgetCard(p: Budgets.Progress) {
+    val t = LocalTokens.current
+    val b = p.budget
+    Card {
+        Column(Modifier.fillMaxWidth().testTag("budget_card_" + b.id), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(b.name, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(app.qayyid.export.StatementCsv.dateText(b.period.start) + " — " + app.qayyid.export.StatementCsv.dateText(b.period.end), color = t.textSecondary, fontSize = 11.5.sp)
+                }
+                Text(b.currency, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            // Spent of budgeted, then what is left - or how much past it he is, as a minus rather than a hidden sign.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(formatMoney(p.spentMinor, b.currency) + " / " + formatMoney(p.budgetedMinor, b.currency), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("budget_spent_" + b.id))
+                Text(
+                    if (p.remainingMinor >= 0) S.budgetRemaining + " " + formatMoney(p.remainingMinor, b.currency)
+                    else S.budgetOver + " " + formatMoney(-p.remainingMinor, b.currency),
+                    color = if (p.remainingMinor >= 0) t.teal else t.rust,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("budget_remaining_" + b.id),
+                )
+            }
+            BudgetBar(spentPermille = p.spentPermille, elapsedPermille = p.elapsedPermille)
+            // The clock, said in words as well as drawn: 80% spent in week one is a different message from 80% on the 28th.
+            Text(
+                S.budgetElapsed(p.elapsedPermille) + " · " + when (p.state) {
+                    Budgets.State.OVER -> S.budgetStateOver
+                    Budgets.State.AHEAD -> S.budgetStateAhead
+                    Budgets.State.ON_PACE -> S.budgetStateOnPace
+                    Budgets.State.NOT_STARTED -> S.budgetStateNotStarted
+                },
+                color = if (p.state == Budgets.State.OVER) t.rust else t.textSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier.testTag("budget_state_" + b.id),
+            )
+            for (line in p.lines) {
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(line.line.category, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        // Who is responsible for this line. A name he typed, not necessarily a customer in the book.
+                        if (line.line.responsible.isNotBlank()) Text(line.line.responsible, color = t.textSecondary, fontSize = 11.5.sp, modifier = Modifier.testTag("budget_who_" + b.id + "_" + line.line.category))
+                    }
+                    Text(
+                        formatMoney(line.spentMinor, b.currency) + " / " + formatMoney(line.budgetedMinor, b.currency),
+                        color = if (line.over) t.rust else t.text,
+                        fontSize = 13.sp,
+                        fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.testTag("budget_line_" + b.id + "_" + line.line.category),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The two bars in one track: how much of the period has passed, and how much of the budget is spent. */
+@Composable
+private fun BudgetBar(spentPermille: Int, elapsedPermille: Int) {
+    val t = LocalTokens.current
+    Box(Modifier.fillMaxWidth().height(10.dp).background(t.border, RoundedCornerShape(6.dp))) {
+        // The elapsed share is the faint band; the spent share is the solid one on top. Spent past elapsed is what "ahead" means.
+        Box(Modifier.fillMaxWidth(elapsedPermille.coerceIn(0, 1000) / 1000f).height(10.dp).background(t.lavTint, RoundedCornerShape(6.dp)))
+        Box(Modifier.fillMaxWidth(spentPermille.coerceIn(0, 1000) / 1000f).height(10.dp).background(if (spentPermille > 1000) t.rust else t.teal, RoundedCornerShape(6.dp)))
+    }
+}
+
+/**
+ * What was actually spent in one category, in one currency, inside one period, from the cashbook's own rows.
+ *
+ * Cancelled rows count nothing (the cashbook already shows them marked and excludes them from its totals, and a budget that counted
+ * them would disagree with the screen beside it). Only expenses count: a budget is about money going out.
+ */
+internal fun spentInCategory(items: List<CashItem>, currency: String, period: Budgets.Period, category: String): Long =
+    items.filter {
+        it.kind == CashKind.EXPENSE && !it.cancelled && it.currency == currency &&
+            it.category == category && period.contains(it.dateIso)
+    }.sumOf { it.amountMinor }
+
+/**
+ * The smallest thing that makes a budget: a name, one currency, a period, and its lines.
+ *
+ * The period starts as this month and can be typed as any span, because the period is a property of the budget rather than "the
+ * month" - a school term is the same object with different dates. The lines are added one at a time in the dialog; editing a saved
+ * budget is the next piece and is not in this slice.
+ */
+@Composable
+private fun NewBudgetDialog(
+    today: String,
+    categories: List<String>,
+    currencies: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var currency by remember { mutableStateOf(currencies.firstOrNull().orEmpty()) }
+    var start by remember { mutableStateOf(Budgets.monthOf(today).start) }
+    var end by remember { mutableStateOf(Budgets.monthOf(today).end) }
+    var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
+    var amount by remember { mutableStateOf("") }
+    var who by remember { mutableStateOf("") }
+    var lines by remember { mutableStateOf<List<Budgets.Line>>(emptyList()) }
+    var bad by remember { mutableStateOf(false) }
+    val period = runCatching { Budgets.Period(start, end) }.getOrNull()
+    QayyidDialog(
+        onDismiss = onDismiss,
+        title = S.budgetNew,
+        content = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it; bad = false }, label = { Text(S.budgetName) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_name"))
+                if (currencies.size > 1) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (c in currencies) FilterChip(selected = c == currency, onClick = { currency = c }, label = { Text(app.qayyid.S.currencyShort(c)) }, modifier = Modifier.testTag("budget_cur_" + c))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(start, { start = it }, label = { Text(S.budgetFrom) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_from"))
+                    OutlinedTextField(end, { end = it }, label = { Text(S.budgetTo) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_to"))
+                }
+                if (period == null) Text(S.budgetPeriodBad, color = LocalTokens.current.rust, fontSize = 12.sp)
+                Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                lines.forEach { l ->
+                    Text(l.category + " · " + formatMoney(l.budgetedMinor, currency) + (if (l.responsible.isNotBlank()) " · " + l.responsible else ""), fontSize = 13.sp)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_category"))
+                    OutlinedTextField(amount, { amount = it }, label = { Text(S.budgetAmount) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_amount"))
+                }
+                OutlinedTextField(who, { who = it }, label = { Text(S.budgetResponsible) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_line_who"))
+                TextButton(
+                    onClick = {
+                        val a = parseAmount(amount, currency)
+                        if (a != null && a > 0 && category.isNotBlank()) {
+                            lines = lines + Budgets.Line(category.trim(), a, who.trim())
+                            amount = ""; who = ""
+                        } else bad = true
+                    },
+                    modifier = Modifier.testTag("budget_line_add"),
+                ) { Text(S.budgetAddLine) }
+                if (bad) Text(S.errAmount, color = LocalTokens.current.rust, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank() && currency.isNotBlank() && period != null && lines.isNotEmpty(),
+                onClick = { if (period != null) onSave(name.trim(), currency, period, lines) },
+                modifier = Modifier.testTag("budget_save"),
+            ) { Text(S.save) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("budget_cancel")) { Text(S.back) } },
+    )
+}

@@ -58,6 +58,7 @@ import app.qayyid.database.LedgerRepository
 import app.qayyid.ui.SharedBoxScreen
 import app.qayyid.ui.AddCashEntryScreen
 import app.qayyid.data.BackupController
+import app.qayyid.data.CashbookAggregator
 import app.qayyid.data.CashbookSnapshot
 import kotlinx.coroutines.sync.withLock
 import app.qayyid.data.CashbookUnreadableException
@@ -85,6 +86,11 @@ import app.qayyid.ui.SecurityScreen
 import app.qayyid.ui.AboutScreen
 import app.qayyid.ui.CurrenciesScreen
 import app.qayyid.ui.EditLogScreen
+import app.qayyid.ui.BudgetsScreen
+import app.qayyid.ui.spentInCategory
+import app.qayyid.data.BudgetStore
+import app.qayyid.database.AndroidKeyWrapper
+import app.qayyid.domain.Budgets
 import app.qayyid.ui.LocalOnOpenSettings
 import app.qayyid.ui.SettingsScreen
 import app.qayyid.ui.AddPartyScreen
@@ -127,6 +133,7 @@ sealed interface Route {
     data class NewTx(val side: Side? = null) : Route
     data object Rates : Route
     data object EditLog : Route
+    data object Budgets : Route
     data object SharedBox : Route
     data object Currencies : Route
     data class AddParty(val side: Side, val prefillPhone: String? = null, val prefillName: String? = null, val thenEntry: Boolean = false) : Route
@@ -1001,6 +1008,28 @@ fun QayyidRoot(
         Route.Backup -> BackupScreen(app, { push(Route.Restore(true)) }) { pop() }
         is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) { applyRestore() }
         Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
+        Route.Budgets -> {
+            // Budgets are the PERSONAL book's (the owner's call, 16 Dec): the shop's categories are the shop's, and a household
+            // budget measured against them would measure the wrong spending. The file is the personal one and the categories are
+            // the personal cashbook's own, so nothing of a merchant book can reach a budget.
+            val budgetStore = remember { BudgetStore(app, Mode.PERSONAL, AndroidKeyWrapper("qayyid_budget_wrap")) }
+            var budgets by remember { mutableStateOf(budgetStore.load()) }
+            // Read once per snapshot rather than once per line: a budget of eight lines would otherwise walk the cashbook eight times.
+            val cashItems = remember(sn, cashSnap) { CashbookAggregator.unifiedItems(sn, cashSnap) }
+            BudgetsScreen(
+                budgets = budgets,
+                today = LocalClock.today().toString(),
+                categories = cashSnap.categoriesFor(CashKind.EXPENSE),
+                currencies = sn.activeCurrencies(),
+                spentOf = { cur, period, cat -> spentInCategory(cashItems, cur, period, cat) },
+                onAdd = { name, cur, period, lines ->
+                    val b = Budgets.Budget(java.util.UUID.randomUUID().toString(), name, cur, period, lines)
+                    val next = budgets + b
+                    io({ budgetStore.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
+                },
+                onBack = { pop() },
+            )
+        }
         Route.SharedBox -> SharedBoxScreen(sn, s, onChanged = { io({ Unit }) { _, fresh -> snap = fresh } }, onBack = { pop() })
         Route.Rates -> RatesScreen(sn,
             onPickDisplay = { c -> io({ s.setFxBase(c) }) { res, _ -> toastIfErr(res) } },
