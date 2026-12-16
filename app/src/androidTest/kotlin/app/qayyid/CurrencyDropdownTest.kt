@@ -116,6 +116,45 @@ class CurrencyDropdownTest {
         rule.onAllNodesWithTag("fx_cur_SAR").fetchSemanticsNodes().let { assertTrue("the list stayed open after a pick", it.isEmpty()) }
     }
 
+    /**
+     * A pick of the value that is already chosen must do nothing: it closes the list and never calls back. Every surface that
+     * uses this control used to carry that comparison itself, and one of them (the default currency dropdown) was written
+     * without it, which would have called setDefaultCurrency on a re-pick and written a currency.default audit row each time.
+     * The guard is in the component now, so this case covers all eight surfaces at once. The second half is the control: a
+     * different value still calls back exactly once, so the case cannot pass on a control whose callback is simply dead.
+     */
+    @Test fun pickingTheValueAlreadyChosenCallsNothing() {
+        var calls = 0
+        rule.setContent {
+            QayyidTheme {
+                var sel by remember { mutableStateOf("SAR") }
+                Box(Modifier.width(320.dp)) {
+                    CurrencyDropdown(
+                        codes = codes,
+                        selected = sel,
+                        onSelect = { calls += 1; sel = it },
+                        fieldTag = "fx_cur_field",
+                        itemTag = { "fx_cur_$it" },
+                    )
+                }
+            }
+        }
+        rule.onNodeWithTag("fx_cur_field").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("fx_cur_SAR").performClick()
+        rule.waitForIdle()
+        assertEquals("a pick of the currency already chosen called back", 0, calls)
+        assertTrue(
+            "the list stayed open after picking the currency already chosen",
+            rule.onAllNodesWithTag("fx_cur_SAR").fetchSemanticsNodes().isEmpty(),
+        )
+        rule.onNodeWithTag("fx_cur_field").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("fx_cur_USD").performClick()
+        rule.waitForIdle()
+        assertEquals("a pick of a different currency did not call back exactly once", 1, calls)
+    }
+
     @Test fun aFieldThatIgnoresThePickFailsTheSameCheck() {
         show(ignorePick = true)
         open()
