@@ -515,6 +515,39 @@ class BudgetsWalkTest {
         shot("nav_bar_opens_budgets")
     }
 
+    /**
+     * The other side of the gate: the shop book has no budgets door at all - not the fourth slot, not the grid on Home, not the More row.
+     *
+     * He asked for the move in the book he keeps his house in, and said plainly that no shop budget is to be made now. So the case that
+     * proves the doors exist in the personal book is paired with this one, which proves they do not appear where he did not ask for them.
+     */
+    @Test fun theShopBookHasNoBudgetsDoor() {
+        deviceShape("nav")
+        freshPersonalBook()
+        settle()
+        val qApp = ctx as QayyidApp
+        // The chip opens the other book, and a book that is not on the phone yet is made when it is first opened.
+        click("mode_switch")
+        rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.BUSINESS }
+        if (runCatching { waitTag("backup_prompt_later", 20_000) }.isSuccess) click("backup_prompt_later")
+        settle()
+        // A row in the shop's own cashbook, so its Home is the tile grid and not «أضف أول عميل»: a tile that is absent proves nothing on a
+        // screen that shows no tiles at all.
+        val shopCurrency = qApp.store().snapshot().activeCurrencies().first()
+        qApp.cashbook.addEntry(CashKind.EXPENSE, qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE).first(), shopCurrency, 1_000L, today, "بضاعة")
+        relaunch()
+        settle()
+        check(!has("add_first")) { "the shop's Home is still the empty state, so this case cannot say anything about its tiles" }
+        check(!has("home_budgets")) { "the shop book's Home has a budgets tile" }
+        shot("shop_home")
+        rule.expectTextContains("tab_3", S.searchTab, "the shop's fourth slot is not «بحث»")
+        shot("shop_bar")
+        click("tab_4")
+        rule.expectTagShown("menu_cashbook", "the shop's More screen did not open from the fourth tab")
+        check(!has("menu_budgets")) { "the shop book's More screen has a budgets row" }
+        shot("shop_more")
+    }
+
     /** The same bar at font scale 2.0, where a longer label than the one it replaced is exactly what clips. */
     @Test fun theBottomBarAtDoubleTheFontSize() {
         setScreen(fontScale = 1.0f)
