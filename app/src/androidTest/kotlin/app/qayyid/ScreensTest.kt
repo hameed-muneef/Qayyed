@@ -342,13 +342,29 @@ class ScreensTest {
      * book keeps its own people tab and its own list. The helper asserts where it landed: a wrong book or a role chip that did not
      * take is a named failure here, not a case that quietly reads the wrong list and passes.
      */
+    /**
+     * The search destination, from wherever this book keeps it: slot 3 in the shop, and in the personal book the More grid's row, because
+     * «الميزانيات» holds that slot there. Revealed rather than waited for - the row is not composed on the grid until it is scrolled to.
+     */
+    private fun openSearchTab() {
+        if (bookMode() == Mode.PERSONAL) {
+            clickTab(4); settle()
+            reveal("menu_search")
+            click("menu_search"); settle()
+        } else {
+            clickTab(3); settle()
+        }
+        waitTag("search_screen")
+    }
+
     private fun openPeople(side: Side) {
         when (bookMode()) {
             Mode.BUSINESS -> {
-                // «بحث» is the More grid's row now, not a bar slot: «الميزانيات» took slot 3 on 16 Dec.
+                // «بحث» is the More grid's row in the personal book, not a bar slot: «الميزانيات» took slot 3 there on 16 Dec. The row is
+                // revealed, not waited for: it is the third tile and is not composed on the grid until it is scrolled to.
                 waitTag("tab_4")
                 clickTab(4); settle()
-                waitTag("menu_search")
+                reveal("menu_search")
                 click("menu_search"); settle()
                 waitTag("search_screen")
                 click(if (side == Side.RECEIVABLE) "search_role_customers" else "search_role_suppliers"); settle()
@@ -2831,9 +2847,9 @@ class ScreensTest {
             // search destination. The bar is still five slots in his order, which is what this case is about; the role filter lives
             // inside «بحث» now.
             check(barLabels[2].contains(S.cashbookTitle)) { "tab 2 is not الصندوق: " + barLabels }
-            // «الميزانيات» took the slot «بحث» held (16 Dec, evening): the bar still has five destinations, and search's own way in
-            // is the More grid's row.
-            check(barLabels[3].contains(S.budgetsTitle)) { "tab 3 is not «الميزانيات»: " + barLabels }
+            // «الميزانيات» took slot 3 in the PERSONAL book (16 Dec, evening). This case reads the shop's bar, and the shop keeps «بحث»
+            // where it was: budgets are the personal book's, so the shop must not grow a door to them.
+            check(barLabels[3].contains(S.searchTab)) { "the shop's tab 3 is not «بحث»: " + barLabels }
             check(barLabels[4].contains(S.more)) { "tab 4 is not المزيد: " + barLabels }
             check(barLabels.none { it.contains(S.collection) }) { "التحصيل is still on the bar: " + barLabels }
             shot("debts_bar")
@@ -2916,7 +2932,7 @@ class ScreensTest {
         // A book with no people is a first-run Home: it shows «أضف أول عميل», not the receivables card.
         val sc = unlocked("add_first")
         try {
-            clickTab(3); settle(); waitTag("search_screen"); settle()
+            openSearchTab(); settle()
             val emptyBook = textsUnder("search_screen").joinToString(" ")
             shot("search_empty_book")
             check(!emptyBook.contains(S.noMatchingParties)) {
@@ -6200,7 +6216,7 @@ class ScreensTest {
         val sc = unlocked()
         try {
             waitTag("card_receivable"); settle()
-            clickTab(3); settle(); waitTag("search_screen")
+            openSearchTab()
             click("search_role_all"); settle()
             click("search_add_party"); waitTag("party_name")
             type("party_name", "مورد من الكل")
@@ -6222,7 +6238,7 @@ class ScreensTest {
         val sc = unlocked()
         try {
             waitTag("card_receivable"); settle()
-            clickTab(3); settle(); waitTag("search_screen")
+            openSearchTab()
             click("search_role_suppliers"); settle()
             click("search_add_party"); waitTag("party_name")
             type("party_name", "عميل من الموردون")
@@ -6253,7 +6269,7 @@ class ScreensTest {
         val sc = unlocked()
         try {
             waitTag("card_receivable"); settle()
-            clickTab(3); settle(); waitTag("search_screen")
+            openSearchTab()
             click("search_role_customers"); settle()
             waitTagScroll("search_party_" + id, "search_results"); settle()
             shot("search_row_both_sides")
@@ -6284,7 +6300,7 @@ class ScreensTest {
         val sc = unlocked()
         try {
             waitTag("card_receivable"); settle()
-            clickTab(3); settle(); waitTag("search_screen")
+            openSearchTab()
             click("search_role_all"); settle()
             waitTagScroll("search_party_" + id, "search_results"); settle()
             shot("search_row_settled")
@@ -6304,7 +6320,7 @@ class ScreensTest {
             val sc2 = unlocked()
             try {
                 waitTag("card_receivable"); settle()
-                clickTab(3); settle(); waitTag("search_screen")
+                openSearchTab()
                 click("search_role_all"); settle()
                 waitTagScroll("search_party_" + fresh, "search_results"); settle()
                 waitTagScroll("search_party_" + cancelled, "search_results"); settle()
