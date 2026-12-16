@@ -120,7 +120,11 @@ fun CurrenciesScreen(
                 CurrencyDropdown(
                     codes = codes,
                     selected = default,
-                    onSelect = onSetDefault,
+                    // Only when the value actually changes: re-picking the currency that is already the default would call
+                    // setDefaultCurrency, which writes a currency.default audit row for a choice that changed nothing. This is
+                    // the one surface that needs the comparison - the others want the event on a re-pick. FxScreens keeps the
+                    // same guard on its display dropdown.
+                    onSelect = { if (it != default) onSetDefault(it) },
                     fieldTag = "default_field",
                     itemTag = { "default_$it" },
                     fillWidth = true,

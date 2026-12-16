@@ -126,7 +126,12 @@ fun CurrencyDropdown(
                             indication = null,
                         ) {
                             open = false
-                            if (!sel) onSelect(code)
+                            // Every pick reaches the caller, including a pick of the currency already chosen. Callers differ:
+                            // the aging card collapses its open detail on a pick, the statement clears its action message, the
+                            // wallet clears a typed amount and a field error - all of them on a re-pick too. Suppressing it here
+                            // made those three silent (Fateh's review, 16 Dec), so the one place that must not act on a re-pick,
+                            // the default-currency dropdown, carries its own comparison at its call site.
+                            onSelect(code)
                         }
                         .heightIn(min = if (compact) 44.dp else 48.dp)
                         .padding(horizontal = 16.dp, vertical = if (compact) 9.dp else 12.dp)

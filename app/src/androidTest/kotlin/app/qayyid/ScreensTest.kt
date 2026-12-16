@@ -4067,6 +4067,37 @@ class ScreensTest {
         }
     }
 
+    /**
+     * The default-currency dropdown is the one surface that must not act on a re-pick: choosing the currency that is already
+     * the default would call setDefaultCurrency and write a currency.default audit row for a choice that changed nothing. The
+     * control passes every pick through, because the aging card, the statement and the wallet want the event on a re-pick too,
+     * so the comparison lives at this call site. The second half is the control: choosing a different currency does write one.
+     */
+    @Test fun rePickingTheDefaultCurrencyWritesNoAuditRow() = runPart("default_repick") {
+        val qApp = seedShop()
+        val st = qApp.store()
+        var sc = unlocked()
+        try {
+            click("tab_4"); click("menu_settings"); waitTag("settings_currencies"); click("settings_currencies")
+            waitTag("default_field"); settle()
+            val cur = st.snapshot().business?.defaultCurrency.orEmpty()
+            check(cur.isNotEmpty()) { "the seeded shop has no default currency to re-pick" }
+            val before = st.auditLog().size
+            click("default_field"); waitTag("default_$cur"); settle()
+            click("default_$cur"); settle()
+            val afterRePick = st.auditLog().size
+            check(afterRePick == before) { "re-picking the default currency wrote " + (afterRePick - before) + " audit row(s)" }
+            val other = st.snapshot().currencies.firstOrNull { it != cur }
+            check(other != null) { "the shop holds one currency, so the control cannot run" }
+            click("default_field"); waitTag("default_$other"); settle()
+            click("default_$other"); settle()
+            val afterChange = st.auditLog().size
+            check(afterChange == before + 1) { "choosing a different default wrote " + (afterChange - before) + " audit row(s), expected 1" }
+        } finally {
+            runCatching { sc.close() }
+        }
+    }
+
     private fun onScreen(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
     /** Every root's semantics tree, best effort: the evidence for a step that timed out. */
