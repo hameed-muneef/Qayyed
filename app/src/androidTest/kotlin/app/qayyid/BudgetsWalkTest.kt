@@ -536,10 +536,12 @@ class BudgetsWalkTest {
         click("home_budgets")
         waitTag("budgets_screen")
         shot("nav_home_tile_opens_budgets")
-        systemBack()
-        // The bar is the landmark for "back on the main screen": the tile itself may be scrolled out of view in the grid, and asking for
-        // it here would report a missing door for a screen that is simply scrolled (run 49847945486).
-        rule.expectTagShown("tab_3", "the way back from the budgets screen did not land on the main screen")
+        // Out through the screen's own back arrow, and wait for the bar: the arrow is the control the screen offers, and the bar is the
+        // landmark that says the main screen is up. A system back press was in the case first and asked for the next screen one frame
+        // too early - run 49851021410 found neither the tile nor the bar in the frame it looked at.
+        click("back")
+        waitTag("tab_3")
+        settle()
 
         rule.expectTagShown("tab_3", "the bottom bar has no fourth slot")
         rule.expectTextContains("tab_3", S.budgetsTitle, "the fourth slot's label")
