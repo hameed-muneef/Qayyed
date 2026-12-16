@@ -608,9 +608,6 @@ fun QayyidRoot(
             // with nothing behind it is the case where silence is the harm. One flag, set here, cleared by the next open.
             app.prefs.remindersScheduleFailed = !StartupTasks.attempt("reminders", record) { Reminders.schedule(app) }
             StartupTasks.attempt("nightly backup", record) { ScheduledBackup.schedule(app) }
-            // The budget warning is decided and remembered in domain, and posted here so it reaches him without opening the screen.
-            // It runs for the personal book only, and it marks nothing when the phone will not show a notification.
-            StartupTasks.attempt("budget warnings", record) { withContext(Dispatchers.IO) { BudgetAlerts.run(app) } }
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             // The book is readable only from here, so everything that depends on it is applied in one main-thread block: the
@@ -636,6 +633,14 @@ fun QayyidRoot(
                     if (kept.isNotEmpty()) { stack.clear(); stack.addAll(kept) }
                 }
                 if (stack.isEmpty()) stack.add(if (sn.business == null) Route.Welcome else Route.Main)
+            }
+            // The budget warning is decided and remembered in domain, and posted so it reaches him without opening the screen. It runs
+            // AFTER the first screen, off the launch path, on purpose: to count what is due it opens the budget file, the cashbook and
+            // the book, which is three keystore reads, and nothing a person sees on opening depends on it. In front of the snapshot it
+            // delayed the launch, and when a leftover budget made every launch take this path it pushed a whole instrumented suite past
+            // its time limit. Deferred, it takes as long as it takes and the screen does not wait for it.
+            launch(Dispatchers.IO) {
+                StartupTasks.attempt("budget warnings", record) { BudgetAlerts.run(app) }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

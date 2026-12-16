@@ -59,10 +59,12 @@ object BudgetAlerts {
      * nothing was posted and nothing was marked.
      */
     fun run(app: QayyidApp): Int {
-        // A launch must never depend on a count. This runs at every start once a budget exists, and to work out what is due it opens
-        // the budget file, the cashbook and the book itself. Any of those can be unreadable - a book deleted or restored out from
-        // under a budget, a key this phone will not open - and the answer to all of it is "nothing to say", never a launch that waits
-        // or a screen that never arrives. Startup work that can wedge the app is worse than a missing warning.
+        // Contained, and NOT load-bearing: the caller already wraps this in StartupTasks.attempt, which catches Exception and records
+        // it, so no exception from here could ever have escaped into a launch. What this adds is that a book that cannot be read is
+        // answered with nothing instead of writing a startup failure line for a benign state, and that Errors are contained too.
+        // It is kept as belt and braces, and it is deliberately not presented as a defence - no case can make it go red, because the
+        // launch behaved the same before it. The cost of this path is handled where it belongs: the alert runs after the first screen
+        // rather than in front of it (MainActivity's startup effect).
         return runCatching { postDue(app) }.getOrDefault(0)
     }
 
