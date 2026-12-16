@@ -1064,6 +1064,8 @@ object S {
     const val budgetStateOnPace = "الإنفاق داخل الفترة"
     const val budgetStateNotStarted = "لم يُنفق شيء بعد"
     fun budgetElapsed(permille: Int) = "مضى " + (permille / 10) + "% من الفترة"
+    const val budgetDrillEmpty = "لا توجد حركات في هذا البند بعد."
+    const val budgetDrillTotal = "المجموع"
 
     // Shared box: the group a book's daily file is sent to. The app knows which files arrived on THIS phone and
     // nothing about what other phones sent, so every word here says only what it can prove.

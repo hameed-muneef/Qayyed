@@ -87,7 +87,6 @@ import app.qayyid.ui.AboutScreen
 import app.qayyid.ui.CurrenciesScreen
 import app.qayyid.ui.EditLogScreen
 import app.qayyid.ui.BudgetsScreen
-import app.qayyid.ui.spentInCategory
 import app.qayyid.data.BudgetStore
 import app.qayyid.database.AndroidKeyWrapper
 import app.qayyid.domain.Budgets
@@ -1021,7 +1020,7 @@ fun QayyidRoot(
                 today = LocalClock.today().toString(),
                 categories = cashSnap.categoriesFor(CashKind.EXPENSE),
                 currencies = sn.activeCurrencies(),
-                spentOf = { cur, period, cat -> spentInCategory(cashItems, cur, period, cat) },
+                items = cashItems,
                 onAdd = { name, cur, period, lines ->
                     val b = Budgets.Budget(java.util.UUID.randomUUID().toString(), name, cur, period, lines)
                     val next = budgets + b

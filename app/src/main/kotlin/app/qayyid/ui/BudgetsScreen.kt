@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,11 +49,14 @@ fun BudgetsScreen(
     today: String,
     categories: List<String>,
     currencies: List<String>,
-    spentOf: (currency: String, period: Budgets.Period, category: String) -> Long,
+    /** The personal cashbook's rows: the one source of "spent", and what a line opens to when he taps it. */
+    items: List<CashItem>,
     onAdd: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>) -> Unit,
     onBack: () -> Unit,
 ) {
     var adding by remember { mutableStateOf(false) }
+    // The entries behind one line: the figure a merchant trusts is the one he can open. Null when nothing is open.
+    var drill by remember { mutableStateOf<Pair<Budgets.Budget, Budgets.Line>?>(null) }
     Column(Modifier.fillMaxSize().testTag("budgets_screen")) {
         TopBar(S.budgetsTitle, onBack)
         if (budgets.isEmpty()) {
@@ -66,13 +70,35 @@ fun BudgetsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(budgets, key = { it.id }) { b ->
-                val p = remember(b, today) { Budgets.progress(b, today) { cat -> spentOf(b.currency, b.period, cat) } }
-                BudgetCard(p)
+                val p = remember(b, today, items) { Budgets.progress(b, today) { cat -> spentInCategory(items, b.currency, b.period, cat) } }
+                BudgetCard(p, items = items, onOpenLine = { line -> drill = b to line })
             }
         }
         Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 16.dp)) {
             BigButton(S.budgetNew, "budget_new", Modifier.fillMaxWidth()) { adding = true }
         }
+    }
+    drill?.let { (b, line) ->
+        val rows = itemsInCategory(items, b.currency, b.period, line.category)
+        QayyidDialog(
+            onDismiss = { drill = null },
+            title = line.category,
+            content = {
+                Column(Modifier.fillMaxWidth().testTag("budget_drill"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (rows.isEmpty()) Text(S.budgetDrillEmpty, fontSize = 13.sp)
+                    for (r in rows) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(app.qayyid.export.StatementCsv.dateText(r.dateIso), color = LocalTokens.current.textSecondary, fontSize = 12.sp)
+                            Text(r.note ?: line.category, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                            Text(formatMoney(r.amountMinor, b.currency), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Text(S.budgetDrillTotal + " " + formatMoney(rows.sumOf { it.amountMinor }, b.currency), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = { TextButton(onClick = { drill = null }, modifier = Modifier.testTag("budget_drill_close")) { Text(S.back) } },
+            dismissButton = {},
+        )
     }
     if (adding) {
         NewBudgetDialog(
@@ -87,7 +113,7 @@ fun BudgetsScreen(
 
 /** One budget as he reads it: the money first, then the clock, then the lines that make up the money. */
 @Composable
-private fun BudgetCard(p: Budgets.Progress) {
+private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (Budgets.Line) -> Unit) {
     val t = LocalTokens.current
     val b = p.budget
     Card {
@@ -125,7 +151,11 @@ private fun BudgetCard(p: Budgets.Progress) {
                 modifier = Modifier.testTag("budget_state_" + b.id),
             )
             for (line in p.lines) {
-                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 2.dp).clickable { onOpenLine(line.line) },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text(line.line.category, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         // Who is responsible for this line. A name he typed, not necessarily a customer in the book.
@@ -162,10 +192,17 @@ private fun BudgetBar(spentPermille: Int, elapsedPermille: Int) {
  * them would disagree with the screen beside it). Only expenses count: a budget is about money going out.
  */
 internal fun spentInCategory(items: List<CashItem>, currency: String, period: Budgets.Period, category: String): Long =
+    itemsInCategory(items, currency, period, category).sumOf { it.amountMinor }
+
+/**
+ * The rows behind a line, in the order the cashbook holds them. The figure and the list it opens come from this one function, so a
+ * line can never show a total that the rows under it do not add up to.
+ */
+internal fun itemsInCategory(items: List<CashItem>, currency: String, period: Budgets.Period, category: String): List<CashItem> =
     items.filter {
         it.kind == CashKind.EXPENSE && !it.cancelled && it.currency == currency &&
             it.category == category && period.contains(it.dateIso)
-    }.sumOf { it.amountMinor }
+    }
 
 /**
  * The smallest thing that makes a budget: a name, one currency, a period, and its lines.
