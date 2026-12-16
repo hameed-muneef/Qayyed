@@ -345,8 +345,11 @@ class ScreensTest {
     private fun openPeople(side: Side) {
         when (bookMode()) {
             Mode.BUSINESS -> {
-                waitTag("tab_3")
-                clickTab(3); settle()
+                // «بحث» is the More grid's row now, not a bar slot: «الميزانيات» took slot 3 on 16 Dec.
+                waitTag("tab_4")
+                clickTab(4); settle()
+                waitTag("menu_search")
+                click("menu_search"); settle()
                 waitTag("search_screen")
                 click(if (side == Side.RECEIVABLE) "search_role_customers" else "search_role_suppliers"); settle()
                 waitTag(SEARCH_RESULTS)
@@ -2828,7 +2831,9 @@ class ScreensTest {
             // search destination. The bar is still five slots in his order, which is what this case is about; the role filter lives
             // inside «بحث» now.
             check(barLabels[2].contains(S.cashbookTitle)) { "tab 2 is not الصندوق: " + barLabels }
-            check(barLabels[3].contains(S.searchTab)) { "tab 3 is not بحث: " + barLabels }
+            // «الميزانيات» took the slot «بحث» held (16 Dec, evening): the bar still has five destinations, and search's own way in
+            // is the More grid's row.
+            check(barLabels[3].contains(S.budgetsTitle)) { "tab 3 is not «الميزانيات»: " + barLabels }
             check(barLabels[4].contains(S.more)) { "tab 4 is not المزيد: " + barLabels }
             check(barLabels.none { it.contains(S.collection) }) { "التحصيل is still on the bar: " + barLabels }
             shot("debts_bar")
@@ -2955,7 +2960,7 @@ class ScreensTest {
             // The personal bar is the business bar's five destinations (14 Dec 2026): الرئيسية · الديون · الصندوق · بحث · المزيد. Both
             // directions and the one people list live inside «الديون», so «الأشخاص» is not a destination in either book.
             check(bar[2].contains(app.qayyid.P.cashbookTab)) { "tab 2 is not «الصندوق» in a personal book: " + bar }
-            check(bar[3].contains(S.searchTab)) { "tab 3 is not «بحث» in a personal book: " + bar }
+            check(bar[3].contains(S.budgetsTitle)) { "tab 3 is not «الميزانيات» in a personal book: " + bar }
             check(bar[4].contains(S.more)) { "tab 4 is not «المزيد» in a personal book: " + bar }
             check(rule.onAllNodesWithTag("tab_5").fetchSemanticsNodes().isEmpty()) { "the personal bar has a sixth slot" }
             check(bar.none { it.contains(app.qayyid.P.people) }) { "«الأشخاص» is still a bar destination in a personal book: " + bar }
@@ -3663,17 +3668,12 @@ class ScreensTest {
             // the destination is found by the screen it opens rather than by a fixed index.
             // Back to Home before each attempt: one of the slots opens the cashbook as a route rather than a tab, and a route
             // has no bottom bar, so an attempt that lands there would hide the tab the next attempt needs.
-            var opened = false
-            for (i in 2..4) {
-                clickTab(0); settle()
-                if (!tagPresent("tab_" + i)) continue
-                // Only a slot whose own label is «بحث» is a tab this loop can select: the cashbook slot opens a route instead of
-                // selecting a tab, a route has no bottom bar, and asking for a selection there fails the tap itself.
-                if (!textsUnder("tab_" + i).joinToString(" ").contains(S.searchTab)) continue
-                clickTab(i); settle()
-                if (tagPresent("search_screen")) { opened = true; break }
-            }
-            check(opened) { "no tab opened the search destination" }
+            // Search is no longer a bar slot: «الميزانيات» took it on 16 Dec, and search kept its row in the More grid. The walk is
+            // therefore the one a person makes now - the fifth slot, then the row - and a grid that loses the row fails HERE by name.
+            clickTab(4); settle()
+            waitTag("menu_search")
+            click("menu_search"); settle()
+            check(tagPresent("search_screen")) { "the More grid's search row did not open the search destination" }
             waitTag("search_query"); settle()
             shot("search_destination_empty")
             type("search_query", "سالم"); settle()
@@ -4302,7 +4302,7 @@ class ScreensTest {
             // The personal bar carries the business bar's five destinations (14 Dec 2026): الرئيسية · الديون · الصندوق · بحث · المزيد.
             // The two direction tabs are off it, both directions live inside «الديون», and «الأشخاص» is the third view inside that tab
             // rather than a destination of its own.
-            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, S.searchTab)) {
+            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, S.budgetsTitle)) {
                 check(rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
                     "the personal book's tab \"" + label + "\" is not on screen"
                 }
@@ -5248,7 +5248,7 @@ class ScreensTest {
             // assumed. The node measured is the label INSIDE each tab, found through the tab's own tag: asking the whole screen for the
             // words returns whichever node carries them first, and a wide one (a list row, a dialog) reports a comfortable size while the
             // tab itself could be cutting the text. All five are written once, one line each, so the numbers can be compared.
-            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, S.searchTab)) {
+            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, S.budgetsTitle)) {
                 check(rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) { "the personal tab \"" + label + "\" is not on screen" }
             }
             val labelReport = StringBuilder()

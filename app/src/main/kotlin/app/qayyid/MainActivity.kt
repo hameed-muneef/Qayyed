@@ -59,6 +59,7 @@ import app.qayyid.ui.SharedBoxScreen
 import app.qayyid.ui.AddCashEntryScreen
 import app.qayyid.data.BackupController
 import app.qayyid.data.CashbookAggregator
+import app.qayyid.data.spentInCategory
 import app.qayyid.data.CashbookSnapshot
 import kotlinx.coroutines.sync.withLock
 import app.qayyid.data.CashbookUnreadableException
@@ -856,6 +857,23 @@ fun QayyidRoot(
             dismissButton = { TextButton(onClick = { pendingCreate = null }, modifier = Modifier.testTag("book_gone_cancel")) { Text(S.back) } },
         )
     }
+    // The personal book's budgets, held above the routes. Home shows the one nearest its limit and the budgets screen edits the list,
+    // so both read the same state: a budget saved on the screen is on Home the moment the save returns, without a second read of the
+    // file and without the two ever disagreeing about which budget is closest to its limit.
+    val budgetStore = remember { BudgetStore(app, Mode.PERSONAL, AndroidKeyWrapper("qayyid_budget_wrap")) }
+    // Null means the file is there and could not be read, which is a defect and not an empty book: it is recorded rather than drawn as
+    // "no budgets yet", so a budget that vanishes on reopen leaves a line behind instead of a clean-looking screen.
+    val budgetsLoaded = remember { budgetStore.loadOrNull() }
+    var budgetsAll by remember { mutableStateOf(budgetsLoaded ?: emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(budgetsLoaded) {
+        if (budgetsLoaded == null) app.prefs.recordStartupFailure("budgets file unreadable")
+    }
+    // Read once per snapshot rather than once per line: a budget of eight lines would otherwise walk the cashbook eight times.
+    val budgetItems = remember(sn, cashSnap) { CashbookAggregator.unifiedItems(sn, cashSnap) }
+    val budgetProgresses = remember(budgetsAll, budgetItems) {
+        val todayForBudgets = LocalClock.today().toString()
+        budgetsAll.map { b -> Budgets.progress(b, todayForBudgets) { cat -> spentInCategory(budgetItems, b.currency, b.period, cat) } }
+    }
     when (val r = currentRoute) {
         // First run asks which book this phone starts with before anything is made: the choice decides which book is created, and the
         // name screen that follows names that book (a switch lands on Profile for the same reason, so a book is never opened unnamed).
@@ -900,6 +918,8 @@ fun QayyidRoot(
                 }
             },
             cashbookEnabled = cashbookEnabled,
+            budgetProgresses = budgetProgresses,
+            onOpenBudgets = { push(Route.Budgets) },
             cashSnap = cashSnap,
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             cashUnreadable = cashError != null,
@@ -1021,16 +1041,8 @@ fun QayyidRoot(
             // Budgets are the PERSONAL book's (the owner's call, 16 Dec): the shop's categories are the shop's, and a household
             // budget measured against them would measure the wrong spending. The file is the personal one and the categories are
             // the personal cashbook's own, so nothing of a merchant book can reach a budget.
-            val budgetStore = remember { BudgetStore(app, Mode.PERSONAL, AndroidKeyWrapper("qayyid_budget_wrap")) }
-            // Null means the file is there and could not be read, which is a defect and not an empty book: it is recorded rather than
-            // drawn as "no budgets yet", so a budget that vanishes on reopen leaves a line behind instead of a clean-looking screen.
-            val loadedBudgets = remember { budgetStore.loadOrNull() }
-            var budgets by remember { mutableStateOf(loadedBudgets ?: emptyList()) }
-            LaunchedEffect(loadedBudgets) {
-                if (loadedBudgets == null) app.prefs.recordStartupFailure("budgets file unreadable")
-            }
-            // Read once per snapshot rather than once per line: a budget of eight lines would otherwise walk the cashbook eight times.
-            val cashItems = remember(sn, cashSnap) { CashbookAggregator.unifiedItems(sn, cashSnap) }
+            val budgets = budgetsAll
+            val cashItems = budgetItems
             BudgetsScreen(
                 budgets = budgets,
                 today = LocalClock.today().toString(),
@@ -1040,12 +1052,12 @@ fun QayyidRoot(
                 onAdd = { name, cur, period, lines ->
                     val b = Budgets.Budget(java.util.UUID.randomUUID().toString(), name, cur, period, lines)
                     val next = budgets + b
-                    io({ budgetStore.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
+                    io({ budgetStore.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgetsAll = next else toast(S.errGeneric) }
                 },
                 // A budget holds no entries of its own - it is a lens over the cashbook - so removing one never touches money.
                 onDelete = { id ->
                     val next = budgets.filterNot { it.id == id }
-                    io({ budgetStore.save(next) }, label = "budgetDelete") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
+                    io({ budgetStore.save(next) }, label = "budgetDelete") { ok, _ -> if (ok) budgetsAll = next else toast(S.errGeneric) }
                 },
                 onBack = { pop() },
             )

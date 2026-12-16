@@ -280,7 +280,7 @@ class SweepTest {
         }
         scenario(3, "supplier credit purchase, part payment, statement") {
             // The supplier side is a role filter inside «بحث» now, and the add action sits on that screen and passes the chosen side.
-            fresh(); click("tab_3"); waitTag("search_role_suppliers"); click("search_role_suppliers"); settle()
+            fresh(); click("tab_4"); click("menu_search"); waitTag("search_role_suppliers"); click("search_role_suppliers"); settle()
             waitTag("search_add_party"); click("search_add_party")
             waitTag("party_name"); type("party_name", "مورد الاختبار"); click("save"); waitTag("profile_balance"); shot("s03_a_new_supplier")
             record("تسجيل حركة", "profile_debt", "800"); shot("s03_b_purchase_800")
@@ -327,7 +327,7 @@ class SweepTest {
             val openCard = textsUnder("page_card_receivable")
             check(has(numbers(openCard), 1250) && has(numbers(openCard), 200)) { "opened home receivable card does not list 1,250 and 200: " + openCard }
             closeSheet("page_card_receivable")
-            click("tab_3"); waitTag("search_role_customers"); click("search_role_customers"); settle()
+            click("tab_4"); click("menu_search"); waitTag("search_role_customers"); click("search_role_customers"); settle()
             val s04Row = "search_party_" + pid
             revealRow("search_results", s04Row); click(s04Row); waitTag("profile_balance")
             // The rows below are bare, and bare is only right because the HEADER states the direction: both currencies are debts, so

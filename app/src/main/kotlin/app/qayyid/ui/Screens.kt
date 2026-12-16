@@ -233,6 +233,9 @@ enum class MainTab(val glyph: String) {
     /** The business book's search destination (settled structure, 13 Dec 2026): one place that finds a party by name or
      *  phone and shows what is open, with the role filter inside it instead of a tab per role. */
     SEARCH("search"),
+    /** «الميزانيات»: the owner's call (16 Dec, evening) - it takes the slot search held in the bottom bar. Search did not lose its
+     *  way in: it keeps its own row in the More grid, and its screen is unchanged. */
+    BUDGETS("budgets"),
     SUPPLIERS("truck"),
     /** The personal book's third tab (owner's words, 12 Dec 2026): the cashbook, reachable from the bar instead of from «المزيد». */
     CASHBOOK("cashbook"),
@@ -250,6 +253,7 @@ fun MainTab.glyphFor(mode: Mode): String = when {
     this == MainTab.CASHBOOK -> "cashbook"
     // «بحث» carries the app's own magnifier in both books.
     this == MainTab.SEARCH -> "search"
+    this == MainTab.BUDGETS -> "budgets"
     mode != Mode.PERSONAL -> glyph
     this == MainTab.SUPPLIERS -> "personArrow"
     this == MainTab.CUSTOMERS -> "personArrowIn"
@@ -262,6 +266,7 @@ fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.HOME -> S.home
     MainTab.CUSTOMERS -> if (mode == Mode.PERSONAL) P.debtors else S.customers
     MainTab.SEARCH -> S.searchTab
+    MainTab.BUDGETS -> S.budgetsTitle
     MainTab.SUPPLIERS -> if (mode == Mode.PERSONAL) P.creditors else S.suppliers
     // The owner's own labels for the personal bar (12 Dec 2026): «الديون» and «الصندوق». The business bar keeps «ديون» as it was.
     MainTab.DEBTS -> if (mode == Mode.PERSONAL) P.debtsTab else S.debts
@@ -272,7 +277,7 @@ fun MainTab.label(mode: Mode): String = when (this) {
 
 /** Both books share five destinations when Cashbook is enabled in that book. */
 fun tabsFor(@Suppress("UNUSED_PARAMETER") mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> =
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.BUDGETS, MainTab.MORE)
         .filter { it != MainTab.CASHBOOK || cashbookEnabled }
 
 @Composable
@@ -288,6 +293,9 @@ fun MainScaffold(
     cashMode: Mode,
     cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.emptyFor(cashMode),
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
+    /** The personal book's budgets, already counted: Home shows the one nearest its limit and opens the screen from it. */
+    budgetProgresses: List<app.qayyid.domain.Budgets.Progress> = emptyList(),
+    onOpenBudgets: () -> Unit = {},
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
     backupBanner: (@Composable () -> Unit)? = null,
@@ -326,6 +334,8 @@ fun MainScaffold(
                     cashUnreadable = cashUnreadable,
                     cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
+                    budgetProgresses = budgetProgresses,
+                    onOpenBudgets = onOpenBudgets,
                     banner = backupBanner,
                 )
                 MainTab.SEARCH -> SearchScreen(
@@ -375,7 +385,16 @@ fun MainScaffold(
                 NavigationBarItem(
                     // «الصندوق» opens the cashbook's route rather than a tab of its own: the bar says where it goes, and the
                     // screen is the one the book already has.
-                    selected = selected, onClick = { if (item == MainTab.CASHBOOK) onMore("cashbook") else onTab(i) },
+                    // «الصندوق» and «الميزانيات» open their own routes rather than a tab of their own: the bar says where it goes,
+                    // and the screen is one the book already has.
+                    selected = selected,
+                    onClick = {
+                        when (item) {
+                            MainTab.CASHBOOK -> onMore("cashbook")
+                            MainTab.BUDGETS -> onMore("budgets")
+                            else -> onTab(i)
+                        }
+                    },
                     icon = { NavGlyph(item.glyphFor(cashMode), if (selected) t.navActive else t.navInactive, selected) },
                     label = { Text(item.label(cashMode), fontSize = 11.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                     colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navActive, unselectedTextColor = t.navInactive, indicatorColor = t.navIndicator),
@@ -448,6 +467,10 @@ fun HomeScreen(
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
     onOpenCashbook: () -> Unit = {},
+    /** The personal book's budgets, counted once for the whole screen; empty means he has not made one yet. */
+    budgetProgresses: List<app.qayyid.domain.Budgets.Progress> = emptyList(),
+    /** Opens the budgets screen - the same route the bottom bar's «الميزانيات» opens. */
+    onOpenBudgets: () -> Unit = {},
     /** A banner at the top of Home, above everything else it shows: the once-per-book backup prompt, as the owner asked, a card and
      *  not a dialog over the book. Null draws nothing. */
     banner: (@Composable () -> Unit)? = null,
@@ -520,6 +543,23 @@ fun HomeScreen(
         val buy = curs.map { c -> c to snap.flow("DEBT", Side.PAYABLE, c, monthStart, today.toString()) }
 
         val homeTiles = buildList<SquareTileItem> {
+            // «الميزانيات» first, because he asked to see it on Home without opening anything else. It carries the budget nearest its
+            // limit (or the one already past it) with the same figure and the same words the budgets screen uses, so the tile and the
+            // screen cannot describe the same budget differently. With no budget it says what the tile is for instead of sitting blank.
+            add(SquareTileItem("home_budgets", false) { mod ->
+                val pick = budgetProgresses.maxByOrNull { it.spentPermille }
+                SquareActionTile(
+                    title = S.budgetsTitle,
+                    subtitle = pick?.budget?.name ?: S.budgetsHomeEmpty,
+                    valueText = pick?.let { p ->
+                        formatMoney(p.spentMinor, p.budget.currency) + " / " + formatMoney(p.budgetedMinor, p.budget.currency)
+                    },
+                    valueColor = pick?.let { if (it.over) t.rust else null },
+                    onClick = onOpenBudgets,
+                    modifier = mod.testTag("home_budgets"),
+                    iconBg = t.lavTint,
+                ) { NavGlyph("budgets", t.navy, false) }
+            })
             if (curs.isNotEmpty()) {
                 add(SquareTileItem("home_net", openNet) { mod ->
                     val net = curs.map { c -> c to (recNet.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }

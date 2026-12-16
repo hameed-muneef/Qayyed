@@ -1046,6 +1046,7 @@ object S {
     // Composed by the agent, for Hameed to reword. A budget is a heading he sets for a period and measures his own spending against.
     const val budgetsTitle = "الميزانيات"
     const val budgetsSub = "ما تنوي إنفاقه مقابل ما أنفقته"
+    const val budgetsHomeEmpty = "اضغط لإضافة أول ميزانية"
     const val budgetsEmpty = "لا توجد ميزانية بعد. أضف ميزانية للطعام أو الإيجار أو التعليم، وحدّد لكل بند مسؤوله."
     const val budgetNew = "ميزانية جديدة"
     const val budgetName = "اسم الميزانية"

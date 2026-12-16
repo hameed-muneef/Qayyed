@@ -226,8 +226,10 @@ class ScenarioSuite {
         // which opens the cashbook as a ROUTE with no bottom bar, and a global Back from there (or from Home) could leave the app -
         // which is exactly the "No compose hierarchies found in the app" three runs produced. No probing, no Back: tab_3 is «بحث» on
         // this bar, clicked through its own semantics action, and a bar that stops putting it there fails HERE by name.
-        waitTag("tab_3")
-        rule.clickActionTag("tab_3", "scenario"); settle()
+        waitTag("tab_4")
+        rule.clickActionTag("tab_4", "scenario"); settle()
+        waitTag("menu_search")
+        rule.clickActionTag("menu_search", "scenario"); settle()
         waitTag("search_screen")
         click("search_role_customers"); settle()
         rule.waitUntil(20_000) { has("search_results") }
