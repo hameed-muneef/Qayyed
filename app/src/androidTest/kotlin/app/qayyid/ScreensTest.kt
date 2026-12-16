@@ -3786,7 +3786,10 @@ class ScreensTest {
             assertNoNoteIsClipped()
             homeCardIntoView("card_net"); settle()
             val net = textsUnder("card_net")
-            check(net.any { it.contains(S.noRateFor(S.currencyShort("SAR"))) }) {
+            // The owner's approved sentence: the same one the card above carries, plural "غير محسوبة في الإجمالي". The net
+            // card used to print noRateFor (singular) while every other converted card printed this one; the two are one fact
+            // in one wording now (patch 73).
+            check(net.any { it.contains(S.excludedNoRate(S.currencyShort("SAR"))) }) {
                 "the net card does not say a currency was left out of it: " + net
             }
             assertNoNoteIsClipped()
