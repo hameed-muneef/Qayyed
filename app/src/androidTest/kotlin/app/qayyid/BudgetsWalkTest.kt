@@ -230,6 +230,12 @@ class BudgetsWalkTest {
         }
         waitTag("add_first")
         settle()
+        // The notification permission is granted up front, for the same reason the case does not dismiss dialogs: once a budget
+        // exists, the app asks for it when the budget screen opens - including on a reopened app that restores that route - and a
+        // system dialog over the screen is not something this case is about. Run 49762460417 shows exactly that: the reopened
+        // activity was paused 1.2 s after it resumed, by the system prompt, and every click after it went nowhere. What the prompt
+        // itself does belongs to a case about the prompt, not to this one.
+        runCatching { sh("pm grant app.qayyed android.permission.POST_NOTIFICATIONS") }
     }
 
     /**
