@@ -345,7 +345,7 @@ fun MainScaffold(
                 // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
                 MainTab.CASHBOOK -> {}
                 MainTab.PEOPLE -> PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, onSearchFocus = { listSearchFocused = it })
-                MainTab.MORE -> MoreScreen(onMore, cashbookEnabled)
+                MainTab.MORE -> MoreScreen(onMore, cashbookEnabled, personal = cashMode == Mode.PERSONAL)
             }
         }
         // The button gets a strip of its own under the content instead of floating over it: floating, it sat on top of a card in the
@@ -388,10 +388,13 @@ fun MainScaffold(
 }
 
 @Composable
-fun MoreScreen(onOpen: (String) -> Unit, cashbookEnabled: Boolean = true) {
+fun MoreScreen(onOpen: (String) -> Unit, cashbookEnabled: Boolean = true, personal: Boolean = false) {
     val t = LocalTokens.current
     val itemsList = buildList {
         if (cashbookEnabled) add(Triple("cashbook", S.cashbookTitle, "المدخولات والمصروفات"))
+        // «الميزانيات» is the personal book's: a budget is a household heading measured against the personal cashbook's own
+        // spending, so a shop's More screen has no budget to open. The tile sits next to «الصندوق» for the same reason it exists.
+        if (personal) add(Triple("budgets", S.budgetsTitle, S.budgetsSub))
         add(Triple("search", S.searchTab, S.moreSearchSub))
         add(Triple("backup", S.backupTitle, "حفظ واسترجاع البيانات"))
         add(Triple("rates", S.ratesTitle, "تحويل العملات"))

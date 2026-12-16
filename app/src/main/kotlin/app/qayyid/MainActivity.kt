@@ -879,6 +879,7 @@ fun QayyidRoot(
             onMore = {
                 when (it) {
                     "cashbook" -> push(Route.Cashbook)
+                    "budgets" -> push(Route.Budgets)
                     "backup" -> push(Route.Backup)
                     "security" -> push(Route.Security)
                     "rates" -> push(Route.Rates)

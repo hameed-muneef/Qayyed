@@ -397,6 +397,8 @@ fun NavGlyph(kind: String, color: Color, selected: Boolean) {
         "license" -> listOf("M12 3 L14.7 8.5 L20.8 9.4 L16.4 13.6 L17.4 19.6 L12 16.8 L6.6 19.6 L7.6 13.6 L3.2 9.4 L9.3 8.5 Z")
         "security" -> listOf("M12 3 L19 6 V11 C19 15.8 16 19.3 12 21 C8 19.3 5 15.8 5 11 V6 Z", "M9.5 12 L11.2 13.8 L14.8 10")
         "settings" -> listOf("M4 7 H13", "M17 7 H20", "M4 12 H7", "M11 12 H20", "M4 17 H14", "M18 17 H20")
+        // Three bars on a baseline: a budget is a set of headings with an amount against each.
+        "budgets" -> listOf("M4 20 H20", "M7.5 20 V12", "M12 20 V7", "M16.5 20 V15")
         "about" -> listOf("M12 11 V16")
         else -> emptyList()
     }

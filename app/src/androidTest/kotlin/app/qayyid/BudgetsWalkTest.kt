@@ -1,0 +1,353 @@
+package app.qayyid
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.qayyid.data.CashKind
+import app.qayyid.data.LocalClock
+import app.qayyid.domain.Currencies
+import app.qayyid.ui.formatMoney
+import java.io.ByteArrayOutputStream
+import java.io.File
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * «الميزانيات» the way a person reaches it: the personal book, the More row, the tile - and then what the card says.
+ *
+ * Why this case is shaped this way. The first slice shipped with the screen built and no way in: Route.Budgets was declared,
+ * rendered and restorable, and nothing in the app opened it. A case that drives the route directly would have passed against that
+ * build, which is exactly the build it exists to catch. So this one only ever gets to the screen through the door a person uses,
+ * and a missing tile fails it at the tap with a line saying the row is not on the More screen.
+ *
+ * The figures asserted are the ones a merchant reads off the card, not the model behind them: the spent-of-budgeted figure, the
+ * remaining-or-over words, the state sentence, each line's own figure, and the entries a line opens to. The arithmetic in the
+ * expected strings is written here by hand from the amounts seeded below - 40000 + 5000 = 45000 spent against 30000 budgeted is
+ * 15000 over, and the card's total is 55000 of 50000, 5000 over. [formatMoney] is used only to spell an amount the way the app
+ * spells it (digits, currency, RTL isolation); no expected figure is taken from the screen or from a model call.
+ *
+ * What it does not do: edit an existing budget, remove one, or anything about the 80%/overspend warning - none of those is in this
+ * slice, and a case that pretended otherwise would fail for the wrong reason.
+ */
+@RunWith(AndroidJUnit4::class)
+class BudgetsWalkTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    private val ctx: Context = ApplicationProvider.getApplicationContext()
+    private var sc: ActivityScenario<MainActivity>? = null
+    private var n = 0
+
+    /** The period the dialog defaults to is the current month, so the seeded rows have to be dated inside it: today is. */
+    private val today: String get() = LocalClock.today().toString()
+
+    // What the fixture spends, in minor units, before any budget exists. Two rows in the first category and one in the second,
+    // so a line's drill-down has two entries behind it and the sum it shows is a sum of two rows rather than a copy of one.
+    private val spendA1 = 40_000L
+    private val spendA2 = 5_000L
+    private val spendB = 10_000L
+    private val budgetA = 30_000L
+    private val budgetB = 20_000L
+    private val who = "حامد"
+    private val budgetName = "ميزانية البيت"
+
+    // ---------- plumbing ----------
+
+    private fun sh(cmd: String) {
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { it.readBytes() }
+    }
+
+    private fun saveFile(name: String, bytes: ByteArray) {
+        sh("mkdir -p /data/local/tmp/qscreens")
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/$name")
+        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(bytes) }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+    }
+
+    private fun settle() { rule.waitForIdle(); InstrumentationRegistry.getInstrumentation().waitForIdleSync() }
+
+    /** The glass, not the composable: the whole screen as the person sees it, saved where ci/emulator.sh pulls from. */
+    private fun shot(name: String) {
+        settle(); Thread.sleep(400)
+        val bmp: Bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        saveFile("%02d_%s.png".format(++n, name), bytes)
+        println("SHOT " + name + " " + bmp.width + "x" + bmp.height)
+    }
+
+    private fun has(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitTag(tag: String, ms: Long = 30_000) {
+        try { rule.waitUntil(minOf(ms, 2_000L)) { has(tag) } }
+        catch (_: Throwable) { runCatching { rule.preciseScrollTo(tag, "budgets") }; settle(); rule.waitUntil(ms) { has(tag) } }
+    }
+
+    private fun click(tag: String) {
+        waitTag(tag)
+        runCatching { rule.scrollToTag(tag, "budgets") }
+        settle(); Thread.sleep(300)
+        rule.tapTag(tag, "budgets"); settle()
+    }
+
+    private fun type(tag: String, text: String) { waitTag(tag); rule.typeTag(tag, text, "budgets"); settle() }
+
+    private fun clearAndType(tag: String, text: String) { waitTag(tag); rule.clearTag(tag, "budgets"); rule.typeTag(tag, text, "budgets"); settle() }
+
+    /** Every test tag in the subtree, unmerged: the budget's own id is minted by the app, so the tags are how it is found. */
+    private fun tagsUnder(tag: String): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(node: SemanticsNode) {
+            node.config.getOrNull(SemanticsProperties.TestTag)?.let { out += it }
+            node.children.forEach { walk(it) }
+        }
+        walk(rule.oneNodeWithTag(tag, "budgets", unmerged = true))
+        return out
+    }
+
+    private fun textsUnder(tag: String): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(node: SemanticsNode) {
+            node.config.getOrNull(SemanticsProperties.Text)?.forEach { out += plain(it.text) }
+            node.children.forEach { walk(it) }
+        }
+        walk(rule.oneNodeWithTag(tag, "budgets", unmerged = true))
+        return out
+    }
+
+    private fun plain(s: String) = s.filter { it != '\u2066' && it != '\u2069' }
+
+    private fun waitText(text: String, ms: Long = 30_000) =
+        rule.waitUntil(ms) { rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+
+    // ---------- device shape ----------
+
+    /**
+     * 320dp wide, and the font scale asked for.
+     *
+     * The screen is set explicitly rather than inherited from whatever AVD the job boots: 640x1280 at density 320 is 320x640dp,
+     * which is the narrow phone this has to survive, and a run on a wider device would be a picture of a different phone.
+     */
+    private fun setScreen(fontScale: Float) {
+        sh("wm size 640x1280")
+        sh("wm density 320")
+        sh("settings put system font_scale " + fontScale)
+        Thread.sleep(1_500)
+    }
+
+    @After fun restoreDevice() {
+        runCatching { sh("settings put system font_scale 1.0") }
+        runCatching { sh("wm size reset") }
+        runCatching { sh("wm density reset") }
+        runCatching { sc?.close() }
+    }
+
+    // ---------- the book ----------
+
+    /**
+     * A clean personal book, made the way a person makes it: welcome, «ابدأ», the personal choice, a name, «التالي».
+     *
+     * Everything the app keeps outside the database goes too - the cashbook file, the budget file, the prefs - because a budget or
+     * a cashbook left behind by an earlier case would make this one's figures somebody else's.
+     */
+    private fun freshPersonalBook() {
+        app.qayyid.data.SessionRates.clear()
+        val application = ctx as QayyidApp
+        application.closeForSwap()
+        application.prefs.sp.edit().clear().putBoolean("secure_screen", false).putBoolean("backup_prompt_seen", true).commit()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        val path = ctx.getDatabasePath(QayyidApp.DB_NAME)
+        listOf("", "-wal", "-shm", "-journal").forEach { File(path.path + it).delete() }
+        path.parentFile?.listFiles()?.forEach { it.delete() }
+        ctx.noBackupFilesDir.listFiles()?.forEach { it.delete() }
+        File(ctx.filesDir, "qayyid_cashbook.json").delete()
+        sc?.close()
+        sc = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitUntil(20_000) {
+            has("start") || has("add_first")
+        }
+        if (has("start")) {
+            click("start")
+            waitTag("mode_choice_personal")
+            click("mode_choice_personal")
+            waitTag("shop_name")
+            type("shop_name", "بيت حامد")
+            click("continue")
+        }
+        waitTag("add_first")
+        settle()
+    }
+
+    /**
+     * The spending the screen is allowed to count, put where the screen reads it: the personal cashbook, in a category, in the
+     * book's own currency, dated today so it falls inside the period the dialog defaults to.
+     *
+     * Written through the cashbook's own store rather than by typing four entries into its form: this case is about the budget
+     * screen, and the cashbook form has its own cases. What it must not do is invent a figure - the drill-down reads these rows.
+     */
+    private fun seedSpending(): Triple<String, String, String> {
+        val qApp = ctx as QayyidApp
+        val currency = qApp.store().snapshot().activeCurrencies().first()
+        val categories = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE)
+        check(categories.size >= 2) { "the personal cashbook offers " + categories.size + " expense categories, and this case needs two" }
+        val catA = categories[0]
+        val catB = categories[1]
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catA, currency, spendA1, today, "سوق الأسبوع")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catA, currency, spendA2, today, "خضار")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catB, currency, spendB, today, "بنزين")
+        val snap = qApp.cashbook.snapshot()
+        check(snap.entries.count { it.kind == CashKind.EXPENSE && it.dateIso == today } == 3) {
+            "the cashbook holds " + snap.entries.size + " rows after three were added; the fixture did not land"
+        }
+        return Triple(currency, catA, catB)
+    }
+
+    private fun relaunch() {
+        sc?.close()
+        sc = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitUntil(20_000) { has("add_first") || has("tab_4") }
+        settle()
+    }
+
+    // ---------- the walk ----------
+
+    /** Personal book -> More -> the budgets row -> the screen. Nothing here knows the route's name. */
+    private fun walkToBudgets() {
+        click("tab_4")
+        rule.expectTagShown("menu_search", "the More screen did not open from the fourth tab")
+        rule.expectTagShown("menu_budgets", "a personal book's More screen has no budgets row (menu_budgets); the feature has no door")
+        click("menu_budgets")
+        waitTag("budgets_screen")
+        settle()
+    }
+
+    /**
+     * One budget, made in the dialog: a name, then two lines through «إضافة بند», then «حفظ».
+     *
+     * Returns the id the app minted, read back from the card's own tags - the screen is the only place that id exists.
+     */
+    private fun createBudget(currency: String, catA: String, catB: String): String {
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        // The category field arrives pre-filled with the first category, so it is cleared before the fixture's own is typed.
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", major(budgetA, currency))
+        clearAndType("budget_line_who", who)
+        click("budget_line_add")
+        settle()
+        clearAndType("budget_line_category", catB)
+        clearAndType("budget_line_amount", major(budgetB, currency))
+        clearAndType("budget_line_who", "")
+        click("budget_line_add")
+        settle()
+        rule.expectTagShown("budget_save", "the add dialog's save button is not on screen after two lines were added")
+        click("budget_save")
+        // The list updates when the save returns, not when the button is tapped: wait for the card itself.
+        rule.waitUntil(20_000) { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }
+        settle()
+        val card = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }
+        return card.removePrefix("budget_card_")
+    }
+
+    /** The amount as a person types it, for a target in minor units: 30000 minor in a 2-decimal currency is typed «300». */
+    private fun major(minor: Long, currency: String): String {
+        val exp = Currencies.exponent(currency)
+        var unit = 1L
+        repeat(exp) { unit *= 10 }
+        check(minor % unit == 0L) { minor.toString() + " minor is not a whole number of " + currency + " units" }
+        return (minor / unit).toString()
+    }
+
+    /** What the card says, read as a person reads it. */
+    private fun assertTheCard(id: String, currency: String, catA: String, catB: String) {
+        val spentOfBudgeted = formatMoney(spendA1 + spendA2 + spendB, currency) + " / " + formatMoney(budgetA + budgetB, currency)
+        val over = S.budgetOver + " " + formatMoney(spendA1 + spendA2 + spendB - (budgetA + budgetB), currency)
+        rule.expectTextIs("budget_spent_" + id, spentOfBudgeted, "the card's spent-of-budgeted figure")
+        rule.expectTextIs("budget_remaining_" + id, over, "the card's remaining line, which says how far over it is rather than showing a minus")
+        rule.expectTextContains("budget_state_" + id, S.budgetStateOver, "the card's state sentence, which must say the budget was passed")
+        rule.expectTextIs(
+            "budget_line_" + id + "_" + catA,
+            formatMoney(spendA1 + spendA2, currency) + " / " + formatMoney(budgetA, currency),
+            "the first line's own figure",
+        )
+        rule.expectTextIs(
+            "budget_line_" + id + "_" + catB,
+            formatMoney(spendB, currency) + " / " + formatMoney(budgetB, currency),
+            "the second line's own figure",
+        )
+        rule.expectTextIs("budget_who_" + id + "_" + catA, who, "the responsible person on the first line")
+    }
+
+    /** A line opens to the entries behind its own figure, and the total it shows is that figure. */
+    private fun assertTheLineOpens(id: String, currency: String, catA: String) {
+        click("budget_line_" + id + "_" + catA)
+        waitTag("budget_drill")
+        settle()
+        val shown = textsUnder("budget_drill")
+        for (note in listOf("سوق الأسبوع", "خضار")) {
+            check(shown.any { it.contains(note) }) { "the line's entries do not include \"" + note + "\"; the dialog shows " + shown }
+        }
+        check(shown.any { it == plain(S.budgetDrillTotal + " " + formatMoney(spendA1 + spendA2, currency)) }) {
+            "the line's total is not " + S.budgetDrillTotal + " " + formatMoney(spendA1 + spendA2, currency) + "; the dialog shows " + shown
+        }
+    }
+
+    // ---------- the cases ----------
+
+    /**
+     * 320dp wide, ordinary font: the door, the empty screen, a budget made in the dialog, the card's figures, and one line opened.
+     */
+    @Test fun theBudgetRowOpensTheScreenAndTheCardSaysWhatHeSpent() {
+        setScreen(fontScale = 1.0f)
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        shot("budgets_320_empty")
+        rule.expectTagShown("budgets_empty", "a fresh book's budget screen does not say it has no budget yet")
+        val id = createBudget(currency, catA, catB)
+        settle()
+        shot("budgets_320_list")
+        assertTheCard(id, currency, catA, catB)
+        shot("budgets_320_card")
+        assertTheLineOpens(id, currency, catA)
+        shot("budgets_320_line_open")
+        rule.expectTagShown("budget_drill_close", "the entries dialog has no way back")
+    }
+
+    /**
+     * The same screen at font scale 2.0 on the same 320dp width, reached the same way.
+     *
+     * The budget is made at the ordinary scale and then the screen is re-shot at 2.0, so the picture is of the card he would read
+     * with the phone's text turned all the way up; the assertions run again at 2.0, because a figure that is no longer on the glass
+     * is a failure whether or not the model still computes it.
+     */
+    @Test fun theSameScreenAtDoubleTheFontSize() {
+        setScreen(fontScale = 1.0f)
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        settle()
+        setScreen(fontScale = 2.0f)
+        relaunch()
+        walkToBudgets()
+        settle()
+        shot("budgets_font2_list")
+        assertTheCard(id, currency, catA, catB)
+        assertTheLineOpens(id, currency, catA)
+        shot("budgets_font2_line_open")
+    }
+}
