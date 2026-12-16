@@ -30,12 +30,15 @@ class BudgetStore(
     private val temp = File(dir, "$stem.enc.part")
 
     /** The stored budgets, or none when the file is absent. A file that cannot be read is an empty list, never a crash on Home. */
-    fun load(): List<Budgets.Budget> {
+    fun load(): List<Budgets.Budget> = loadOrNull() ?: emptyList()
+
+    /**
+     * The stored budgets, or null when a file is there and cannot be read. The distinction matters: "no budgets" and "budgets I could
+     * not read" look identical on the screen, and the second one is a defect. Null is what lets the caller say which it is.
+     */
+    fun loadOrNull(): List<Budgets.Budget>? {
         if (!file.isFile) return emptyList()
-        return runCatching {
-            val text = String(wrapper.unwrap(file.readBytes()), Charsets.UTF_8)
-            read(JSONArray(text))
-        }.getOrDefault(emptyList())
+        return runCatching { decode(String(wrapper.unwrap(file.readBytes()), Charsets.UTF_8)) }.getOrNull()
     }
 
     /** Writes the whole list, replacing what was there. Returns false rather than throwing, so the screen can say it failed. */
@@ -76,7 +79,17 @@ class BudgetStore(
             return JSONObject().put("version", VERSION).put("budgets", arr)
         }
 
-        /** Reads what [write] wrote. A budget whose dates or amounts do not read is dropped rather than crashing the screen. */
+        /**
+         * The bytes of a stored file as budgets.
+         *
+         * [write] returns an object that holds the version and the list, and this is the matching reader. The reader used to parse the file
+         * as a bare array, which threw on every file this store has ever written, and the caller's runCatching turned that into an empty
+         * list: a budget made in one run was gone the next time the app opened. The old reader could never have read a bare array either -
+         * nothing ever wrote one - so the object is the only shape there is.
+         */
+        internal fun decode(text: String): List<Budgets.Budget> = read(JSONObject(text).optJSONArray("budgets") ?: JSONArray())
+
+        /** Reads the budgets out of the array [write] put them in. A budget whose dates or amounts do not read is dropped rather than crashing the screen. */
         internal fun read(arr: JSONArray): List<Budgets.Budget> = buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue

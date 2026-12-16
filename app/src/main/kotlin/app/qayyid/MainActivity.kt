@@ -1017,7 +1017,13 @@ fun QayyidRoot(
             // budget measured against them would measure the wrong spending. The file is the personal one and the categories are
             // the personal cashbook's own, so nothing of a merchant book can reach a budget.
             val budgetStore = remember { BudgetStore(app, Mode.PERSONAL, AndroidKeyWrapper("qayyid_budget_wrap")) }
-            var budgets by remember { mutableStateOf(budgetStore.load()) }
+            // Null means the file is there and could not be read, which is a defect and not an empty book: it is recorded rather than
+            // drawn as "no budgets yet", so a budget that vanishes on reopen leaves a line behind instead of a clean-looking screen.
+            val loadedBudgets = remember { budgetStore.loadOrNull() }
+            var budgets by remember { mutableStateOf(loadedBudgets ?: emptyList()) }
+            LaunchedEffect(loadedBudgets) {
+                if (loadedBudgets == null) app.prefs.recordStartupFailure("budgets file unreadable")
+            }
             // Read once per snapshot rather than once per line: a budget of eight lines would otherwise walk the cashbook eight times.
             val cashItems = remember(sn, cashSnap) { CashbookAggregator.unifiedItems(sn, cashSnap) }
             BudgetsScreen(
