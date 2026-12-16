@@ -304,6 +304,10 @@ class BudgetsWalkTest {
             unmerged = true,
         )
         rule.expectTextIs("budget_who_" + id + "_" + catA, who, "the responsible person on the first line", unmerged = true)
+        // The marker beside a line is decided by the same function the notification decides with, so the card and the phone cannot
+        // disagree: line A is 450 of 300 and must say «تجاوز» beside it, line B is 100 of 200 - half - and must carry no marker at all.
+        rule.expectTextIs("budget_warn_" + id + "_" + catA, S.budgetTagOver, "the passed marker beside the first line", unmerged = true)
+        rule.expectTagGone("budget_warn_" + id + "_" + catB, "the second line is at half its budget and must carry no marker", unmerged = true)
     }
 
     /** A line opens to the entries behind its own figure, and the total it shows is that figure. */
