@@ -93,9 +93,13 @@ class CurrencyDropdownTest {
         rule.waitForIdle()
     }
 
-    @Test fun theFieldShowsTheShortFormAndEachRowTheFullName() {
+    /**
+     * The closed field and the menu say the same thing: the full Arabic name (owner's call, 17 Dec 2026). The field used to show
+     * the short form while the menu showed the full name, so the same currency had two names on one screen.
+     */
+    @Test fun theFieldAndEachRowNameTheCurrencyInFull() {
         show()
-        assertEquals(S.currencyShort("YER"), fieldLabel())
+        assertEquals(S.currencyName("YER"), fieldLabel())
         captureNode("fx_cur_field", "currency_field_closed_1x")
         open()
         captureNode("fx_cur_field_menu", "currency_field_menu_1x")
@@ -107,12 +111,31 @@ class CurrencyDropdownTest {
         assertEquals(S.currencyName("SAR"), rowTexts.joinToString(" ").trim())
     }
 
+    /** A caller that asks for the short form still gets it: the cashbook bar shares its line with a total, and the export dialog does. */
+    @Test fun aCallerThatAsksForTheShortFormGetsIt() {
+        rule.setContent {
+            QayyidTheme {
+                Box(Modifier.width(320.dp)) {
+                    CurrencyDropdown(
+                        codes = codes,
+                        selected = "YER",
+                        onSelect = { },
+                        fieldTag = "fx_cur_field",
+                        itemTag = { "fx_cur_$it" },
+                        fieldLabel = { S.currencyShort(it) },
+                    )
+                }
+            }
+        }
+        assertEquals(S.currencyShort("YER"), fieldLabel())
+    }
+
     @Test fun thePickMovesTheFieldAndClosesTheList() {
         show()
         open()
         rule.onNodeWithTag("fx_cur_SAR").performClick()
         rule.waitForIdle()
-        assertEquals(S.currencyShort("SAR"), fieldLabel())
+        assertEquals(S.currencyName("SAR"), fieldLabel())
         rule.onAllNodesWithTag("fx_cur_SAR").fetchSemanticsNodes().let { assertTrue("the list stayed open after a pick", it.isEmpty()) }
     }
 
@@ -153,7 +176,7 @@ class CurrencyDropdownTest {
         rule.onNodeWithTag("fx_cur_USD").performClick()
         rule.waitForIdle()
         assertEquals("a pick of a different currency did not reach the caller exactly once", 2, calls)
-        assertEquals(S.currencyShort("USD"), fieldLabel())
+        assertEquals(S.currencyName("USD"), fieldLabel())
     }
 
     /**
@@ -176,7 +199,7 @@ class CurrencyDropdownTest {
                 }
             }
         }
-        assertEquals(S.currencyShort("CHF"), fieldLabel())
+        assertEquals(S.currencyName("CHF"), fieldLabel())
         open()
         // No option is ticked: the tick is a second Text inside the selected row, and no row is selected here.
         val ticked = mutableListOf<String>()
