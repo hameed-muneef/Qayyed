@@ -91,6 +91,9 @@ class BudgetsWalkTest {
 
     private fun has(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
+    /** The same question in the unmerged tree, where a clickable Row's children keep their own tags. */
+    private fun hasUnmerged(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
     /**
      * The same question, asked safely. Between the app being closed and the new process drawing its first frame there is a window
      * with no compose root at all, and Compose's own fetch throws "No compose hierarchies found in the app" instead of answering
@@ -717,16 +720,19 @@ class BudgetsWalkTest {
             "the card has no line tag for " + unmatched.map { asCodes(it.removePrefix("budget_line_" + id + "_")) } +
                 "; it carries " + cardLines.map { asCodes(it.removePrefix("budget_line_" + id + "_")) }
         }
-        rule.expectTextIs("budget_line_" + id + "_" + rent, formatMoney(spentRent, currency) + " / " + formatMoney(budgetRent, currency), "the rent line")
-        rule.expectTextIs("budget_line_" + id + "_" + utilities, formatMoney(spentUtilitiesA + spentUtilitiesB, currency) + " / " + formatMoney(budgetUtilities, currency), "the utilities line, two rows behind it")
-        rule.expectTextIs("budget_line_" + id + "_" + food, formatMoney(spentFood, currency) + " / " + formatMoney(budgetFood, currency), "the food line")
-        rule.expectTextIs("budget_line_" + id + "_" + transport, formatMoney(spentTransport, currency) + " / " + formatMoney(budgetTransport, currency), "the transport line")
-        rule.expectTextIs("budget_line_" + id + "_" + other, formatMoney(spentOther, currency) + " / " + formatMoney(budgetOther, currency), "the last line")
-        rule.expectTextIs("budget_warn_" + id + "_" + utilities, S.budgetTagOver, "the line that is over its limit")
-        rule.expectTextIs("budget_warn_" + id + "_" + rent, S.budgetTagEighty, "the rent line at 96 percent")
-        rule.expectTextIs("budget_warn_" + id + "_" + transport, S.budgetTagEighty, "the transport line at exactly eighty percent")
-        check(!has("budget_warn_" + id + "_" + food)) { "the food line at 75 percent carries a warning marker it should not have" }
-        check(!has("budget_warn_" + id + "_" + other)) { "the last line at 60 percent carries a warning marker it should not have" }
+        // unmerged = true on every one of these: a line is a clickable Row, a clickable merges its children, and the tags on the
+        // figures and the markers live only in the unmerged tree (run 49964594498: five line tags on the card and the assertion read
+        // the merged tree, so it found none of them).
+        rule.expectTextIs("budget_line_" + id + "_" + rent, formatMoney(spentRent, currency) + " / " + formatMoney(budgetRent, currency), "the rent line", unmerged = true)
+        rule.expectTextIs("budget_line_" + id + "_" + utilities, formatMoney(spentUtilitiesA + spentUtilitiesB, currency) + " / " + formatMoney(budgetUtilities, currency), "the utilities line, two rows behind it", unmerged = true)
+        rule.expectTextIs("budget_line_" + id + "_" + food, formatMoney(spentFood, currency) + " / " + formatMoney(budgetFood, currency), "the food line", unmerged = true)
+        rule.expectTextIs("budget_line_" + id + "_" + transport, formatMoney(spentTransport, currency) + " / " + formatMoney(budgetTransport, currency), "the transport line", unmerged = true)
+        rule.expectTextIs("budget_line_" + id + "_" + other, formatMoney(spentOther, currency) + " / " + formatMoney(budgetOther, currency), "the last line", unmerged = true)
+        rule.expectTextIs("budget_warn_" + id + "_" + utilities, S.budgetTagOver, "the line that is over its limit", unmerged = true)
+        rule.expectTextIs("budget_warn_" + id + "_" + rent, S.budgetTagEighty, "the rent line at 96 percent", unmerged = true)
+        rule.expectTextIs("budget_warn_" + id + "_" + transport, S.budgetTagEighty, "the transport line at exactly eighty percent", unmerged = true)
+        check(!hasUnmerged("budget_warn_" + id + "_" + food)) { "the food line at 75 percent carries a warning marker it should not have" }
+        check(!hasUnmerged("budget_warn_" + id + "_" + other)) { "the last line at 60 percent carries a warning marker it should not have" }
         shot("apartment_card")
         // The heading a household checks first: what is actually behind the over line.
         tapUnmerged("budget_line_" + id + "_" + utilities)
@@ -936,9 +942,9 @@ class BudgetsWalkTest {
         // nothing spent, and the second line was removed - so the card counts the first line's spending only, and the budgeted total is the
         // raised amount plus the added line.
         rule.expectTextIs("budget_spent_" + id, formatMoney(spentA, currency) + " / " + formatMoney(newBudgetedA + budgetedC, currency), "the card after the edit: one line's amount raised, one added, one removed")
-        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spentA, currency) + " / " + formatMoney(newBudgetedA, currency), "the line whose amount was edited")
-        rule.expectTextIs("budget_line_" + id + "_" + catC, formatMoney(0L, currency) + " / " + formatMoney(budgetedC, currency), "the line added during the edit, with nothing spent on it")
-        check(!has("budget_line_" + id + "_" + catB)) { "the removed line is still on the card: " + tagsUnder("budget_card_" + id) }
+        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spentA, currency) + " / " + formatMoney(newBudgetedA, currency), "the line whose amount was edited", unmerged = true)
+        rule.expectTextIs("budget_line_" + id + "_" + catC, formatMoney(0L, currency) + " / " + formatMoney(budgetedC, currency), "the line added during the edit, with nothing spent on it", unmerged = true)
+        check(!hasUnmerged("budget_line_" + id + "_" + catB)) { "the removed line is still on the card: " + tagsUnder("budget_card_" + id) }
         shot("edited_card")
     }
 
