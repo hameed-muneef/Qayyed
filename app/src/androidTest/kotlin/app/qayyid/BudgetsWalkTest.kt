@@ -1131,17 +1131,44 @@ class BudgetsWalkTest {
             val added = qApp.store().addDebt(pid, app.qayyid.domain.Side.RECEIVABLE, cur, amount, null, aged)
             check(added is app.qayyid.domain.Result.Ok) { "a debt in " + cur + " was refused: " + added }
         }
-        setScreen(fontScale = 2.0f)
         relaunch()
         settle()
 
+        // The route is walked at font scale 1.0, where every door is composed, and the font is then doubled in place: at 2.0 on a
+        // 320dp screen the More grid's search row is not composed at all (run 49744689533), so walking the same route at that size
+        // would be testing the walk rather than the field.
+        fun readAtDoubleSize(tag: String, what: String, reach: () -> Unit) {
+            setScreen(fontScale = 2.0f)
+            settle()
+            if (!hasSafe(tag)) { reach(); settle() }
+            waitTag(tag)
+            rule.expectTagShown(tag, what + " is not on screen at font scale 2.0")
+            rule.expectTextContains(tag, S.currencyName(first), what + " does not name its currency in full")
+            shot(what)
+            setScreen(fontScale = 1.0f)
+            settle()
+        }
+
         // The aging card, on Home: a compact field inside a card body.
         click("tab_0")
+        var tile = 0
+        while (tile < 14 && !hasSafe("home_aging")) {
+            runCatching { rule.scrollListToIndex("home_tiles", tile, "budgets") }
+            settle()
+            tile++
+        }
         click("home_aging")
         waitTag("aging_cur_field")
-        rule.expectTagShown("aging_cur_field", "the aging card's currency field is not on screen at font scale 2.0")
-        rule.expectTextContains("aging_cur_field", S.currencyName(first), "the aging card's field names its currency in full")
-        shot("aging_currency_field_2x")
+        readAtDoubleSize("aging_cur_field", "aging_currency_field_2x") {
+            click("tab_0")
+            var t = 0
+            while (t < 14 && !hasSafe("home_aging")) {
+                runCatching { rule.scrollListToIndex("home_tiles", t, "budgets") }
+                settle()
+                t++
+            }
+            click("home_aging")
+        }
 
         // The wallet, inside a customer's profile: the same control, in a card that also prints the wallet's total.
         click("tab_4")
@@ -1154,8 +1181,15 @@ class BudgetsWalkTest {
         settle()
         click("prof_wallet")
         waitTag("wallet_cur_field")
-        rule.expectTagShown("wallet_cur_field", "the wallet's currency field is not on screen at font scale 2.0")
-        rule.expectTextContains("wallet_cur_field", S.currencyName(first), "the wallet's field names its currency in full")
-        shot("wallet_currency_field_2x")
+        readAtDoubleSize("wallet_cur_field", "wallet_currency_field_2x") {
+            click("tab_4")
+            click("menu_search")
+            waitTag("search_screen")
+            click("search_role_customers")
+            rule.waitUntil(20_000) { hasSafe("search_party_" + pid) }
+            click("search_party_" + pid)
+            waitTag("profile_balance")
+            click("prof_wallet")
+        }
     }
 }
