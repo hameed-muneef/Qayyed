@@ -236,11 +236,11 @@ fun RatesScreen(
 ) {
     val t = LocalTokens.current
     val base = baseCurrency(snap)
-    // What can be picked: the currencies this book holds, and USD (the free foreign currency). NOT the whole catalog: a display currency
-    // the book holds no rows in is one the store cannot count, and confirming it left him on the book's fallback instead of the currency he
-    // picked (Fateh's review, 17 Dec 2026). The order is CurrencyOrder's, which puts the head of the book's own list first.
-    val allCurs = (currencyOrder(snap.currencies, snap.currencyUsage) + snap.displayBase + app.qayyid.domain.CurrencyPolicy.FREE_FOREIGN)
-        .filter { it.isNotEmpty() }.distinct()
+    // What can be picked: the currencies this book actually holds, plus the display currency so the field can always show what is set.
+    // Nothing else - not the catalog, and not USD either: USD is a single fixed code, not the catalog, and a fresh book holds exactly one
+    // currency row, so offering it here let him confirm a currency the book does not have, after which Store.displayBase fell back to the
+    // book's own and the choice was silently discarded (Fateh's review and audit round 2, 17 Dec 2026). The order is CurrencyOrder's.
+    val allCurs = (currencyOrder(snap.currencies, snap.currencyUsage) + snap.displayBase).filter { it.isNotEmpty() }.distinct()
     val curs = allCurs.filter { it != base }
     var pendingBase by remember(base, allCurs) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
@@ -255,9 +255,9 @@ fun RatesScreen(
             GroupCard {
                 Text(S.displayCurrencyTitle, color = t.text, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(10.dp))
-                // The same dropdown as every other currency field, but NOT the same order: this list is deliberately its own
-                // (currencies with entries first, then the other enabled ones, then USD if it is absent), and it stays that
-                // way. The shared control renders whatever list the screen hands it; it does not decide what is in it.
+                // The same dropdown as every other currency field, over a list this screen decides: the book's own currencies in the
+                // shared order, plus the display currency itself. It used to describe and build a wider list (entries first, then the
+                // other enabled ones, then USD) - the description and the code are the same list again.
                 CurrencyDropdown(
                     codes = allCurs,
                     selected = base,
