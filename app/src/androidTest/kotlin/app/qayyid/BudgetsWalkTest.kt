@@ -737,22 +737,25 @@ class BudgetsWalkTest {
         val qApp = ctx as QayyidApp
         check(qApp.mode() == app.qayyid.data.Mode.BUSINESS) { "this case is about the shop book, and the book open is " + qApp.mode().key }
         val first = qApp.store().snapshot().activeCurrencies().first()
-        val snap0 = qApp.store().snapshot()
-        val second = snap0.currencies.firstOrNull { it != first }
-        check(second != null) { "the shop book has one currency only, so a two-currency budget cannot be tested: " + snap0.currencies }
-        if (!snap0.activeCurrencies().contains(second)) {
-            val res = qApp.store().setCurrencyEnabled(second!!, true, qApp.cashbook.snapshot().entries.size)
-            check(res is app.qayyid.domain.Result.Ok) { "the shop's second currency could not be enabled: " + res }
-        }
+        // A fresh shop book trades in one currency, so the second one has to be brought in by the case rather than assumed: a currency the
+        // table offers, enabled through the store, and then given a row so the book is really trading in it.
+        val second = app.qayyid.domain.Currencies.pickable.firstOrNull { it != first }
+        check(second != null) { "the currency table offers no currency other than " + first + ", so a two-currency budget cannot be tested" }
+        val enabled = qApp.store().setCurrencyEnabled(second, true, qApp.cashbook.snapshot().entries.size)
+        check(enabled is app.qayyid.domain.Result.Ok) { "the shop's second currency (" + second + ") could not be enabled: " + enabled }
         val cat = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE).first()
         val inFirst = 70_000L
         val inSecond = 20_000L
         qApp.cashbook.addEntry(CashKind.EXPENSE, cat, first, inFirst, today, "بضاعة")
-        qApp.cashbook.addEntry(CashKind.EXPENSE, cat, second!!, inSecond, today, "بضاعة")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, cat, second, inSecond, today, "بضاعة")
+        // The book's display currency, so the budget dialog opens on it: the chips are a sideways-scrolling row of every currency the table
+        // offers, and a case that had to scroll to one would be testing the scroll rather than the budget.
+        qApp.store().setFxBase(second)
+        check(qApp.store().snapshot().displayBase == second) { "the book's display currency did not take: " + qApp.store().snapshot().displayBase }
         relaunch()
         walkToBudgets()
         val budgeted = 30_000L
-        val id = createBudgetIn(second, listOf(Triple(cat, budgeted, "")))
+        val id = createBudgetIn(second, listOf(Triple(cat, budgeted, "")), selectCurrency = false)
         rule.expectTextIs("budget_spent_" + id, formatMoney(inSecond, second) + " / " + formatMoney(budgeted, second), "the second currency's budget counted the first currency's rows too, or counted nothing")
         rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(budgeted - inSecond, second), "what is left in the second currency")
         shot("shop_second_currency")
@@ -764,11 +767,13 @@ class BudgetsWalkTest {
      * The currency is chosen only when the dialog offers a chip for it: a book with one currency has no chips, and clicking a tag that is not
      * there is how a case fails for a reason that has nothing to do with the product.
      */
-    private fun createBudgetIn(currency: String, lines: List<Triple<String, Long, String>>): String {
+    private fun createBudgetIn(currency: String, lines: List<Triple<String, Long, String>>, selectCurrency: Boolean = true): String {
         click("budget_new")
         waitTag("budget_name")
         type("budget_name", budgetName)
-        if (has("budget_cur_" + currency)) { click("budget_cur_" + currency); settle() }
+        // Only when the dialog did not already open on this currency: the chips scroll sideways and most of them are off screen, so a tap is
+        // for the case that is about choosing, not for every case that happens to have a currency.
+        if (selectCurrency && has("budget_cur_" + currency)) { click("budget_cur_" + currency); settle() }
         for (line in lines) {
             clearAndType("budget_line_category", line.first)
             clearAndType("budget_line_amount", major(line.second, currency))
