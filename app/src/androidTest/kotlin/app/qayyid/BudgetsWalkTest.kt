@@ -1071,7 +1071,10 @@ class BudgetsWalkTest {
         waitTag("budget_name")
         // The lock's other direction: no spending on this budget, so the chips are still here and the lock line is not.
         check(!has(currencyLockedTag)) { "a saved budget with nothing counted against it shows the currency lock, so the rule locks every saved budget" }
-        rule.expectTagShown("budget_cur_" + first, "a budget with no spending cannot change its currency: the chips are gone")
+        // Exists, not displayed: the chips are a sideways row of every currency in the table, and the budget's own currency sits wherever
+        // the shared order puts it - asking whether it is visible would make this case about the scroll rather than about the lock. The chip
+        // that is pressed below is the book's display currency, which is first in that order and therefore on screen.
+        rule.expectTagExists("budget_cur_" + first, "a budget with no spending cannot change its currency: the chips are gone")
         click("budget_cur_" + second)
         settle()
         click("budget_save")
