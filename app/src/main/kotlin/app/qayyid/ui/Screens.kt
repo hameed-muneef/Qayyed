@@ -2872,7 +2872,7 @@ fun AddEntryScreen(
                 // One order for every currency list in the app: display currency, then SAR, USD, EUR, then the rest by code.
                 // One control too: the same dropdown every other currency field uses (owner, 15 Dec 2026).
                 CurrencyDropdown(
-                    codes = currencyOrder((snap.currencies + snap.inUseCurrencies + app.qayyid.domain.Currencies.pickable).distinct(), snap.currencyUsage),
+                    codes = app.qayyid.domain.Currencies.offeredFor(snap.displayBase),
                     selected = currency,
                     onSelect = { currency = it },
                     fieldTag = "cur_field",

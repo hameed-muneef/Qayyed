@@ -59,6 +59,7 @@ import app.qayyid.ui.SharedBoxScreen
 import app.qayyid.ui.AddCashEntryScreen
 import app.qayyid.data.BackupController
 import app.qayyid.data.CashbookAggregator
+import app.qayyid.domain.Currencies
 import app.qayyid.data.CashbookSnapshot
 import kotlinx.coroutines.sync.withLock
 import app.qayyid.data.CashbookUnreadableException
@@ -1037,12 +1038,22 @@ fun QayyidRoot(
                 budgets = budgets,
                 today = LocalClock.today().toString(),
                 categories = cashSnap.categoriesFor(CashKind.EXPENSE),
-                currencies = sn.activeCurrencies(),
+                // Every currency the app offers, not only the ones this book already has rows in: a budget is a plan for money he intends to
+                // spend, so it must be able to name a currency the book has never recorded anything in yet. The book's own currencies follow
+                // the offered list, so a code outside it (a restore, an import) still appears and a budget already written in it stays editable.
+                currencies = Currencies.offeredFor(sn.displayBase),
                 items = cashItems,
-                onAdd = { name, cur, period, lines ->
+                onAdd = { name, cur, period, lines, done ->
                     val b = Budgets.Budget(java.util.UUID.randomUUID().toString(), name, cur, period, lines)
                     val next = budgets + b
-                    io({ budgetBook.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
+                    // The screen waits for this answer: it closes the sheet and confirms only when ok is true, and keeps the sheet open
+                    // with the reason when it is false. Nothing here claims a save before the file says so.
+                    io({ budgetBook.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next; done(ok) }
+                },
+                // An edit replaces the entry with the same id: the store writes the whole list, so nothing else about the budget moves.
+                onEdit = { id, name, cur, period, lines, done ->
+                    val next = budgets.map { b -> if (b.id == id) b.copy(name = name, currency = cur, period = period, lines = lines) else b }
+                    io({ budgetBook.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next; done(ok) }
                 },
                 // A budget holds no entries of its own - it is a lens over the cashbook - so removing one never touches money.
                 onDelete = { id ->

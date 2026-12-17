@@ -237,7 +237,7 @@ fun RatesScreen(
     val t = LocalTokens.current
     val base = baseCurrency(snap)
     // What can be picked: what the book uses, what it offers, and USD (the free foreign currency).
-    val allCurs = (snap.activeCurrencies() + snap.currencies + "USD").distinct().filter { it.isNotEmpty() }
+    val allCurs = app.qayyid.domain.Currencies.offeredFor(snap.displayBase).filter { it.isNotEmpty() }
     val curs = allCurs.filter { it != base }
     var pendingBase by remember(base, allCurs) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(t.bg)) {

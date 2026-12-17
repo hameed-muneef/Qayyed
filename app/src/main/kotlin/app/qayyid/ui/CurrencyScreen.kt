@@ -58,7 +58,8 @@ fun CurrenciesScreen(
     // Records, ledger plus cashbook: a currency holding either is never switched off.
     val records = snap.allCurrencies.associate { c -> c.code to (snap.entries.count { it.currency == c.code } + (cashCounts[c.code] ?: 0)) }
     // The same order as every other list in the app: display currency, SAR, USD, EUR, then the rest by code (currencyOrder).
-    val codes = currencyOrder(snap.allCurrencies.map { it.code }.distinct(), records.mapValues { it.value.toLong() })
+    // The one ordered list, not a list built here: the book's currency first, then the offered ones, then the rest of the table.
+    val codes = app.qayyid.domain.Currencies.offeredFor(snap.displayBase)
     // Nothing is gated and no purchase wording appears here: every currency the table knows can be added to any book, with
     // or without a token (owner, 11 Dec 2026; the D-11 split is not enforced until the 300-entry counter is built).
     // What he is offered is the curated list, not every code the table knows: every Arab currency and the ones he named

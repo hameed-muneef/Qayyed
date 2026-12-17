@@ -133,6 +133,22 @@ object Currencies {
         "USD", "EUR", "GBP", "TRY", "RUB", "CNY", "JPY", "CHF", "SEK", "NOK", "DKK", "ISK",
     )
 
+    /**
+     * The one list every currency picker in the app offers, in the order the owner asked for (17 Dec 2026): the currency of the book he is
+     * working in first, then the ones this build offers in their own order, then every other code the table knows. One definition, so no
+     * screen invents its own subset again - the budget dialog offering only the currencies the book already had rows in is exactly what
+     * this replaces.
+     */
+    fun offeredFor(bookCurrency: String?): List<String> {
+        val first = key(bookCurrency.orEmpty())
+        val rest = pickable.filter { key(it) != first }
+        val tail = all.map { it.code }.filter { key(it) != first && it !in rest }
+        return (if (first.isNotEmpty() && byCode.containsKey(first)) listOf(byCode.getValue(first).code) else emptyList()) + rest + tail
+    }
+
+    /** The currency's full Arabic name, e.g. «ريال يمني», for anywhere a person is offered or shown a currency. */
+    fun nameOf(code: String): String = byCode[key(code)]?.nameAr ?: key(code)
+
     private fun key(code: String): String = code.trim().uppercase()
 
     fun of(code: String): Currency? = byCode[key(code)]

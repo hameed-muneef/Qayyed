@@ -81,11 +81,19 @@ fun BudgetsScreen(
     currencies: List<String>,
     /** The personal cashbook's rows: the one source of "spent", and what a line opens to when he taps it. */
     items: List<CashItem>,
-    onAdd: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>) -> Unit,
+    onAdd: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Boolean) -> Unit) -> Unit,
+    /** Replace a saved budget in place. Same fields, same save path; the id is what makes it an edit rather than a second budget. */
+    onEdit: (id: String, name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Boolean) -> Unit) -> Unit,
     onDelete: (id: String) -> Unit,
     onBack: () -> Unit,
 ) {
     var adding by remember { mutableStateOf(false) }
+    // The budget being changed, if any. Editing reuses the same dialog prefilled, so there is one place a budget is written.
+    var editing by remember { mutableStateOf<Budgets.Budget?>(null) }
+    // What the screen says after a save. It is set only when the save came back true, so a failed save never claims success; a failure
+    // keeps the dialog open and puts the reason in it instead.
+    var savedLine by remember { mutableStateOf<String?>(null) }
+    var saveFailed by remember { mutableStateOf(false) }
     // The entries behind one line: the figure a merchant trusts is the one he can open. Null when nothing is open.
     var drill by remember { mutableStateOf<Pair<Budgets.Budget, Budgets.Line>?>(null) }
     // A budget can be removed. It holds no entries of its own - it is a lens over the cashbook - so deleting one never touches money.
@@ -116,6 +124,19 @@ fun BudgetsScreen(
     }
     Column(Modifier.fillMaxSize().testTag("budgets_screen")) {
         TopBar(S.budgetsTitle, onBack)
+        savedLine?.let { msg ->
+            Text(
+                msg,
+                color = LocalTokens.current.teal,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("budget_saved_banner"),
+            )
+            androidx.compose.runtime.LaunchedEffect(msg) {
+                kotlinx.coroutines.delay(4000)
+                savedLine = null
+            }
+        }
         if (budgets.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(S.budgetsEmpty, fontSize = 14.sp, modifier = Modifier.testTag("budgets_empty"))
@@ -139,7 +160,7 @@ fun BudgetsScreen(
             } else {
                 items(budgets, key = { it.id }) { b ->
                     val p = remember(b, today, items) { Budgets.progress(b, today) { cat -> spentInCategory(items, b.currency, b.period, cat) } }
-                    BudgetCard(p, items = items, onOpenLine = { line -> drill = b to line }, onDelete = { doomed = b })
+                    BudgetCard(p, items = items, onOpenLine = { line -> drill = b to line }, onEdit = { editing = b }, onDelete = { doomed = b })
                 }
             }
         }
@@ -181,12 +202,45 @@ fun BudgetsScreen(
         )
     }
     if (adding) {
-        NewBudgetDialog(
+        BudgetDialog(
             today = today,
             categories = categories,
             currencies = currencies,
-            onDismiss = { adding = false },
-            onSave = { name, currency, period, lines -> adding = false; onAdd(name, currency, period, lines) },
+            existing = null,
+            hasSpending = false,
+            saveFailed = saveFailed,
+            onDismiss = { adding = false; saveFailed = false },
+            onSave = { name, currency, period, lines, done ->
+                saveFailed = false
+                onAdd(name, currency, period, lines) { ok ->
+                    done(ok)
+                    if (ok) { adding = false; savedLine = S.budgetSaved } else saveFailed = true
+                }
+            },
+        )
+    }
+    editing?.let { b ->
+        // The lock is the card's own figure, not a second rule: the currency is locked exactly when the spent figure the card draws is above
+        // zero. That figure is every line's spending in the budget's own currency inside its period, so a row in another currency or
+        // outside the period cannot lock it. If the card says 0, the currency is still his to change.
+        val spentForLock = remember(b, today, items) {
+            Budgets.progress(b, today) { cat -> spentInCategory(items, b.currency, b.period, cat) }.spentMinor
+        }
+        BudgetDialog(
+            today = today,
+            categories = categories,
+            currencies = currencies,
+            existing = b,
+            hasSpending = spentForLock > 0,
+            saveFailed = saveFailed,
+            onDismiss = { editing = null; saveFailed = false },
+            onSave = { name, currency, period, lines, done ->
+                saveFailed = false
+                onEdit(b.id, name, currency, period, lines) { ok ->
+                    done(ok)
+                    if (ok) { editing = null; savedLine = S.budgetSaved } else saveFailed = true
+                }
+            },
         )
     }
 }
@@ -221,7 +275,7 @@ private fun PersonCard(group: PersonLines) {
 
 /** One budget as he reads it: the money first, then the clock, then the lines that make up the money. */
 @Composable
-private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (Budgets.Line) -> Unit, onDelete: () -> Unit) {
+private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (Budgets.Line) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val t = LocalTokens.current
     val b = p.budget
     Card {
@@ -232,6 +286,7 @@ private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (
                     Text(app.qayyid.export.StatementCsv.dateText(b.period.start) + " — " + app.qayyid.export.StatementCsv.dateText(b.period.end), color = t.textSecondary, fontSize = 11.5.sp)
                 }
                 Text(b.currency, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = onEdit, modifier = Modifier.testTag("budget_edit_" + b.id)) { Text(S.budgetEdit, fontSize = 12.sp) }
                 TextButton(onClick = onDelete, modifier = Modifier.testTag("budget_delete_" + b.id)) { Text(S.budgetDelete, fontSize = 12.sp) }
             }
             // Spent of budgeted, then what is left - or how much past it he is, as a minus rather than a hidden sign.
@@ -312,32 +367,47 @@ private fun BudgetBar(spentPermille: Int, elapsedPermille: Int) {
  * budget is the next piece and is not in this slice.
  */
 @Composable
-private fun NewBudgetDialog(
+private fun BudgetDialog(
     today: String,
     categories: List<String>,
     currencies: List<String>,
+    /** The budget being changed, or null when this is a new one. One dialog for both, so a save is written in one place. */
+    existing: Budgets.Budget?,
+    /** True once spending has been counted against the saved budget: its currency is then shown and locked, with the reason under it. */
+    hasSpending: Boolean,
+    /** Set by the caller when the last save came back false: the dialog stays open and says so. */
+    saveFailed: Boolean,
     onDismiss: () -> Unit,
-    onSave: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>) -> Unit,
+    onSave: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Boolean) -> Unit) -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf(currencies.firstOrNull().orEmpty()) }
-    var start by remember { mutableStateOf(Budgets.monthOf(today).start) }
-    var end by remember { mutableStateOf(Budgets.monthOf(today).end) }
+    var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
+    var currency by remember(existing) { mutableStateOf(existing?.currency ?: currencies.firstOrNull().orEmpty()) }
+    var start by remember(existing) { mutableStateOf(existing?.period?.start ?: Budgets.monthOf(today).start) }
+    var end by remember(existing) { mutableStateOf(existing?.period?.end ?: Budgets.monthOf(today).end) }
     var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
     var amount by remember { mutableStateOf("") }
     var who by remember { mutableStateOf("") }
-    var lines by remember { mutableStateOf<List<Budgets.Line>>(emptyList()) }
+    var lines by remember(existing) { mutableStateOf(existing?.lines ?: emptyList()) }
     var bad by remember { mutableStateOf(false) }
+    // The sign he asked for after adding a line: it says the line went into the list, and it clears as soon as he types again.
+    var lineAdded by remember { mutableStateOf(false) }
+    // Which saved line the fields below are editing, or null when the next add is a new line.
+    var editingLine by remember { mutableStateOf<Int?>(null) }
+    var saving by remember { mutableStateOf(false) }
     val period = runCatching { Budgets.Period(start, end) }.getOrNull()
     QayyidDialog(
         onDismiss = onDismiss,
-        title = S.budgetNew,
+        title = if (existing == null) S.budgetNew else S.budgetEdit,
         content = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it; bad = false }, label = { Text(S.budgetName) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_name"))
-                if (currencies.size > 1) {
+                if (hasSpending) {
+                    Text(S.budgetCurrencyLocked, color = LocalTokens.current.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("budget_currency_locked"))
+                } else if (currencies.size > 1) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (c in currencies) FilterChip(selected = c == currency, onClick = { currency = c }, label = { Text(app.qayyid.S.currencyShort(c)) }, modifier = Modifier.testTag("budget_cur_" + c))
+                        // The full Arabic name, not the code: «ريال يمني» reads, «YER» is a puzzle (owner, 17 Dec 2026). The code stays
+                        // the value that is stored; only the label changes.
+                        for (c in currencies) FilterChip(selected = c == currency, onClick = { currency = c }, label = { Text(app.qayyid.S.currencyName(c)) }, modifier = Modifier.testTag("budget_cur_" + c))
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -346,8 +416,28 @@ private fun NewBudgetDialog(
                 }
                 if (period == null) Text(S.budgetPeriodBad, color = LocalTokens.current.rust, fontSize = 12.sp)
                 Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                lines.forEach { l ->
-                    Text(l.category + " · " + formatMoney(l.budgetedMinor, currency) + (if (l.responsible.isNotBlank()) " · " + l.responsible else ""), fontSize = 13.sp)
+                lines.forEachIndexed { index, l ->
+                    // Every saved line can be changed or taken out here, not only added: he asked to edit a line and its amount after
+                    // saving, and a list that only grows is half a feature. Editing loads the line into the fields below; adding while a
+                    // line is loaded replaces that line instead of appending a second one.
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            l.category + " · " + formatMoney(l.budgetedMinor, currency) + (if (l.responsible.isNotBlank()) " · " + l.responsible else ""),
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = {
+                            category = l.category
+                            amount = app.qayyid.domain.amountText(l.budgetedMinor, currency, grouped = false)
+                            who = l.responsible
+                            editingLine = index
+                            lineAdded = false
+                        }, modifier = Modifier.testTag("budget_line_edit_" + l.category)) { Text(S.budgetEditLine, fontSize = 12.sp) }
+                        TextButton(onClick = {
+                            lines = lines.filterIndexed { i, _ -> i != index }
+                            if (editingLine == index) { editingLine = null; amount = ""; who = "" }
+                        }, modifier = Modifier.testTag("budget_line_remove_" + l.category)) { Text(S.budgetRemoveLine, fontSize = 12.sp) }
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_category"))
@@ -358,19 +448,31 @@ private fun NewBudgetDialog(
                     onClick = {
                         val a = parseAmount(amount, currency)
                         if (a != null && a > 0 && category.isNotBlank()) {
-                            lines = lines + Budgets.Line(category.trim(), a, who.trim())
+                            val updated = Budgets.Line(category.trim(), a, who.trim())
+                            val at = editingLine
+                            lines = if (at != null && at in lines.indices) lines.toMutableList().also { it[at] = updated } else lines + updated
+                            editingLine = null
                             amount = ""; who = ""
+                            lineAdded = true
                         } else bad = true
                     },
                     modifier = Modifier.testTag("budget_line_add"),
-                ) { Text(S.budgetAddLine) }
+                ) { Text(if (editingLine != null) S.budgetEditLine else S.budgetAddLine) }
+                if (lineAdded && !bad) Text(S.budgetLineAdded, color = LocalTokens.current.teal, fontSize = 12.sp, modifier = Modifier.testTag("budget_line_saved"))
                 if (bad) Text(S.errAmount, color = LocalTokens.current.rust, fontSize = 12.sp)
+                if (saveFailed) Text(S.budgetSaveFailed, color = LocalTokens.current.rust, fontSize = 12.sp, modifier = Modifier.testTag("budget_save_failed"))
             }
         },
         confirmButton = {
             TextButton(
-                enabled = name.isNotBlank() && currency.isNotBlank() && period != null && lines.isNotEmpty(),
-                onClick = { if (period != null) onSave(name.trim(), currency, period, lines) },
+                enabled = !saving && name.isNotBlank() && currency.isNotBlank() && period != null && lines.isNotEmpty(),
+                onClick = {
+                    if (period != null && !saving) {
+                        // The dialog stays until the save comes back: it closes on true, and on false it stays with the reason in it.
+                        saving = true
+                        onSave(name.trim(), currency, period, lines) { ok -> saving = false; if (!ok) bad = false }
+                    }
+                },
                 modifier = Modifier.testTag("budget_save"),
             ) { Text(S.save) }
         },

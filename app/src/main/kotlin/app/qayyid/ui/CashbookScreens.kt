@@ -2550,7 +2550,9 @@ fun AddCashEntryScreen(
     val c = rememberCashTokens()
     // The kind decides which side of the book the movement lands on, so it is part of the draft and survives a recreate.
     var kind by rememberSaveable { mutableStateOf(initialKind) }
-    val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf(ledger.displayBase).filter { it.isNotEmpty() } } }
+    // Every currency the app offers, the book's own first, not only the ones this book already has rows in: an entry can be in a currency
+    // the book has never recorded yet (owner, 17 Dec 2026). The list is the one shared order, defined once in Currencies.
+    val curs = remember(ledger) { app.qayyid.domain.Currencies.offeredFor(ledger.displayBase).filter { it.isNotEmpty() } }
     if (curs.isEmpty()) {
         // A book with no currency has nothing to record in: say so and go back, never throw on a money screen.
         Column(Modifier.fillMaxSize().background(LocalTokens.current.bg)) {

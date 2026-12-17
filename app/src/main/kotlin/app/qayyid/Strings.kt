@@ -1058,6 +1058,9 @@ object S {
     const val budgetAmount = "المبلغ"
     const val budgetResponsible = "المسؤول (اختياري)"
     const val budgetAddLine = "إضافة بند"
+    const val budgetEditLine = "تعديل البند"
+    const val budgetRemoveLine = "حذف البند"
+    const val budgetLineUpdated = "تم تعديل البند"
     const val budgetRemaining = "الباقي"
     const val budgetOver = "تجاوز"
     const val budgetStateOver = "تجاوزت الميزانية"
@@ -1068,6 +1071,13 @@ object S {
     const val budgetDrillEmpty = "لا توجد حركات في هذا البند بعد."
     const val budgetDrillTotal = "المجموع"
     const val budgetDelete = "حذف الميزانية"
+    const val budgetEdit = "تعديل الميزانية"
+    const val budgetSaved = "تم حفظ الميزانية"
+    const val budgetLineAdded = "تمت إضافة البند"
+    const val budgetSaveFailed = "لم تُحفظ الميزانية. لم يتغير شيء، وحاول مرة أخرى."
+    /** Shown in place of the currency chips once a budget has spending counted against it, so a saved figure cannot be re-pointed. */
+    const val budgetCurrencyLocked = "العملة لا تتغير بعد أن يُحسب للميزانية إنفاق. احذف الميزانية وأنشئها بالعملة التي تريد."
+    const val budgetEditHint = "عدّل الاسم أو الفترة أو البنود، ثم احفظ."
     // ---- the budget warning, as a notification ----
     const val budgetAlertChannel = "تحذير الميزانية"
     const val budgetAlertTitle = "تحذير الميزانية"
