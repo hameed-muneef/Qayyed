@@ -776,17 +776,80 @@ class BudgetsWalkTest {
         val inSecond = 20_000L
         qApp.cashbook.addEntry(CashKind.EXPENSE, cat, first, inFirst, today, "بضاعة")
         qApp.cashbook.addEntry(CashKind.EXPENSE, cat, second, inSecond, today, "بضاعة")
-        // The book's display currency, so the budget dialog opens on it: the field's list starts with the book's own currency, and a case
-        // that had to scroll to one would be testing the scroll rather than the budget.
-        qApp.store().setFxBase(second)
-        check(qApp.store().snapshot().displayBase == second) { "the book's display currency did not take: " + qApp.store().snapshot().displayBase }
+        // The shop's own picker, used the way he uses it: the dialog opens on the book's currency and the case chooses the other one from
+        // the field's list. Opening on the display currency would leave the shop's picker untested.
         relaunch()
         walkToBudgets()
         val budgeted = 30_000L
-        val id = createBudgetIn(second, listOf(Triple(cat, budgeted, "")), selectCurrency = false)
+        val id = createBudgetIn(second, listOf(Triple(cat, budgeted, "")), selectCurrency = true)
         rule.expectTextIs("budget_spent_" + id, formatMoney(inSecond, second) + " / " + formatMoney(budgeted, second), "the second currency's budget counted the first currency's rows too, or counted nothing")
         rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(budgeted - inSecond, second), "what is left in the second currency")
         shot("shop_second_currency")
+    }
+
+    /**
+     * A currency he picks on a brand-new budget is the currency the budget is kept in - the amount, the line and the card all read in it.
+     *
+     * Why this exists. Every other case either opens on the book's own currency or is about what a budget counts, so none of them would
+     * notice a picker that takes the press and keeps the old currency. This one picks a currency the dialog did NOT open on, and picks one
+     * with a different number of decimals, so the figures cannot read correctly by accident: a value carried over unchanged would show as a
+     * different amount, and the money text would name the old currency.
+     *
+     * The order matters and it is the order a person uses: the currency is chosen before any amount is typed, because a typed amount is read
+     * against the currency on screen and switching afterwards would re-read it.
+     */
+    @Test fun aCurrencyHePickedOnANewBudgetIsTheOneTheBudgetKeeps() {
+        deviceShape("picked")
+        freshPersonalBook()
+        val qApp = ctx as QayyidApp
+        check(qApp.mode() == app.qayyid.data.Mode.PERSONAL) { "this case is about the personal book, and the book open is " + qApp.mode().key }
+        val bookCurrency = qApp.store().snapshot().activeCurrencies().first()
+        // A currency with a different number of decimals when the table has one: the strongest proof that the figure was read in the currency
+        // he chose and not carried over from the one the dialog opened on.
+        val other = app.qayyid.domain.Currencies.pickable.firstOrNull {
+            it != bookCurrency && app.qayyid.domain.Currencies.exponent(it) != app.qayyid.domain.Currencies.exponent(bookCurrency)
+        } ?: app.qayyid.domain.Currencies.pickable.firstOrNull { it != bookCurrency }
+        check(other != null) { "the currency table offers no currency other than " + bookCurrency + ", so a pick cannot be tested" }
+        val enabled = qApp.store().setCurrencyEnabled(other, true, qApp.cashbook.snapshot().entries.size)
+        check(enabled is app.qayyid.domain.Result.Ok) { "the picked currency (" + other + ") could not be enabled: " + enabled }
+        val cat = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE).first()
+        // A row in the picked currency, so the budget has something real to count there and the card's figures are figures and not a
+        // "no rows in this currency" line.
+        val spentThere = 12_000L
+        qApp.cashbook.addEntry(CashKind.EXPENSE, cat, other, spentThere, today, "بقالة")
+        relaunch()
+        walkToBudgets()
+
+        val budgeted = 30_000L
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        // The pick, before any amount exists.
+        rule.expectTagExists("budget_cur_field", "a new budget's dialog has no currency field")
+        click("budget_cur_field")
+        waitTag("budget_cur_field_menu")
+        check(has("budget_cur_" + other)) { "the currency list does not offer " + other + ", so the pick cannot be made" }
+        click("budget_cur_" + other)
+        settle()
+        // The field's own text, read through its subtree: the label may sit in a child node of the field, and a check on the field's own
+        // config alone would pass whatever it showed.
+        check(textsUnder("budget_cur_field").any { it.contains(app.qayyid.S.currencyName(other)) }) {
+            "after picking " + other + " the field still shows something else: " + textsUnder("budget_cur_field")
+        }
+        clearAndType("budget_line_category", cat)
+        clearAndType("budget_line_amount", major(budgeted, other))
+        clearAndType("budget_line_who", "")
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        // The money reads in the currency he chose, and the amount is the one he typed in it: a figure carried over from the other currency
+        // would read as a different number here, and the currency in the text would be the wrong one.
+        rule.expectTextIs("budget_spent_" + id, formatMoney(spentThere, other) + " / " + formatMoney(budgeted, other), "the card after a currency was picked on a new budget")
+        rule.expectTextIs("budget_line_" + id + "_" + cat, formatMoney(spentThere, other) + " / " + formatMoney(budgeted, other), "the line after a currency was picked on a new budget")
+        shot("picked_currency")
     }
 
     /**

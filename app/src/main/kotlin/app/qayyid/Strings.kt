@@ -1090,7 +1090,7 @@ object S {
     const val budgetLineDuplicate = "هذا التصنيف موجود في الميزانية. عدّل بنده بدل إضافة ثانٍ."
     // The currency is locked by a line as well as by spending: a line's amount is stored in the budget's own minor units, so switching the
     // currency would rescale it by the ratio of the two currencies' decimals (audit round 2, 17 Dec 2026).
-    const val budgetCurrencyLockedLines = "العملة لا تتغير بعد إضافة بند. احذف البنود ثم غيّرها."
+    const val budgetCurrencyLockedLines = "العملة لا تتغير بعد كتابة مبلغ أو إضافة بند. امسح المبلغ أو احذف البنود ثم غيّرها."
     // A budget in a currency the cashbook has no rows in this period: nothing could be counted, so it must not say "0 spent, not started".
     const val budgetNoRowsInCurrency = "لا توجد حركات بهذه العملة في هذه الفترة."
     // A line whose category has no rows behind it: the match is exact and the category is free text, so this is also what a typo looks like.

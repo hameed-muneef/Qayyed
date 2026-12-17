@@ -46,7 +46,7 @@ import app.qayyid.domain.Budgets
  *
  * Pure: it takes the progress already computed for each budget, so the figures in this view and on the cards are the same ones.
  */
-internal class PersonLines(val name: String, val rows: List<Pair<Budgets.Budget, Budgets.LineProgress>>) {
+internal class PersonLines(val name: String, val currency: String, val rows: List<Pair<Budgets.Budget, Budgets.LineProgress>>) {
     val budgetedMinor: Long get() = rows.sumOf { it.second.budgetedMinor }
     val spentMinor: Long get() = rows.sumOf { it.second.spentMinor }
     val remainingMinor: Long get() = budgetedMinor - spentMinor
@@ -54,15 +54,19 @@ internal class PersonLines(val name: String, val rows: List<Pair<Budgets.Budget,
 }
 
 internal fun linesByPerson(progresses: List<Budgets.Progress>): List<PersonLines> {
-    val map = LinkedHashMap<String, MutableList<Pair<Budgets.Budget, Budgets.LineProgress>>>()
+    // A person is a person and a currency. A figure that added a YER line to a USD line was not money in either, and printing it in the
+    // first line's currency was a number the app had no right to write (audit round 2, 17 Dec 2026). So one card per person per currency,
+    // and a person with lines in two currencies appears twice, each figure true.
+    val map = LinkedHashMap<Pair<String, String>, MutableList<Pair<Budgets.Budget, Budgets.LineProgress>>>()
     for (p in progresses) for (line in p.lines) {
         val who = line.line.responsible.trim()
-        map.getOrPut(who) { mutableListOf() }.add(p.budget to line)
+        map.getOrPut(who to p.budget.currency) { mutableListOf() }.add(p.budget to line)
     }
-    // Named people first, alphabetically; the unnamed ones last, because they are a gap to fill rather than a person to ask.
+    // Named people first, alphabetically, then their currencies; the unnamed ones last, because they are a gap to fill rather than a
+    // person to ask.
     return map.entries
-        .sortedWith(compareBy({ it.key.isEmpty() }, { it.key }))
-        .map { (name, rows) -> PersonLines(name, rows) }
+        .sortedWith(compareBy({ it.key.first.isEmpty() }, { it.key.first }, { it.key.second }))
+        .map { (key, rows) -> PersonLines(key.first, key.second, rows) }
 }
 
 /**
@@ -156,7 +160,7 @@ fun BudgetsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (byPerson) {
-                items(linesByPerson(progresses), key = { "who_" + it.name }) { group ->
+                items(linesByPerson(progresses), key = { "who_" + it.name + "_" + it.currency }) { group ->
                     PersonCard(group)
                 }
             } else {
@@ -252,10 +256,14 @@ fun BudgetsScreen(
 private fun PersonCard(group: PersonLines) {
     val t = LocalTokens.current
     Card {
-        Column(Modifier.fillMaxWidth().testTag("budget_person_" + (if (group.name.isEmpty()) "none" else group.name)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().testTag("budget_person_" + (if (group.name.isEmpty()) "none" else group.name) + "_" + group.currency), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (group.name.isEmpty()) S.budgetNoResponsible else group.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text(S.budgetRemaining + " " + formatMoney(group.remainingMinor, group.rows.first().first.currency), color = if (group.remainingMinor >= 0) t.teal else t.rust, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Column(Modifier.weight(1f)) {
+                    Text(if (group.name.isEmpty()) S.budgetNoResponsible else group.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    // The card is one person in one currency, and says which: a name with lines in two currencies is two cards.
+                    Text(S.currencyName(group.currency), color = t.textSecondary, fontSize = 11.5.sp, modifier = Modifier.testTag("budget_person_currency_" + (if (group.name.isEmpty()) "none" else group.name) + "_" + group.currency))
+                }
+                Text(S.budgetRemaining + " " + formatMoney(group.remainingMinor, group.currency), color = if (group.remainingMinor >= 0) t.teal else t.rust, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             for ((b, line) in group.rows) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -306,15 +314,20 @@ private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (
                 )
             }
             BudgetBar(spentPermille = p.spentPermille, elapsedPermille = p.elapsedPermille)
+            // Whether there was anything to count at all: an expense row in this budget's own currency inside its own period. A currency the
+            // cashbook has no rows in made the card say «0 / X» and «لم يُنفق شيء بعد», which is a claim about his spending that the app
+            // cannot support (audit round 2, 17 Dec 2026). It says what is true instead.
+            val counted = items.any { it.kind == CashKind.EXPENSE && !it.cancelled && it.currency == b.currency && b.period.contains(it.dateIso) }
             // The clock, said in words as well as drawn: 80% spent in week one is a different message from 80% on the 28th.
             Text(
-                S.budgetElapsed(p.elapsedPermille) + " · " + when (p.state) {
+                if (!counted) S.budgetNoRowsInCurrency
+                else S.budgetElapsed(p.elapsedPermille) + " · " + when (p.state) {
                     Budgets.State.OVER -> S.budgetStateOver
                     Budgets.State.AHEAD -> S.budgetStateAhead
                     Budgets.State.ON_PACE -> S.budgetStateOnPace
                     Budgets.State.NOT_STARTED -> S.budgetStateNotStarted
                 },
-                color = if (p.state == Budgets.State.OVER) t.rust else t.textSecondary,
+                color = if (counted && p.state == Budgets.State.OVER) t.rust else t.textSecondary,
                 fontSize = 12.sp,
                 modifier = Modifier.testTag("budget_state_" + b.id),
             )
@@ -335,6 +348,15 @@ private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (
                         fontSize = 13.sp,
                         fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.testTag("budget_line_" + b.id + "_" + line.line.category),
+                    )
+                    // A line whose category has no rows behind it. The category is free text and the match is exact, so a typo and a
+                    // category he simply has not spent in look the same - and the card used to imply the whole amount was still to spend
+                    // (audit round 2, 17 Dec 2026). It says there is nothing behind the line instead.
+                    if (counted && itemsInCategory(items, b.currency, b.period, line.line.category).isEmpty()) Text(
+                        S.budgetLineNoRows,
+                        color = t.textSecondary,
+                        fontSize = 11.sp,
+                        modifier = Modifier.testTag("budget_norows_" + b.id + "_" + line.line.category),
                     )
                     // The warning on the card itself, at the same two thresholds the notification uses, from the same function: a card
                     // that said "fine" while a notification said "passed" would be worse than either alone.
@@ -419,15 +441,20 @@ private fun BudgetDialog(
     // The currency is locked by a line as well as by spending: a line's amount is stored in the budget's own minor units, so switching the
     // currency after a line exists rescales it by the ratio of the two currencies' decimals (audit round 2, 17 Dec 2026, and the owner's
     // decision was to lock it rather than rescale it or warn about it).
-    val currencyLocked = hasSpending || lines.isNotEmpty()
+    // A staged amount locks it too: parseAmount reads the amount against the selected currency, so 1,000 typed under YER and then switched
+    // to KWD is stored as 1.000 KWD (audit round 2, 17 Dec 2026).
+    val currencyLocked = hasSpending || lines.isNotEmpty() || amount.isNotBlank()
     // The save button's own condition, said in words, in the order the dialog asks for it. One place decides both, so the line under the
     // button and the button cannot disagree, and no gate is silent.
+    // A half-typed row is only a gate when it holds money. A category with no amount is not a line anywhere in this dialog - «إضافة بند»
+    // refuses it too - so a stray character left in that field must not stop a complete budget from saving (audit round 2, 17 Dec 2026).
+    val stagedPending = amount.isNotBlank()
     val saveReason = when {
         name.isBlank() -> S.budgetNeedName
         period == null -> S.budgetNeedPeriod
         stagedDuplicate -> S.budgetLineDuplicate
-        !stagedUntouched && category.isBlank() -> S.budgetNeedLineCategory
-        !stagedUntouched && stagedAmount == null -> S.budgetNeedLineAmount
+        stagedPending && category.isBlank() -> S.budgetNeedLineCategory
+        stagedPending && stagedAmount == null -> S.budgetNeedLineAmount
         lines.isEmpty() && !stagedComplete -> S.budgetNeedLine
         else -> ""
     }
