@@ -449,7 +449,10 @@ private fun BudgetDialog(
                         val a = parseAmount(amount, currency)
                         if (a != null && a > 0 && category.isNotBlank()) {
                             val updated = Budgets.Line(category.trim(), a, who.trim())
-                            val at = editingLine
+                            // One line per category inside a budget: a category already in the list is edited, never appended, so the
+                            // card's per-line tags (budget_line_<id>_<category>) stay unambiguous and two lines cannot describe the same
+                            // spending twice.
+                            val at = editingLine ?: lines.indexOfFirst { it.category == updated.category }.takeIf { it >= 0 }
                             lines = if (at != null && at in lines.indices) lines.toMutableList().also { it[at] = updated } else lines + updated
                             editingLine = null
                             amount = ""; who = ""
