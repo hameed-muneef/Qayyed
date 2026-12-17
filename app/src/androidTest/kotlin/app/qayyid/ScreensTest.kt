@@ -361,6 +361,7 @@ class ScreensTest {
                 // «الميزانيات» took slot 3 in the shop book on 17 Dec, so «بحث» is reached the way the personal book reaches it: the
                 // More grid's own row. That row pushes the search ROUTE, which has no bottom bar, so a later pressBack lands on «المزيد»
                 // rather than Home - which is why callers that need Home use backToHome() and not a single back.
+                ensureTabs()
                 waitTag("tab_4")
                 clickTab(4); settle()
                 // Revealed, not waited for: the More grid's search row is a tile and is not composed until it is scrolled to.
@@ -434,6 +435,26 @@ class ScreensTest {
      * screen never changes, which then reads as a missing row thirty seconds later. The semantics action depends on nothing outside the
      * app: if the tab is there, its own click runs.
      */
+    /**
+     * Puts the app back on a screen that has the bottom bar.
+     *
+     * «بحث» moved out of the shop bar into the More grid on 17 Dec, so it is a pushed route with no bar of its own. A case that walked
+     * into it and then asked for a tab waited thirty seconds for something a pushed route never has (run 49970352928,
+     * partiesAndDebtsJourney: the search screen with its results on the glass while the case asked for tab_4). This backs out of
+     * whatever is open, bounded, and refuses to press Back into a dead app.
+     */
+    private fun ensureTabs() {
+        var backs = 0
+        while (backs < 4) {
+            if (rule.onAllNodesWithTag("tab_0").fetchSemanticsNodes().isNotEmpty()) return
+            if (rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().isEmpty()) {
+                throw AssertionError("the app is not running, so there is no bottom bar to reach; step: " + Step.name)
+            }
+            pressBack(); settle(); backs++
+        }
+        throw AssertionError("no bottom bar after " + backs + " back(s); step: " + Step.name)
+    }
+
     private fun clickTab(i: Int) {
         waitTag("tab_" + i)
         // This is a semantic action, not a simulated touch: it runs the tab's own click and never goes through the input dispatcher.
@@ -856,9 +877,15 @@ class ScreensTest {
      * navigation, not of the test: hardcoding it is what left a run on Settings waiting for a tab bar that is not there.
      * Home is still asserted, and how many backs it took is recorded, so a screen that swallows Back cannot pass.
      */
-    private fun backToHome(maxBacks: Int = 3) {
+    private fun backToHome(maxBacks: Int = 5) {
         var backs = 0
         while (backs <= maxBacks) {
+            // The app closing is not a longer walk to Home, it is the walk going one level too far: Back at Home exits, by design
+            // (MainActivity's two handlers only pop a pushed route and only send a non-Home tab to Home). Run 49970352928 ended two
+            // cases on the Android launcher this way. Say that plainly instead of pressing Back into a dead app.
+            if (rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().isEmpty()) {
+                throw AssertionError("the app is gone: Back was pressed on Home and closed it; step: " + Step.name)
+            }
             // The bottom bar is on every main tab, so tab_0 existing is not Home: it has to be the SELECTED tab. This is why two
             // cases sat on the More menu asking for a Home card: backToHome returned on its first look and the card was never there.
             if (rule.onAllNodes(androidx.compose.ui.test.hasTestTag("tab_0") and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().isNotEmpty()) {
@@ -883,14 +910,19 @@ class ScreensTest {
         fun note(why: String) = saveFile("home_card_" + tag + ".txt", (why + "\nstep=" + Step.name).toByteArray())
         runCatching { reveal(tag, HOME_TILES) }
         if (!onScreen(tag)) {
-            for (i in 0 until 4) {
-                rule.touchOnTag(HOME_TILES, Step.name) { swipeDown(startY = top + 120f, endY = bottom - 120f) }
+            // Scroll until found, by index, instead of counting swipes: the Home grid gained a tile tonight (the budgets one), so a
+            // fixed count of swipes is a tile short and the card is never composed (run 49970352928, theNoteNames: the list sat at its
+            // maximum scroll 2136 and card_net was never placed).
+            var index = 0
+            while (index < 16 && !onScreen(tag)) {
+                runCatching { rule.scrollListToIndex(HOME_TILES, index, Step.name) }
                 settle()
-                if (onScreen(tag)) { note("brought into view after " + (i + 1) + " swipe(s) down"); break }
+                index++
             }
+            if (onScreen(tag)) note("brought into view at list index " + (index - 1))
             if (!onScreen(tag)) {
-                note("not in the tree at all: reveal() and four swipes back to the top of the list did not compose it")
-                throw AssertionError("the Home card " + tag + " is not on screen even at the top of the list; step: " + Step.name)
+                note("not in the tree at all: reveal() and every index of the list from 0 to " + (index - 1) + " did not compose it")
+                throw AssertionError("the Home card " + tag + " is not on screen at any position in the list; step: " + Step.name)
             }
         }
         // Composed is not visible. A card cut by the bottom of the list still has its tag in the tree, but everything below the list's
@@ -2277,7 +2309,10 @@ class ScreensTest {
             check(rule.onAllNodesWithTag("stmt_cur_ALL").fetchSemanticsNodes().isEmpty()) { "the currency list stayed open after a pick" }
             click("prof_statement"); settle()
             // changing the base currency must take effect and must not move any recorded balance
-            click("back"); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS)
+            // Re-walked, not backed out of: «بحث» is one level deeper since it moved into the More grid, and a Back that closes a
+            // sheet instead of leaving the profile leaves the case waiting for a list it is not standing on (run 49970352928,
+            // both currencySeparation cases: the last press was the profile's own back button and the wait never saw the row).
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS)
             // The display currency lives in the book now, not in prefs, so this goes through the rates screen and reads it back from the store.
             click("tab_4"); click("menu_settings"); waitTag("settings_rates"); click("settings_rates")
             waitTag("display_field"); shot("cur_base_before")
