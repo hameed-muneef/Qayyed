@@ -951,6 +951,12 @@ class BudgetsWalkTest {
         val dir = qApp.noBackupFilesDir
         val madeReadOnly = dir.setWritable(false)
         check(madeReadOnly || !dir.canWrite()) { "could not make " + dir + " read-only, so the failure half of this case cannot be tested" }
+        // Prove the block is real before relying on it. On a filesystem that lets the app write into its own directory anyway, the save would
+        // succeed and the case would be testing nothing - so it is skipped with that reason rather than passing on a save that worked.
+        val probe = java.io.File(dir, "budget_probe.tmp")
+        val blocked = runCatching { probe.writeBytes(byteArrayOf(1)); false }.getOrDefault(true)
+        probe.delete()
+        org.junit.Assume.assumeTrue("this device still lets the app write into " + dir + " after setWritable(false), so a failed save cannot be produced here", blocked)
         try {
             click("budget_new")
             waitTag("budget_name")
