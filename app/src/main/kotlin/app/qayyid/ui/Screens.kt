@@ -1155,6 +1155,10 @@ fun AgingCard(
                 fieldTag = "aging_cur_field",
                 itemTag = { "aging_cur_$it" },
                 compact = true,
+                // The short form here, on purpose: this field sits compact inside a card whose figures already read "5,000 ر.ي",
+                // so the full name would be the second name for one currency on one card, and the wider label is what a small
+                // screen clips (owner's rule: the short form only where the layout needs it).
+                fieldLabel = { S.currencyShort(it) },
             )
         }
 
@@ -2281,6 +2285,9 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 onSelect = { walletPick = it; setWalletAmount(""); walletMsg = null },
                                 fieldTag = "wallet_cur_field",
                                 itemTag = { "wallet_cur_$it" },
+                                // Short for the same reason as the aging card's: the wallet's own total line under it already
+                                // names the currency in the short form, and the field shares the card with it.
+                                fieldLabel = { S.currencyShort(it) },
                             )
                         }
                         Text(S.walletBalance + ": " + formatMinor(ws.total, walletCur) + " " + S.currencyShort(walletCur), fontSize = 14.sp, modifier = Modifier.testTag("wallet_total"))
