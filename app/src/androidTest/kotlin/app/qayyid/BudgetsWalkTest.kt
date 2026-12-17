@@ -1102,4 +1102,60 @@ class BudgetsWalkTest {
         shot("nav_font2_budgets")
         assertTheHeaderFits()
     }
+
+    /**
+     * The two currency fields the full-name change reached that no case reads: the aging card's compact one and the wallet's.
+     *
+     * The owner's label change (17 Dec 2026) moved every picker that used the default to the full Arabic name. These two took it too
+     * and nothing measures either at any font size. At font scale 2.0 on a 320dp screen a full name is about twice as wide as the
+     * short form it replaced, and the aging field sits compact inside a card body, so the question is whether it still fits and stays
+     * on screen. The picture of each is the proof; the tag checks are the tripwire.
+     */
+    @Test fun theCurrencyFieldsTheLabelChangeReachedAtDoubleTheFontSize() {
+        deviceShape("labels2x")
+        setScreen(fontScale = 1.0f)
+        freshPersonalBook()
+        val qApp = ctx as QayyidApp
+        val first = qApp.store().snapshot().activeCurrencies().first()
+        val second = app.qayyid.domain.Currencies.pickable.firstOrNull { it != first }
+        check(second != null) { "the currency table offers no currency other than " + first + ", so a field with two to choose from cannot be shown" }
+        val enabled = qApp.store().setCurrencyEnabled(second, true, qApp.cashbook.snapshot().entries.size)
+        check(enabled is app.qayyid.domain.Result.Ok) { "the second currency (" + second + ") could not be enabled: " + enabled }
+        val party = qApp.store().addParty("عميل العملتين", null, true, false)
+        check(party is app.qayyid.domain.Result.Ok) { "the party could not be added: " + party }
+        val pid = (party as app.qayyid.domain.Result.Ok).value
+        // Aged money in both currencies: the aging card draws a field only when the book holds more than one, and the wallet one only
+        // when the customer owes in more than one.
+        val aged = java.time.LocalDate.parse(today).minusDays(40).toString()
+        for ((cur, amount) in listOf(first to 50_000L, second to 30_000L)) {
+            val added = qApp.store().addDebt(pid, app.qayyid.domain.Side.RECEIVABLE, cur, amount, null, aged)
+            check(added is app.qayyid.domain.Result.Ok) { "a debt in " + cur + " was refused: " + added }
+        }
+        setScreen(fontScale = 2.0f)
+        relaunch()
+        settle()
+
+        // The aging card, on Home: a compact field inside a card body.
+        click("tab_0")
+        click("home_aging")
+        waitTag("aging_cur_field")
+        rule.expectTagShown("aging_cur_field", "the aging card's currency field is not on screen at font scale 2.0")
+        rule.expectTextContains("aging_cur_field", S.currencyName(first), "the aging card's field names its currency in full")
+        shot("aging_currency_field_2x")
+
+        // The wallet, inside a customer's profile: the same control, in a card that also prints the wallet's total.
+        click("tab_4")
+        click("menu_search")
+        waitTag("search_screen")
+        click("search_role_customers")
+        rule.waitUntil(20_000) { hasSafe("search_party_" + pid) }
+        click("search_party_" + pid)
+        waitTag("profile_balance")
+        settle()
+        click("prof_wallet")
+        waitTag("wallet_cur_field")
+        rule.expectTagShown("wallet_cur_field", "the wallet's currency field is not on screen at font scale 2.0")
+        rule.expectTextContains("wallet_cur_field", S.currencyName(first), "the wallet's field names its currency in full")
+        shot("wallet_currency_field_2x")
+    }
 }
