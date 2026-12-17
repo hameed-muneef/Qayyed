@@ -785,6 +785,200 @@ class BudgetsWalkTest {
         return card.removePrefix("budget_card_")
     }
 
+    // The four names the edit and save work is built with, taken from the push agent's contract. They live here and nowhere else so a
+    // rename is one line and not a hunt through two cases.
+    private val editTagPrefix = "budget_edit_"
+    private val savedBannerTag = "budget_saved_banner"
+    private val savedBannerText = "تم حفظ الميزانية"
+    private val lineSavedTag = "budget_line_saved"
+    private val lineSavedText = "تمت إضافة البند"
+    private val saveFailedTag = "budget_save_failed"
+    private val saveFailedText = "لم تُحفظ الميزانية"
+    private val currencyLockedTag = "budget_currency_locked"
+    private val currencyLockedText = "العملة لا تتغير بعد أن يُحسب للميزانية إنفاق"
+
+    /**
+     * A budget edited after it already has spending counted: the name, the period and a third line, with the currency shown but locked.
+     *
+     * What this proves that nothing else does: that an edit replaces the budget instead of adding a second one, that the figures are
+     * recomputed against the same cashbook rows rather than carried over, and that the currency is gone from the dialog with its reason
+     * once the budget has spending - the rule is the card's own spent figure, not "a budget exists", so the case seeds real rows and
+     * then checks both halves: chips gone and the lock line saying why.
+     *
+     * The period is extended a month, and the seeded rows are dated today, so they stay inside it: the point of that step is that the
+     * period is editable at all, not that the figures move.
+     */
+    @Test fun aBudgetEditedAfterItHasSpending() {
+        deviceShape("edit")
+        freshPersonalBook()
+        val qApp = ctx as QayyidApp
+        check(qApp.mode() == app.qayyid.data.Mode.PERSONAL) { "this case is about the personal book, and the book open is " + qApp.mode().key }
+        val currency = qApp.store().snapshot().activeCurrencies().first()
+        // A second currency, so "the chips are gone" means the lock and not a book that had one currency all along: the control step below
+        // opens the new-budget dialog and sees a chip, which is what makes the edit's missing chip evidence of anything.
+        val second = qApp.store().snapshot().currencies.firstOrNull { it != currency }
+        if (second != null) {
+            val res = qApp.store().setCurrencyEnabled(second, true, qApp.cashbook.snapshot().entries.size)
+            check(res is app.qayyid.domain.Result.Ok) { "a second currency could not be enabled in the personal book: " + res }
+        }
+        val offered = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE)
+        check(offered.size >= 3) { "the personal cashbook offers " + offered.size + " expense categories, so a third line cannot be added: " + offered }
+        val catA = offered[0]; val catB = offered[1]; val catC = offered[2]
+        val spentA = 40_000L; val spentB = 10_000L
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catA, currency, spentA, today, "بقالة")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catB, currency, spentB, today, "إيجار")
+        relaunch()
+        walkToBudgets()
+        val budgetedA = 30_000L; val budgetedB = 20_000L
+        val id = createBudgetIn(currency, listOf(Triple(catA, budgetedA, ""), Triple(catB, budgetedB, "")))
+        rule.expectTextIs("budget_spent_" + id, formatMoney(spentA + spentB, currency) + " / " + formatMoney(budgetedA + budgetedB, currency), "the card before the edit")
+
+        // The control: a NEW budget's dialog offers the currencies, because nothing is counted against it yet.
+        if (second != null) {
+            click("budget_new")
+            waitTag("budget_name")
+            rule.expectTagShown("budget_cur_" + currency, "a new budget's dialog does not offer the currencies, so this case cannot tell a locked currency from a book with one currency")
+            click("budget_cancel")
+            settle()
+        }
+
+        // The edit opens from the saved budget's own card, prefilled with what is stored.
+        waitTag(editTagPrefix + id)
+        click(editTagPrefix + id)
+        waitTag("budget_name")
+        check(textsUnder("budget_name").any { it.contains(budgetName) }) { "the edit dialog does not open with the saved name; the name field shows " + textsUnder("budget_name") }
+        // The currency: no chips, and the lock line says why. Both halves, because a missing chip alone could be an empty currency list.
+        check(!has("budget_cur_" + currency)) { "the currency chip is still drawn on a budget that already has spending counted against it" }
+        rule.expectTagShown(currencyLockedTag, "a budget with spending has no currency chips and no line saying why the currency cannot change")
+        rule.expectTextContains(currencyLockedTag, currencyLockedText, "the locked currency's reason")
+
+        // Rename, extend the period a month, add a third line, change an existing line's amount, and remove a line - the four things he
+        // asked to be able to do to a budget he already saved.
+        val newName = budgetName + " 2"
+        clearAndType("budget_name", newName)
+        val newEnd = java.time.LocalDate.parse(today).plusMonths(1).let { java.time.YearMonth.of(it.year, it.month).atEndOfMonth().toString() }
+        clearAndType("budget_to", newEnd)
+        val budgetedC = 5_000L
+        clearAndType("budget_line_category", catC)
+        clearAndType("budget_line_amount", major(budgetedC, currency))
+        clearAndType("budget_line_who", "")
+        click("budget_line_add")
+        settle()
+
+        // An existing line, loaded into the same fields: the amount field must arrive holding what is stored, or "edit" is really "add".
+        click("budget_line_edit_" + catA)
+        settle()
+        check(textsUnder("budget_line_amount").any { it.contains(major(budgetedA, currency)) }) {
+            "budget_line_edit_" + catA + " did not load the line's amount into the field; it shows " + textsUnder("budget_line_amount")
+        }
+        check(textsUnder("budget_line_category").any { it.contains(catA) }) { "the edited line's category is not loaded: " + textsUnder("budget_line_category") }
+        val newBudgetedA = 60_000L
+        clearAndType("budget_line_amount", major(newBudgetedA, currency))
+        click("budget_line_add")
+        settle()
+        // Replaced, not appended: exactly one row for that category in the dialog, counted by the row's own remove tag. Two would mean the
+        // edit appended a second line for the same category, which is the bug this step exists to catch.
+        val rowsForA = rule.onAllNodesWithTag("budget_line_remove_" + catA).fetchSemanticsNodes().size
+        check(rowsForA == 1) { "editing " + catA + " left " + rowsForA + " rows for that category in the dialog; an edit must replace, not append" }
+
+        // A category the budget already has, typed again: one line per category is the rule, so the row count for that category must stay at
+        // one - an add on an existing category becomes an edit of that line rather than a second line beside it.
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", major(newBudgetedA, currency))
+        clearAndType("budget_line_who", "")
+        click("budget_line_add")
+        settle()
+        val duplicateRows = rule.onAllNodesWithTag("budget_line_remove_" + catA).fetchSemanticsNodes().size
+        check(duplicateRows == 1) { "typing " + catA + " again left " + duplicateRows + " rows for that category in the dialog; one line per category is the rule" }
+
+        // A line taken out before the save: the save writes the smaller list.
+        click("budget_line_remove_" + catB)
+        settle()
+        check(!has("budget_line_remove_" + catB)) { "the removed line is still in the dialog after budget_line_remove_" + catB }
+
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { textsUnder("budgets_list").any { it.contains(newName) } }.getOrDefault(false) }
+        settle()
+
+        // One card, not two: an edit replaces the budget it edited.
+        val cards = tagsUnder("budgets_list").filter { it.startsWith("budget_card_") }
+        check(cards.size == 1) { "the edit added a second budget instead of replacing the first: " + cards }
+        check(textsUnder("budget_card_" + id).any { it.contains(newName) }) { "the card does not show the edited name; it shows " + textsUnder("budget_card_" + id) }
+        // The figures after all four changes, against the same cashbook rows: the first line's amount was raised, a third line was added at
+        // nothing spent, and the second line was removed - so the card counts the first line's spending only, and the budgeted total is the
+        // raised amount plus the added line.
+        rule.expectTextIs("budget_spent_" + id, formatMoney(spentA, currency) + " / " + formatMoney(newBudgetedA + budgetedC, currency), "the card after the edit: one line's amount raised, one added, one removed")
+        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spentA, currency) + " / " + formatMoney(newBudgetedA, currency), "the line whose amount was edited")
+        rule.expectTextIs("budget_line_" + id + "_" + catC, formatMoney(0L, currency) + " / " + formatMoney(budgetedC, currency), "the line added during the edit, with nothing spent on it")
+        check(!has("budget_line_" + id + "_" + catB)) { "the removed line is still on the card: " + tagsUnder("budget_card_" + id) }
+        shot("edited_card")
+    }
+
+    /**
+     * The two halves of a save that says what happened: one that succeeds confirms itself, one that fails keeps the sheet open and says why.
+     *
+     * What this proves that nothing else does: the confirmation itself, which is the thing he hit - a sheet that closed with no sign, so he
+     * could not tell whether the data went in. The card appearing is not the assertion here; the confirmation is. The failure half makes the
+     * write fail for a real reason - the directory the file goes in is made read-only - rather than inventing one, and restores it after.
+     */
+    @Test fun aSaveConfirmsItselfAndAFailedSaveSaysWhy() {
+        deviceShape("save")
+        freshPersonalBook()
+        val qApp = ctx as QayyidApp
+        val currency = qApp.store().snapshot().activeCurrencies().first()
+        val cat = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE).first()
+        relaunch()
+        walkToBudgets()
+
+        // A line saved inside the dialog is confirmed inside the dialog, and the budget itself is confirmed on the screen. The banner clears
+        // after a few seconds, so it is read before anything else is waited for.
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        clearAndType("budget_line_category", cat)
+        clearAndType("budget_line_amount", major(30_000L, currency))
+        click("budget_line_add")
+        settle()
+        rule.expectTagShown(lineSavedTag, "adding a line inside the dialog is not confirmed in the dialog")
+        rule.expectTextContains(lineSavedTag, lineSavedText, "the line's confirmation text")
+        click("budget_save")
+        waitTag(savedBannerTag)
+        rule.expectTextContains(savedBannerTag, savedBannerText, "the budget's confirmation after a save that worked")
+        shot("save_confirmed")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+
+        // A save that cannot work: the directory the budget file goes in is read-only, so the write fails for a real reason.
+        val dir = qApp.noBackupFilesDir
+        val madeReadOnly = dir.setWritable(false)
+        check(madeReadOnly || !dir.canWrite()) { "could not make " + dir + " read-only, so the failure half of this case cannot be tested" }
+        try {
+            click("budget_new")
+            waitTag("budget_name")
+            type("budget_name", budgetName + " fail")
+            clearAndType("budget_line_category", cat)
+            clearAndType("budget_line_amount", major(10_000L, currency))
+            click("budget_line_add")
+            settle()
+            click("budget_save")
+            settle()
+            rule.waitUntil(20_000) { hasSafe(saveFailedTag) }
+            rule.expectTagShown(saveFailedTag, "a save that could not succeed closed the sheet without saying anything")
+            rule.expectTextContains(saveFailedTag, saveFailedText, "the failure's own line")
+            // The sheet stays open with its save button usable, so he can try again rather than start over.
+            rule.expectTagShown("budget_name", "the sheet closed after a save that could not have succeeded")
+            rule.expectEnabled("budget_save", "the save button is disabled after a failed save, so there is no way to try again")
+            shot("save_failed")
+            click("budget_cancel")
+            settle()
+        } finally {
+            dir.setWritable(true)
+        }
+        // And nothing of the failed save reached the list.
+        check(tagsUnder("budgets_list").none { it.startsWith("budget_card_") && textsUnder(it).any { t -> t.contains("fail") } }) {
+            "a budget that could not be saved is on the list: " + tagsUnder("budgets_list")
+        }
+    }
+
     /** The same bar at font scale 2.0, where a longer label than the one it replaced is exactly what clips. */
     @Test fun theBottomBarAtDoubleTheFontSize() {
         setScreen(fontScale = 1.0f)
