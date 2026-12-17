@@ -90,10 +90,25 @@ class ScenarioSuite {
 
     private fun waitTag(tag: String, ms: Long = 30_000) = rule.waitUntil(ms) { has(tag) }
 
+    /**
+     * Swipes the screen until [tag] is in the tree, bounded.
+     *
+     * A tile below the fold is not composed at all, so a wait for it waits for something that cannot appear: «الأمان» sits below the
+     * More grid's fold since that grid gained a budgets row (run 50005446226, E1). Nothing here decides which screen it is on - it
+     * moves the one scrollable and stops as soon as the tag exists.
+     */
+    private fun reveal(tag: String, moves: Int = 8) {
+        var i = 0
+        while (i < moves && !has(tag)) {
+            runCatching { rule.swipeOnRoot(up = true, step = "reveal " + tag) }
+            settle(); i++
+        }
+    }
+
     private fun click(tag: String) {
-        // Scrolled into view before the tap, which the comment on E1 already assumed this helper did and it did not: the More grid
-        // grew a budgets row tonight, so «الأمان» can sit below the fold, uncomponsed, and the wait for it never ends (run
-        // 49980797704, E1).
+        // Revealed first, then waited for, then scrolled into the viewport before the tap: the order matters, because a tag that is
+        // not composed yet cannot be waited for and cannot be scrolled to.
+        reveal(tag)
         waitTag(tag); settle()
         runCatching { rule.scrollToTag(tag, "scenario") }
         settle()

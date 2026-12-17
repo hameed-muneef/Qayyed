@@ -4310,11 +4310,13 @@ class ScreensTest {
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
             pressBack(); waitTag("profile_balance")              // amount screen -> profile
             pressBack(); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS)             // profile -> the people list he came from
-            pressBack(); waitTag("new_tx")                       // list -> home
+            // The list is one level deeper than it was: «بحث» is pushed from the More grid now, so a single Back from it lands on
+            // «المزيد», not Home (run 50005446226, backMatrix).
+            backToHome(); waitTag("new_tx")                      // list -> home
             // adding a customer, then Back out of it
             openPeople(Side.RECEIVABLE); waitTag("search_add_party"); click("search_add_party"); waitTag("party_name")
             pressBack(); waitTag("search_add_party")             // add screen -> the search screen he added from
-            pressBack(); waitTag("new_tx")
+            backToHome(); waitTag("new_tx")                      // search -> home, one level deeper than a single Back
             // and only Home leaves the app
             pressBack()
             rule.waitUntil(10_000) { sc.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
