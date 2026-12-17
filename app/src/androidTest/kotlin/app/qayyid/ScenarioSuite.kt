@@ -642,7 +642,15 @@ class ScenarioSuite {
                 // The More grid carries a budgets row in the shop now, so «security» can start below the fold: click() scrolls to the tag it
                 // is given, and waiting for the row before that would wait for a tile that is not composed yet.
                 click("tab_4"); click("menu_security"); waitTag("pin_enable")
-                click("pin_enable"); click("len_4"); click("len_next")
+                // Instrumented, not guessed at: E1 has failed twice waiting for pin_title, and the last press the harness logged was the
+                // party's save button, which says nothing about which of these three taps missed. Each step now says what the screen
+                // offers after it, so the next failure names the step instead of the symptom.
+                click("pin_enable"); settle()
+                say("    E1 pin after pin_enable: pin_enable=" + has("pin_enable") + " len_4=" + has("len_4") + " len_next=" + has("len_next") + " pin_title=" + has("pin_title"))
+                click("len_4"); settle()
+                say("    E1 pin after len_4: pin_enable=" + has("pin_enable") + " len_4=" + has("len_4") + " len_next=" + has("len_next") + " pin_title=" + has("pin_title"))
+                click("len_next"); settle()
+                say("    E1 pin after len_next: pin_enable=" + has("pin_enable") + " len_4=" + has("len_4") + " len_next=" + has("len_next") + " pin_title=" + has("pin_title"))
                 waitTag("pin_title"); pad("1234"); settle(); pad("1234")
                 waitTag("pin_saved"); shot("e1_pin_set"); back(); settle()
                 val app = ctx as QayyidApp

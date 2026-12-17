@@ -1534,7 +1534,17 @@ class ScreensTest {
         // A tab only exists on a screen that has the bottom bar, and «بحث» is a pushed route with none of its own since it moved into
         // the More grid: asking for a tab from there waits thirty seconds for something the screen cannot have (run 49970352928,
         // backMatrix and the currency-separation cases: "waited for tag: tab_4" with the search screen on the glass).
-        if (tag.startsWith("tab_")) runCatching { ensureTabs() }
+        if (tag.startsWith("tab_")) {
+            // Not wrapped in runCatching: a helper that cannot find the bar must say so in its own words, and a bar that is there but
+            // missing this slot must name the slots it does have (run 49996982411, backMatrix: "waited for tag: tab_1" with no line
+            // saying what the bar was showing).
+            ensureTabs()
+            if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) {
+                val present = listOf("tab_0", "tab_1", "tab_2", "tab_3", "tab_4")
+                    .filter { rule.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+                throw AssertionError("no " + tag + " on the bottom bar; the bar shows " + present + "; step: " + Step.name)
+            }
+        }
         // The swipe budget of this click. The first reveal and every retry draw on the same twenty-four moves.
         val movesUsed = intArrayOf(0)
         runCatching { rule.preciseScrollTo(tag, Step.name) }
