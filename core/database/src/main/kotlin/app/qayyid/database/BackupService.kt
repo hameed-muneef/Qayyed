@@ -288,6 +288,11 @@ class BackupService(
             val counts = LinkedHashMap<String, Long>()
             var manifest: Map<String, Any?>? = null
             var cashbook: Map<String, Any?>? = null
+            // The budgets record the file carries. Read here and handed back on the summary, because the budget file is
+            // not a table in this database: the controller writes it after the swap. Without this the summary said the
+            // file carried no budgets and every restore cleared the merchant's budgets - the same shape as the export
+            // writing a record the reader did not know (17 Dec 2026).
+            var budgets: Map<String, Any?>? = null
             // The entries a reversal in this file already cancels. The app itself cannot write two reversals of one entry: the unique
             // index on reverses_entry_id refuses the second one. So a file that carries them came from somewhere else, and without this
             // the insert would fail on that index and the merchant would read a raw SQLite sentence. Counted here, the refusal says it.
@@ -354,7 +359,9 @@ class BackupService(
                             // every other record; only the insert is skipped. Without this branch every restore of a file that
                             // carried budgets failed with "unknown record type budgets" and took the whole book with it
                             // (17 Dec 2026).
-                            BUDGETS -> Unit
+                            // The first record wins: a second one would be a file no build wrote, and the record is carried
+                            // rather than inserted, so there is no table to conflict with.
+                            BUDGETS -> if (budgets == null) budgets = row
                             else -> fail(RestoreRefusal.UNKNOWN_RECORD_TYPE, "unknown record type $t")
                         }
                         if (obj["t"] != "manifest") {
@@ -481,7 +488,7 @@ class BackupService(
                 // After the manifest balances and the audit head have been checked against the file as written, and as its own step
                 // on the staging database: an archived party with a non-zero balance comes back active, with an audit row.
                 val brought = repo.reactivateArchivedWithBalance(null, "restore: the party has a non-zero balance")
-                RestoreSummary(createdAt, mCounts, balances.size, cashbook, fileVersion, brought, info.mode)
+                RestoreSummary(createdAt, mCounts, balances.size, cashbook, fileVersion, brought, info.mode, budgets)
             } catch (e: RestoreFailedException) {
                 throw e
             } catch (e: RestoreDuplicateRowException) {
