@@ -781,7 +781,9 @@ class BudgetsWalkTest {
         relaunch()
         walkToBudgets()
         val budgeted = 30_000L
-        val id = createBudgetIn(second, listOf(Triple(cat, budgeted, "")), selectCurrency = true)
+        // The currency the dialog opens on is the book's own; the case asserts it, so a pick only passes when it really changed something.
+        val openedOn = qApp.store().snapshot().displayBase
+        val id = createBudgetIn(second, listOf(Triple(cat, budgeted, "")), selectCurrency = true, openedOn = openedOn)
         rule.expectTextIs("budget_spent_" + id, formatMoney(inSecond, second) + " / " + formatMoney(budgeted, second), "the second currency's budget counted the first currency's rows too, or counted nothing")
         rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(budgeted - inSecond, second), "what is left in the second currency")
         shot("shop_second_currency")
@@ -824,8 +826,14 @@ class BudgetsWalkTest {
         click("budget_new")
         waitTag("budget_name")
         type("budget_name", budgetName)
-        // The pick, before any amount exists.
+        // The pick, before any amount exists - and its premise asserted, so the pick cannot become a re-pick of the default if the fixture
+        // ever changes: the dialog must open on a currency other than the one this case chooses.
+        val openedOn = qApp.store().snapshot().displayBase
+        check(openedOn != other) { "the book's display currency is already " + other + ", so this case's pick would be a re-pick of the default and prove nothing" }
         rule.expectTagExists("budget_cur_field", "a new budget's dialog has no currency field")
+        check(textsUnder("budget_cur_field").any { it.contains(app.qayyid.S.currencyName(openedOn)) }) {
+            "the dialog did not open on " + openedOn + ", so choosing " + other + " may be a re-pick of the default: the field shows " + textsUnder("budget_cur_field")
+        }
         click("budget_cur_field")
         waitTag("budget_cur_field_menu")
         check(has("budget_cur_" + other)) { "the currency list does not offer " + other + ", so the pick cannot be made" }
@@ -858,13 +866,27 @@ class BudgetsWalkTest {
      * The currency is chosen only when the case asks for it: the dialog's currency is one field that opens a vertical list (owner's call,
      * 17 Dec 2026), so a pick is two taps, and a case that is not about choosing should not spend them.
      */
-    private fun createBudgetIn(currency: String, lines: List<Triple<String, Long, String>>, selectCurrency: Boolean = true): String {
+    private fun createBudgetIn(
+        currency: String,
+        lines: List<Triple<String, Long, String>>,
+        selectCurrency: Boolean = true,
+        /** The currency the dialog is expected to open on, when the case's pick only means something if it differs from [currency]. */
+        openedOn: String? = null,
+    ): String {
         click("budget_new")
         waitTag("budget_name")
         type("budget_name", budgetName)
         // Only when the dialog did not already open on this currency: opening the field and pressing a row is two taps, and they are for
         // the case that is about choosing, not for every case that happens to have a currency.
         if (selectCurrency) {
+            rule.expectTagExists("budget_cur_field", "a new budget's dialog has no currency field, so the currency cannot be chosen")
+            // The premise, asserted rather than assumed: a pick is only a pick if the dialog did not already open on that currency.
+            if (openedOn != null) {
+                check(textsUnder("budget_cur_field").any { it.contains(app.qayyid.S.currencyName(openedOn)) }) {
+                    "the dialog did not open on " + openedOn + ", so choosing " + currency + " from it may be a no-op: the field shows " + textsUnder("budget_cur_field")
+                }
+                check(openedOn != currency) { "this case means to pick " + currency + " but the dialog already opens on it, so the pick proves nothing" }
+            }
             click("budget_cur_field")
             waitTag("budget_cur_field_menu")
             check(has("budget_cur_" + currency)) {
@@ -1244,6 +1266,32 @@ class BudgetsWalkTest {
             "the saved amount after the refused duplicate and the discard", unmerged = true,
         )
         shot("duplicate_refused")
+    }
+
+    /**
+     * An amount typed before the currency is chosen locks the picker, and the lock says it is the amount.
+     *
+     * parseAmount reads the amount against the currency on screen, so switching the currency with an amount already typed would store the
+     * same digits under the other currency's decimals - 1,000 under YER reading as 1.000 KWD (audit round 2, 17 Dec 2026). The sentence has
+     * to name the amount and not the lines, because a new budget has no lines to delete.
+     */
+    @Test fun aTypedAmountLocksTheCurrencyAndSaysItIsTheAmount() {
+        deviceShape("amountlock")
+        freshPersonalBook()
+        walkToBudgets()
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        // Live while the fields hold no money: the currency is his to choose.
+        rule.expectTagShown("budget_cur_field", "a new budget's dialog has no currency field, so no currency could be chosen at all")
+        clearAndType("budget_line_amount", "1000")
+        settle()
+        check(!has("budget_cur_field")) { "the currency field is still live with an amount typed, so the amount could be re-read in another currency" }
+        val lockText = textsUnder(currencyLockedTag).joinToString(" ")
+        check(lockText.contains(app.qayyid.S.budgetCurrencyLockedAmount)) { "the lock with an amount typed does not say the amount is what locks it: " + lockText }
+        check(!lockText.contains(app.qayyid.S.budgetCurrencyLockedLines)) { "the lock with an amount typed tells him to delete lines a new budget does not have: " + lockText }
+        shot("amount_locks_currency")
+        cancelBudgetSheet()
     }
 
     /** The same bar at font scale 2.0, where a longer label than the one it replaced is exactly what clips. */

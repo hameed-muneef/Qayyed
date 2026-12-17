@@ -430,8 +430,6 @@ private fun BudgetDialog(
     // under a dead button (owner, 17 Dec 2026).
     val stagedAmount = parseAmount(amount, currency)?.takeIf { it > 0 }
     val stagedComplete = stagedAmount != null && category.isNotBlank()
-    // Untouched means the fields still hold what the dialog opened with, so leaving a dialog he only looked at does not ask anything.
-    val stagedUntouched = category == categories.firstOrNull().orEmpty() && amount.isBlank() && who.isBlank()
     // A staged line whose category another line already has, while a different line is loaded for edit: replacing the loaded slot with it
     // would leave two lines on one category and count that category's rows twice (audit round 2, 17 Dec 2026). Refused, never merged.
     val stagedDuplicate = stagedComplete && lines.indices.any { i ->
@@ -470,7 +468,8 @@ private fun BudgetDialog(
         return if (replacing) base.toMutableList().also { it[at!!] = updated } else base + updated
     }
     val savedLines = existing?.lines ?: emptyList()
-    val dirty = name != (existing?.name ?: "") || lines != savedLines || !stagedUntouched ||
+    // The same gate save uses: a category with no amount could not have been saved, so it must not raise the discard question either.
+    val dirty = name != (existing?.name ?: "") || lines != savedLines || stagedPending ||
         start != (existing?.period?.start ?: Budgets.monthOf(today).start) || end != (existing?.period?.end ?: Budgets.monthOf(today).end)
     val askDismiss: () -> Unit = { if (dirty) confirmDiscard = true else onDismiss() }
     QayyidDialog(
@@ -483,10 +482,14 @@ private fun BudgetDialog(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it; bad = false }, label = { Text(S.budgetName) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_name"))
                 if (currencyLocked) {
-                    // Two reasons, said apart: spending counted against the budget, or a line already on it whose amount is stored in this
-                    // currency's minor units.
+                    // Three reasons, said apart, because one sentence for all of them told him to delete lines a new budget does not have:
+                    // spending counted against the budget, a line already on it, or a typed amount that would be re-read in the new currency.
                     Text(
-                        if (hasSpending) S.budgetCurrencyLocked else S.budgetCurrencyLockedLines,
+                        when {
+                            hasSpending -> S.budgetCurrencyLocked
+                            lines.isNotEmpty() -> S.budgetCurrencyLockedLines
+                            else -> S.budgetCurrencyLockedAmount
+                        },
                         color = LocalTokens.current.textSecondary, fontSize = 12.sp,
                         modifier = Modifier.testTag("budget_currency_locked"),
                     )
