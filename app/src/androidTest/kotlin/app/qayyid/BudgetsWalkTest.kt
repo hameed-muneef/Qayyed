@@ -628,12 +628,18 @@ class BudgetsWalkTest {
             unmerged = true,
         )
         shot("shop_budgets_card")
-        // The drill-down behind the line, from the shop's cashbook: two entries and their total.
-        click("budget_line_" + id + "_" + catA)
+        // The drill-down behind the line, from the shop's cashbook: two entries and their total. The line is a clickable Row and a
+        // clickable merges its children, so its tag lives only in the unmerged tree - tapped the way the personal case taps it, and its
+        // total compared the way that case compares it, on the plain text without the bidi isolates.
+        tapUnmerged("budget_line_" + id + "_" + catA)
         waitTag("budget_drill")
         settle()
-        check(textsUnder("budget_drill").joinToString(" ").contains(formatMoney(spendA1 + spendA2, shopCurrency))) {
-            "the entries behind the shop's line do not add up to its figure: " + textsUnder("budget_drill")
+        val drillShown = textsUnder("budget_drill")
+        for (note in listOf("بضاعة")) {
+            check(drillShown.any { it.contains(note) }) { "the entries behind the shop's line do not include \"" + note + "\"; the dialog shows " + drillShown }
+        }
+        check(drillShown.any { it == plain(S.budgetDrillTotal + " " + formatMoney(spendA1 + spendA2, shopCurrency)) }) {
+            "the shop line's total is not " + S.budgetDrillTotal + " " + formatMoney(spendA1 + spendA2, shopCurrency) + "; the dialog shows " + drillShown
         }
         shot("shop_budget_drill")
     }
