@@ -140,6 +140,10 @@ class BudgetsWalkTest {
     private fun tapUnmerged(tag: String) {
         val nodes = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
         if (nodes.isEmpty()) throw AssertionError("no unmerged node with tag " + tag + ", so nothing was tapped")
+        // A five-line card is taller than the screen, so a line row can sit below the fold: the tap is a touch at the node's centre,
+        // and a centre outside the window lands nowhere (run 49962925508: both drill-down cases waited 30 s for a dialog that the app
+        // never saw asked for). A finger would scroll to the line first, so the harness does too.
+        runCatching { rule.scrollToTag(tag, "budgets", unmerged = true) }
         settle()
         rule.onAllNodesWithTag(tag, useUnmergedTree = true).onFirst().performTouchInput { click() }
         settle()
@@ -702,6 +706,8 @@ class BudgetsWalkTest {
         rule.expectTextIs("budget_remaining_" + id, S.budgetOver + " " + formatMoney(spentTotal - budgetedTotal, currency), "the card's over figure, five lines")
         rule.expectTextContains("budget_state_" + id, S.budgetStateOver, "the card does not say the budget was exceeded")
         // Each line's own figure, and the two markers at the two thresholds.
+        val cardLines = tagsUnder("budget_card_" + id).filter { it.startsWith("budget_line_" + id + "_") }
+        check(cardLines.size == 5) { "the card carries " + cardLines.size + " line tag(s), not five: " + cardLines }
         rule.expectTextIs("budget_line_" + id + "_" + rent, formatMoney(spentRent, currency) + " / " + formatMoney(budgetRent, currency), "the rent line")
         rule.expectTextIs("budget_line_" + id + "_" + utilities, formatMoney(spentUtilitiesA + spentUtilitiesB, currency) + " / " + formatMoney(budgetUtilities, currency), "the utilities line, two rows behind it")
         rule.expectTextIs("budget_line_" + id + "_" + food, formatMoney(spentFood, currency) + " / " + formatMoney(budgetFood, currency), "the food line")
@@ -853,7 +859,9 @@ class BudgetsWalkTest {
         waitTag(editTagPrefix + id)
         click(editTagPrefix + id)
         waitTag("budget_name")
-        check(textsUnder("budget_name").any { it.contains(budgetName) }) { "the edit dialog does not open with the saved name; the name field shows " + textsUnder("budget_name") }
+        // The field's value is EditableText, which textsUnder does not collect - it reads Text items only, so it saw the label
+        // «اسم الميزانية» and nothing else. expectTextContains reads both lists, which is the read this check needs.
+        rule.expectTextContains("budget_name", budgetName, "the edit dialog does not open with the saved name")
         // The currency: no chips, and the lock line says why. Both halves, because a missing chip alone could be an empty currency list.
         check(!has("budget_cur_" + currency)) { "the currency chip is still drawn on a budget that already has spending counted against it" }
         rule.expectTagShown(currencyLockedTag, "a budget with spending has no currency chips and no line saying why the currency cannot change")
@@ -981,8 +989,10 @@ class BudgetsWalkTest {
             rule.expectTagExists(saveFailedTag, "a save that could not succeed closed the sheet without saying anything")
             rule.expectTextContains(saveFailedTag, saveFailedText, "the failure's own line")
             // The sheet stays open with its save button usable, so he can try again rather than start over.
+            // The name field is the top of a sheet that scrolls, so it is read after scrolling to it - and read as displayed, not
+            // merely present: a sheet that stayed open with its fields somewhere no finger can reach them is the same dead end.
             rule.scrollToTag("budget_name", "budgets")
-            rule.expectTagExists("budget_name", "the sheet closed after a save that could not have succeeded")
+            rule.expectTagShown("budget_name", "the sheet closed after a save that could not have succeeded")
             rule.expectEnabled("budget_save", "the save button is disabled after a failed save, so there is no way to try again")
             shot("save_failed")
             click("budget_cancel")
