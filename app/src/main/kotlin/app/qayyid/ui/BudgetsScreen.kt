@@ -2,6 +2,7 @@ package app.qayyid.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
@@ -404,7 +406,13 @@ private fun BudgetDialog(
                 if (hasSpending) {
                     Text(S.budgetCurrencyLocked, color = LocalTokens.current.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("budget_currency_locked"))
                 } else if (currencies.size > 1) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // The list is every currency the app offers now, so the chips scroll sideways: a plain Row of seventy-one chips
+                    // widened the dialog until the save button was laid out off-screen and untappable (run 49959288965, the save was
+                    // reported disabled with two lines already in the list).
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         // The full Arabic name, not the code: «ريال يمني» reads, «YER» is a puzzle (owner, 17 Dec 2026). The code stays
                         // the value that is stored; only the label changes.
                         for (c in currencies) FilterChip(selected = c == currency, onClick = { currency = c }, label = { Text(app.qayyid.S.currencyName(c)) }, modifier = Modifier.testTag("budget_cur_" + c))
