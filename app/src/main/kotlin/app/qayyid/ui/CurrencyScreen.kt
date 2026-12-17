@@ -65,8 +65,10 @@ fun CurrenciesScreen(
     // What he is offered is the curated list, not every code the table knows: every Arab currency and the ones he named
     // (Currencies.pickable). The table itself stays whole, so a currency that arrives by backup or import still stores and
     // displays; it just is not offered here. The merchant's own currencies are already on the screen above.
-    val addable = currencyOrder(app.qayyid.domain.Currencies.pickable)
-        .filter { it.isNotEmpty() && it !in codes }
+    // In the shared order, not a second one built here: offeredFor gives the one order every picker uses, and intersecting it with
+    // [Currencies.pickable] keeps what is offered the curated list rather than every code the table knows (audit, 17 Dec 2026).
+    val addable = app.qayyid.domain.Currencies.offeredFor(snap.displayBase)
+        .filter { it in app.qayyid.domain.Currencies.pickable && it !in codes }
     var adding by remember { mutableStateOf(false) }
     var pendingOff by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(t.bg)) {

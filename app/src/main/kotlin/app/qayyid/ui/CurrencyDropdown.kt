@@ -64,7 +64,9 @@ fun CurrencyDropdown(
     fieldTag: String,
     itemTag: (String) -> String,
     modifier: Modifier = Modifier,
-    fieldLabel: (String) -> String = { S.currencyShort(it) },
+    // The closed field says the same name its menu says. It used to show the short form, so the menu offered «ريال يمني» and the
+    // field answered «ر.ي» (owner's call, 17 Dec 2026). A bar that shares its line with a total still passes the short form.
+    fieldLabel: (String) -> String = { S.currencyName(it) },
     itemLabel: (String) -> String = { S.currencyName(it) },
     compact: Boolean = false,
     enabled: Boolean = true,

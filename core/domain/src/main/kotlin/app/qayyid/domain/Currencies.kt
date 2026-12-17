@@ -146,8 +146,8 @@ object Currencies {
         return (if (first.isNotEmpty() && byCode.containsKey(first)) listOf(byCode.getValue(first).code) else emptyList()) + rest + tail
     }
 
-    /** The currency's full Arabic name, e.g. «ريال يمني», for anywhere a person is offered or shown a currency. */
-    fun nameOf(code: String): String = byCode[key(code)]?.nameAr ?: key(code)
+    // There is one definition of the full Arabic name and it is [nameAr], below: a second copy here answered the same question and
+    // was called by nothing, which is how two spellings of «ريال يمني» start (audit, 17 Dec 2026).
 
     private fun key(code: String): String = code.trim().uppercase()
 

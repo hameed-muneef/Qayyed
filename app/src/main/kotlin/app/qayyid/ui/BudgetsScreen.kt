@@ -288,7 +288,9 @@ private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (
                     Text(b.name, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Text(app.qayyid.export.StatementCsv.dateText(b.period.start) + " — " + app.qayyid.export.StatementCsv.dateText(b.period.end), color = t.textSecondary, fontSize = 11.5.sp)
                 }
-                Text(b.currency, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                // The full Arabic name, the same one the dialog's chips show: the card used to print the raw ISO code, so one screen
+                // said «YER» under a dialog that said «ريال يمني» (audit, 17 Dec 2026).
+                Text(app.qayyid.S.currencyName(b.currency), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 TextButton(onClick = onEdit, modifier = Modifier.testTag("budget_edit_" + b.id)) { Text(S.budgetEdit, fontSize = 12.sp) }
                 TextButton(onClick = onDelete, modifier = Modifier.testTag("budget_delete_" + b.id)) { Text(S.budgetDelete, fontSize = 12.sp) }
             }
@@ -394,6 +396,9 @@ private fun BudgetDialog(
     var bad by remember { mutableStateOf(false) }
     // The sign he asked for after adding a line: it says the line went into the list, and it clears as soon as he types again.
     var lineAdded by remember { mutableStateOf(false) }
+    // Whether that last add replaced a line already in the list (the one-line-per-category rule) or appended a new one: the two are
+    // different things to him, so the confirmation says which happened.
+    var lineReplaced by remember { mutableStateOf(false) }
     // Which saved line the fields below are editing, or null when the next add is a new line.
     var editingLine by remember { mutableStateOf<Int?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -444,10 +449,20 @@ private fun BudgetDialog(
                             who = l.responsible
                             editingLine = index
                             lineAdded = false
+                            lineReplaced = false
                         }, modifier = Modifier.testTag("budget_line_edit_" + l.category)) { Text(S.budgetEditLine, fontSize = 12.sp) }
                         TextButton(onClick = {
+                            // The index the fields below are editing has to follow the list. Removing a line above the loaded one
+                            // shifts every line after it down, and a stale index then wrote the loaded line over a different
+                            // category's amount with only a confirmation to show for it (audit, 17 Dec 2026). Removing the line being
+                            // edited clears the edit instead.
                             lines = lines.filterIndexed { i, _ -> i != index }
-                            if (editingLine == index) { editingLine = null; amount = ""; who = "" }
+                            editingLine = when {
+                                editingLine == null -> null
+                                editingLine == index -> { amount = ""; who = ""; lineAdded = false; lineReplaced = false; null }
+                                editingLine!! > index -> editingLine!! - 1
+                                else -> editingLine
+                            }
                         }, modifier = Modifier.testTag("budget_line_remove_" + l.category)) { Text(S.budgetRemoveLine, fontSize = 12.sp) }
                     }
                 }
@@ -460,20 +475,30 @@ private fun BudgetDialog(
                     onClick = {
                         val a = parseAmount(amount, currency)
                         if (a != null && a > 0 && category.isNotBlank()) {
-                            val updated = Budgets.Line(category.trim(), a, who.trim())
+                            val cat = category.trim()
                             // One line per category inside a budget: a category already in the list is edited, never appended, so the
                             // card's per-line tags (budget_line_<id>_<category>) stay unambiguous and two lines cannot describe the same
                             // spending twice.
-                            val at = editingLine ?: lines.indexOfFirst { it.category == updated.category }.takeIf { it >= 0 }
-                            lines = if (at != null && at in lines.indices) lines.toMutableList().also { it[at] = updated } else lines + updated
+                            val at = editingLine ?: lines.indexOfFirst { it.category == cat }.takeIf { it >= 0 }
+                            val replacing = at != null && at in lines.indices
+                            // The party link survives the edit: rebuilding the line from three arguments dropped it (audit, 17 Dec
+                            // 2026). Nothing sets it today, which is exactly why it would have gone missing silently the first time
+                            // something did.
+                            val updated = Budgets.Line(cat, a, who.trim(), if (replacing) lines[at!!].partyId else null)
+                            lines = if (replacing) lines.toMutableList().also { it[at!!] = updated } else lines + updated
                             editingLine = null
                             amount = ""; who = ""
                             lineAdded = true
+                            lineReplaced = replacing
                         } else bad = true
                     },
                     modifier = Modifier.testTag("budget_line_add"),
                 ) { Text(if (editingLine != null) S.budgetEditLine else S.budgetAddLine) }
-                if (lineAdded && !bad) Text(S.budgetLineAdded, color = LocalTokens.current.teal, fontSize = 12.sp, modifier = Modifier.testTag("budget_line_saved"))
+                // A replaced line says so: «تمت إضافة البند» on an edit is a small lie about what just happened to his money.
+                if (lineAdded && !bad) Text(
+                    if (lineReplaced) S.budgetLineEdited else S.budgetLineAdded,
+                    color = LocalTokens.current.teal, fontSize = 12.sp, modifier = Modifier.testTag("budget_line_saved"),
+                )
                 if (bad) Text(S.errAmount, color = LocalTokens.current.rust, fontSize = 12.sp)
                 if (saveFailed) Text(S.budgetSaveFailed, color = LocalTokens.current.rust, fontSize = 12.sp, modifier = Modifier.testTag("budget_save_failed"))
             }

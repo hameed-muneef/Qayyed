@@ -1074,6 +1074,8 @@ object S {
     const val budgetEdit = "تعديل الميزانية"
     const val budgetSaved = "تم حفظ الميزانية"
     const val budgetLineAdded = "تمت إضافة البند"
+    /** The same confirmation when the add replaced the line already in the list instead of appending a new one. */
+    const val budgetLineEdited = "تم تعديل البند"
     const val budgetSaveFailed = "لم تُحفظ الميزانية. لم يتغير شيء، وحاول مرة أخرى."
     /** Shown in place of the currency chips once a budget has spending counted against it, so a saved figure cannot be re-pointed. */
     const val budgetCurrencyLocked = "العملة لا تتغير بعد أن يُحسب للميزانية إنفاق. احذف الميزانية وأنشئها بالعملة التي تريد."

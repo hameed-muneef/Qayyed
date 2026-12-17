@@ -275,9 +275,9 @@ fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.MORE -> S.more
 }
 
-/** Both books share five destinations when Cashbook is enabled in that book. «الميزانيات» takes «بحث»'s slot in the personal book,
- *  where a budget measures the household cashbook; the shop's bar keeps «بحث» where it was, because a shop has no budget to open and
- *  the bar it already had is not the thing being moved. */
+/** Both books share five destinations when Cashbook is enabled in that book. «الميزانيات» takes the fourth slot in both books: the
+ *  shop's budgets are the shop's own, counted from the shop's own cashbook, so a shop has a budget to open too. «بحث» loses that slot
+ *  in the personal book and in the shop alike, and stays reachable from the More grid, which already has its row. */
 fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> =
     // «الميزانيات» has the fourth slot in both books: the shop's budgets are the shop's own, counted from the shop's own cashbook. «بحث»
     // loses the slot in the shop the way it did in the personal book, and stays reachable from the More grid, which already has its row.

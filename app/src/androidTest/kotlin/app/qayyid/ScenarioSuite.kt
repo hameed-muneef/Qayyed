@@ -224,8 +224,9 @@ class ScenarioSuite {
     private fun openPeople() {
         // The same shape as ScreensTest.openPeople(BUSINESS), because the probing version was the bug: it walked slots 2..4, one of
         // which opens the cashbook as a ROUTE with no bottom bar, and a global Back from there (or from Home) could leave the app -
-        // which is exactly the "No compose hierarchies found in the app" three runs produced. No probing, no Back: tab_3 is «بحث» on
-        // this bar, clicked through its own semantics action, and a bar that stops putting it there fails HERE by name.
+        // which is exactly the "No compose hierarchies found in the app" three runs produced. No probing, no Back: «بحث» is reached
+        // through the More grid - tab_4, then its own row - each clicked through its own semantics action, and a bar or a grid that
+        // stops offering it fails HERE by name.
         waitTag("tab_4")
         rule.clickActionTag("tab_4", "scenario"); settle()
         waitTag("menu_search")
