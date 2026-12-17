@@ -28,6 +28,19 @@ class ScheduledBackupKeyException : Exception("scheduled backup key is missing o
 
 /** Blocking backup and restore steps for the screens. Call from Dispatchers.IO. */
 class BackupController(private val app: QayyidApp, private val mode: Mode) {
+
+    companion object {
+        /**
+         * What a restore does to the budget file, decided in one place so a case can hold it without a device.
+         *
+         * The record the backup carried, read into budgets - or null, which means the file carried none and the old file
+         * is cleared: a budget is a lens over one book's rows, so one left behind would measure a book that is gone. A
+         * record that cannot be read is refused by [BudgetStore.fromMap] rather than read as an empty book, because an
+         * empty book looks exactly like a merchant who had no budgets.
+         */
+        fun budgetsForRestore(summary: RestoreSummary): List<app.qayyid.domain.Budgets.Budget>? =
+            summary.budgets?.let { BudgetStore.fromMap(it) }
+    }
     // [mode] has no default: every caller names it, so a background run can never silently use the active mode. It is captured when the controller is made: a restore started in one mode finishes in that mode even if the active mode changes meanwhile.
     private val prefs = app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
 
@@ -280,8 +293,9 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             // (17 Dec 2026). A backup that carried no budgets clears the old file and says so in one line, because the backup itself worked.
             runCatching {
                 val book = BudgetBook.of(app, mode)
-                val restored = staged.summary.budgets
-                val ok = if (restored != null) book.budgetStore().applyBackupRecord(restored) else book.budgetStore().save(emptyList())
+                // Null is the clear: the backup carried no budgets record, so the old file goes with the book it described.
+                val restored = budgetsForRestore(staged.summary)
+                val ok = if (restored != null) book.budgetStore().save(restored) else book.budgetStore().save(emptyList())
                 // The merchant is told on the restore result, where he is looking when it happens, not on a screen he may
                 // never open: a note that waited for the budgets screen was a restore that quietly emptied his budgets.
                 if (!ok) app.prefsOf(mode).recordStartupFailure("restore: the budgets file was not written; the book was restored")
