@@ -856,7 +856,8 @@ class BudgetsWalkTest {
         // The money reads in the currency he chose, and the amount is the one he typed in it: a figure carried over from the other currency
         // would read as a different number here, and the currency in the text would be the wrong one.
         rule.expectTextIs("budget_spent_" + id, formatMoney(spentThere, other) + " / " + formatMoney(budgeted, other), "the card after a currency was picked on a new budget")
-        rule.expectTextIs("budget_line_" + id + "_" + cat, formatMoney(spentThere, other) + " / " + formatMoney(budgeted, other), "the line after a currency was picked on a new budget")
+        // Unmerged: the line row is clickable, so its figure's tag lives only in the unmerged tree (the same read every other line assertion uses).
+        rule.expectTextIs("budget_line_" + id + "_" + cat, formatMoney(spentThere, other) + " / " + formatMoney(budgeted, other), "the line after a currency was picked on a new budget", unmerged = true)
         shot("picked_currency")
     }
 
@@ -1181,14 +1182,19 @@ class BudgetsWalkTest {
         type("budget_name", budgetName)
         settle()
         rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedLine, "the reason once the name is typed and no line is in the list")
-        // A category with no amount: the sheet names the half of the line that is missing rather than sitting silent.
+        // A category with no amount is not a line anywhere in this dialog - «إضافة بند» refuses it too - so it does not change the reason,
+        // and it must not block a budget that is otherwise complete.
         clearAndType("budget_line_category", "إيجار")
-        clearAndType("budget_line_amount", "")
         settle()
-        rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedLineAmount, "the reason with a category and no amount")
-        shot("save_reason_no_amount")
-        // The state he was in: a complete line in the fields, never pressed into the list. Save takes it now.
+        rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedLine, "a category with no amount must not change the reason")
+        // An amount with no category is a real half-line, and the sheet names the half that is missing.
+        clearAndType("budget_line_category", "")
         clearAndType("budget_line_amount", "1000")
+        settle()
+        rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedLineCategory, "the reason with an amount and no category")
+        shot("save_reason_no_category")
+        // The state he was in: a complete line in the fields, never pressed into the list. Save takes it now.
+        clearAndType("budget_line_category", "إيجار")
         settle()
         check(!has("budget_save_reason")) { "the reason line is still drawn with a complete line in the fields, so it argues with a button that works" }
         rule.expectEnabled("budget_save", "save is disabled over a complete line in the fields, which is the dead button he reported")

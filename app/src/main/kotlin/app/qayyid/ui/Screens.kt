@@ -2878,6 +2878,9 @@ fun AddEntryScreen(
                 // no purchase wording: every currency is offered on every book, with or without a token (owner, 11 Dec 2026).
                 // One order for every currency list in the app: display currency, then SAR, USD, EUR, then the rest by code.
                 // One control too: the same dropdown every other currency field uses (owner, 15 Dec 2026).
+                // Broad on purpose, and checked against the write path: recordDebt and recordPayment pass useCurrency = true and create and
+                // enable the chosen code inside the same transaction (LedgerRepository.kt:433), so a currency the book does not hold yet is
+                // a code the ledger accepts, not a dead end. Left as it was (audit round 2, 17 Dec 2026).
                 CurrencyDropdown(
                     codes = app.qayyid.domain.Currencies.offeredFor(snap.displayBase),
                     selected = currency,

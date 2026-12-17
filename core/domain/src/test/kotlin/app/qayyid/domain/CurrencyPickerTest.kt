@@ -34,6 +34,9 @@ class CurrencyPickerTest {
                 "ZAR", "NGN", "KES", "ETB", "GHS", "TZS", "UGX", "XOF", "XAF")) {
             assertFalse(c in Currencies.pickable, "$c should not be offered")
             assertTrue(c in Currencies.codes, "$c must stay in the table for an imported book")
+            // And it is still reachable in the list a picker actually shows, at the tail, because a book restored from another phone can
+            // hold it: the curated list is what he is offered first, not the only thing the table lets him keep (Fateh's review, 17 Dec 2026).
+            assertTrue(c in Currencies.offeredFor("YER"), "$c must stay reachable at the tail of offeredFor for a restored book")
         }
     }
 

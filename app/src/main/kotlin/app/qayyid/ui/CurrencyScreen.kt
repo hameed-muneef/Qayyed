@@ -57,9 +57,12 @@ fun CurrenciesScreen(
     val default = snap.business?.defaultCurrency?.ifEmpty { country }.orEmpty()
     // Records, ledger plus cashbook: a currency holding either is never switched off.
     val records = snap.allCurrencies.associate { c -> c.code to (snap.entries.count { it.currency == c.code } + (cashCounts[c.code] ?: 0)) }
-    // The same order as every other list in the app: display currency, SAR, USD, EUR, then the rest by code (currencyOrder).
-    // The one ordered list, not a list built here: the book's currency first, then the offered ones, then the rest of the table.
-    val codes = app.qayyid.domain.Currencies.offeredFor(snap.displayBase)
+    // What this screen manages: the currencies the book holds, the ones that still carry records, and the three it cannot switch off. It
+    // listed the whole catalog, which made enabling a currency an accident of scrolling rather than the visible action «إضافة عملة» is
+    // (Fateh's review and audit round 2, 17 Dec 2026).
+    val managed = (snap.currencies + records.filter { it.value > 0 }.keys + listOf(display, default, country)).filter { it.isNotEmpty() }.distinct()
+    // In the shared order, not a second one built here.
+    val codes = currencyOrder(managed, snap.currencyUsage)
     // Nothing is gated and no purchase wording appears here: every currency the table knows can be added to any book, with
     // or without a token (owner, 11 Dec 2026; the D-11 split is not enforced until the 300-entry counter is built).
     // What he is offered is the curated list, not every code the table knows: every Arab currency and the ones he named
@@ -67,8 +70,9 @@ fun CurrenciesScreen(
     // displays; it just is not offered here. The merchant's own currencies are already on the screen above.
     // In the shared order, not a second one built here: offeredFor gives the one order every picker uses, and intersecting it with
     // [Currencies.pickable] keeps what is offered the curated list rather than every code the table knows (audit, 17 Dec 2026).
-    val addable = app.qayyid.domain.Currencies.offeredFor(snap.displayBase)
-        .filter { it in app.qayyid.domain.Currencies.pickable && it !in codes }
+    // The catalog minus what the book already has. It used to subtract the full catalog from the full catalog, which made the list empty
+    // and left «إضافة عملة» disabled on every book (Fateh's review, 17 Dec 2026).
+    val addable = app.qayyid.domain.Currencies.pickable.filter { it !in snap.currencies }
     var adding by remember { mutableStateOf(false) }
     var pendingOff by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
@@ -120,8 +124,12 @@ fun CurrenciesScreen(
             }
             SectionTitle(S.currencyDefaultMark)
             GroupCard {
+                // The default currency is chosen among the ones the book holds, plus whatever the default already is. Offering the whole
+                // catalog here inserted and enabled the picked code on the side, which is a side effect nobody asked for: a currency he wants
+                // to use is added with «إضافة عملة» first, where adding is the visible action (Fateh's review, 17 Dec 2026).
+                val defaultChoices = (listOf(default) + currencyOrder(snap.currencies, snap.currencyUsage)).filter { it.isNotEmpty() }.distinct()
                 CurrencyDropdown(
-                    codes = codes,
+                    codes = defaultChoices,
                     selected = default,
                     // Only when the value actually changes: re-picking the currency that is already the default would call
                     // setDefaultCurrency, which writes a currency.default audit row for a choice that changed nothing. This is

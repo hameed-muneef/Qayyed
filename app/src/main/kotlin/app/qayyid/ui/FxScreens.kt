@@ -236,8 +236,11 @@ fun RatesScreen(
 ) {
     val t = LocalTokens.current
     val base = baseCurrency(snap)
-    // What can be picked: what the book uses, what it offers, and USD (the free foreign currency).
-    val allCurs = app.qayyid.domain.Currencies.offeredFor(snap.displayBase).filter { it.isNotEmpty() }
+    // What can be picked: the currencies this book holds, and USD (the free foreign currency). NOT the whole catalog: a display currency
+    // the book holds no rows in is one the store cannot count, and confirming it left him on the book's fallback instead of the currency he
+    // picked (Fateh's review, 17 Dec 2026). The order is CurrencyOrder's, which puts the head of the book's own list first.
+    val allCurs = (currencyOrder(snap.currencies, snap.currencyUsage) + snap.displayBase + app.qayyid.domain.CurrencyPolicy.FREE_FOREIGN)
+        .filter { it.isNotEmpty() }.distinct()
     val curs = allCurs.filter { it != base }
     var pendingBase by remember(base, allCurs) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
