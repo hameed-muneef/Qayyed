@@ -735,20 +735,7 @@ fun QayyidRoot(
         if (old.isEmpty() || next.isEmpty() || old == next) return BudgetRewrite(true, null)
         val book = BudgetBook.of(app, app.mode())
         val current = book.load() ?: return BudgetRewrite(true, null)
-        var moved = 0
-        val rewritten = current.map { b ->
-            val moving = b.lines.filter { it.category == old }
-            if (moving.isEmpty()) b else {
-                val kept = b.lines.filter { it.category != old }.toMutableList()
-                for (l in moving) {
-                    val at = kept.indexOfFirst { it.category == next }
-                    if (at >= 0) kept[at] = kept[at].copy(budgetedMinor = kept[at].budgetedMinor + l.budgetedMinor)
-                    else kept.add(l.copy(category = next))
-                }
-                moved += moving.size
-                b.copy(lines = kept)
-            }
-        }
+        val (rewritten, moved) = Budgets.renamed(current, old, next)
         if (moved == 0) return BudgetRewrite(true, null)
         val ok = withContext(Dispatchers.IO) { book.save(rewritten) }
         return BudgetRewrite(ok, if (ok) current else null)

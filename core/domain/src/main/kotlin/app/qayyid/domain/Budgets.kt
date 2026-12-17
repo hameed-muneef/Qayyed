@@ -40,6 +40,34 @@ object Budgets {
     data class Budget(val id: String, val name: String, val currency: String, val period: Period, val lines: List<Line>)
 
     /**
+     * The budgets with every line naming [old] renamed to [next], and how many lines moved.
+     *
+     * Only the line being renamed is folded into a line already on [next], its budgeted amount added, because the dialog
+     * refuses two lines on one category and that category's rows would be counted twice. Every other line is left exactly
+     * as it was - including a pair of duplicates the budget already held before this rename, from a restored backup or
+     * from before the dialog enforced one line each. A rename that folded the whole list summed those two and changed a
+     * budget he never touched (17 Dec 2026).
+     */
+    fun renamed(budgets: List<Budget>, old: String, next: String): Pair<List<Budget>, Int> {
+        if (old.isEmpty() || next.isEmpty() || old == next) return budgets to 0
+        var moved = 0
+        val out = budgets.map { b ->
+            val moving = b.lines.filter { it.category == old }
+            if (moving.isEmpty()) b else {
+                val kept = b.lines.filter { it.category != old }.toMutableList()
+                for (l in moving) {
+                    val at = kept.indexOfFirst { it.category == next }
+                    if (at >= 0) kept[at] = kept[at].copy(budgetedMinor = kept[at].budgetedMinor + l.budgetedMinor)
+                    else kept.add(l.copy(category = next))
+                }
+                moved += moving.size
+                b.copy(lines = kept)
+            }
+        }
+        return out to moved
+    }
+
+    /**
      * Where a budget stands. [OVER] is the only one that is a fact about the money; [AHEAD] and [ON_PACE] are the same money read
      * against the clock, which is the difference between 80% spent in week one and 80% spent on the 28th.
      */

@@ -54,6 +54,18 @@ data class CashbookSnapshot(
 ) {
     fun defaultsFor(kind: CashKind): List<String> = defaults(mode, kind)
 
+    /**
+     * The custom categories a reset would drop while live entries still name them, with how many entries each carries. A
+     * reset drops every custom category at once, so it needs the same guard a single delete has.
+     */
+    fun categoriesAResetWouldDrop(kind: CashKind): List<Pair<String, Int>> {
+        val defaults = defaultsFor(kind)
+        return categoriesFor(kind).filter { it !in defaults && it != OPENING_BALANCE_CAT }.mapNotNull { name ->
+            val n = entries.count { it.kind == kind && it.category == name }
+            if (n > 0) name to n else null
+        }
+    }
+
     fun categoriesFor(kind: CashKind): List<String> {
         val list = if (kind == CashKind.INCOME) incomeCats else expenseCats
         val base = if (list.isNotEmpty()) list else defaultsFor(kind)
@@ -637,21 +649,10 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
         // A reset drops every custom category at once, so it carries the same rule a single delete does: a category that
         // live entries still point at is not dropped. Without this the tap emptied the list and left the rows carrying
         // names the filter and the add form no longer offer, while every total still counted them (17 Dec 2026).
-        if (droppedInUse(cur, kind).isNotEmpty()) cur
+        if (cur.categoriesAResetWouldDrop(kind).isNotEmpty()) cur
         else if (kind == CashKind.INCOME) cur.copy(incomeCats = defaults) else cur.copy(expenseCats = defaults)
     }
 
-    /**
-     * The categories a reset would drop while live entries still name them. Read by the screen so it can refuse with the
-     * count instead of leaving a tap that does nothing.
-     */
-    fun resetWouldDropInUse(kind: CashKind): List<Pair<String, Int>> = droppedInUse(snapshot(), kind)
-
-    private fun droppedInUse(cur: CashbookSnapshot, kind: CashKind): List<Pair<String, Int>> {
-        val defaults = cur.defaultsFor(kind)
-        return cur.categoriesFor(kind).filter { it !in defaults && it != CashbookSnapshot.OPENING_BALANCE_CAT }.mapNotNull { name ->
-            val n = cur.entries.count { it.kind == kind && it.category == name }
-            if (n > 0) name to n else null
-        }
-    }
+    /** What a reset would drop, read by the screen so it can refuse with the count instead of leaving a tap that does nothing. */
+    fun resetWouldDropInUse(kind: CashKind): List<Pair<String, Int>> = snapshot().categoriesAResetWouldDrop(kind)
 }
