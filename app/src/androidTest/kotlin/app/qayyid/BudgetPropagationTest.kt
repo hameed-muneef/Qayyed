@@ -58,7 +58,11 @@ class BudgetPropagationTest {
      * phone. Hardcoding 4100/4101 would pass again the day someone renumbers them and re-introduces the clash.
      */
     @Test fun aBudgetWarningInEachBookLeavesTwoNotifications() {
+        // The permission alone was not enough on the API 36 image: the app's notifications came up off, and the case could not
+        // say anything. The app op is the switch that image actually reads, so both are set here rather than the assertion
+        // being loosened - a case that skips itself when the phone is not ready proves nothing.
         runCatching { shell("pm grant app.qayyed android.permission.POST_NOTIFICATIONS") }
+        runCatching { shell("appops set app.qayyed POST_NOTIFICATION allow") }
         val qApp = ctx as QayyidApp
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancelAll()

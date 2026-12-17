@@ -75,7 +75,7 @@ object Reminders {
      * One notification slot per mode, so one mode's reminder never replaces the other's, from the one allocator so it cannot land on
      * another feature's id. [NOTIF_ID] stays as the business book's slot: cases and the reminder itself read it by name.
      */
-    const val NOTIF_ID = 4201
+    const val NOTIF_ID = 4200
 
     fun notifId(mode: Mode): Int = NotificationIds.of(NotificationIds.Feature.COLLECTION_REMINDER, mode)
 

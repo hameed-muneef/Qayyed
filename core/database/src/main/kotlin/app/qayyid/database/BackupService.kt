@@ -349,6 +349,12 @@ class BackupService(
                             }
                             "shared_op" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail(RestoreRefusal.SHARED_OP_IN_OLDER_FILE, "shared_op record in an older file"); d.insertSharedOp(Rows.sharedOp(row, stamp)) }
                             CASHBOOK -> { if (cashbook != null) fail(RestoreRefusal.TWO_CASHBOOK_RECORDS, "two cashbook records"); cashbook = row }
+                            // The budgets record is not a table in this database: it is read off the summary and written to the
+                            // book's budget file by the controller, after the swap. It is still verified and counted here like
+                            // every other record; only the insert is skipped. Without this branch every restore of a file that
+                            // carried budgets failed with "unknown record type budgets" and took the whole book with it
+                            // (17 Dec 2026).
+                            BUDGETS -> Unit
                             else -> fail(RestoreRefusal.UNKNOWN_RECORD_TYPE, "unknown record type $t")
                         }
                         if (obj["t"] != "manifest") {
