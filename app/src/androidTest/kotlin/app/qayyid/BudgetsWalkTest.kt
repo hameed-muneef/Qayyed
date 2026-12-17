@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -1193,6 +1194,38 @@ class BudgetsWalkTest {
             click("search_party_" + pid)
             waitTag("profile_balance")
             click("prof_wallet")
+        }
+    }
+
+    /**
+     * The one-currency chip on Home, pressed by its TEXT instead of by its tag.
+     *
+     * ScreensTest's oneCurrencyAddsUpOnHome presses it by tag, the press lands on a node whose bounds are inside the window, and the
+     * sheet never opens (run 49970352928). Two readings are possible: the tag's node is not the thing on the glass, or the app does
+     * not react to a press on it. This case presses the same control by the words a person reads, records both nodes' bounds, and
+     * says which of the two happened.
+     */
+    @Test fun theOneCurrencyChipOnHomeOpensItsSheetWhenPressedByItsText() {
+        deviceShape("chip")
+        setScreen(fontScale = 1.0f)
+        freshPersonalBook()
+        seedSpending()
+        relaunch()
+        settle()
+        click("tab_0")
+        waitTag("home_tiles")
+        val on = S.oneCurrencyOn
+        check(rule.onAllNodesWithText(on).fetchSemanticsNodes().isNotEmpty()) { "no node on Home says «" + on + "»" }
+        val tagBounds = runCatching { rule.onAllNodesWithTag("one_currency_home").fetchSemanticsNodes().first().boundsInRoot.toString() }.getOrNull()
+        val textBounds = runCatching { rule.onAllNodesWithText(on).fetchSemanticsNodes().first().boundsInRoot.toString() }.getOrNull()
+        shot("chip_before")
+        rule.tapText(on, "chip")
+        settle()
+        val opened = runCatching { rule.waitUntil(10_000) { hasSafe("one_currency_apply") } }.isSuccess
+        shot("chip_after")
+        println("CHIP tag bounds=" + tagBounds + " text bounds=" + textBounds)
+        check(opened) {
+            "pressing the chip by its text did not open the sheet either; tag bounds=" + tagBounds + " text bounds=" + textBounds
         }
     }
 }
