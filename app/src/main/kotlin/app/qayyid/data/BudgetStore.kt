@@ -41,12 +41,19 @@ class BudgetStore(
         return runCatching { decode(String(wrapper.unwrap(file.readBytes()), Charsets.UTF_8)) }.getOrNull()
     }
 
-    /** Writes the whole list, replacing what was there. Returns false rather than throwing, so the screen can say it failed. */
+    /**
+     * Writes the whole list, replacing what was there. Returns false rather than throwing, so the screen can say it failed.
+     *
+     * The rename is the whole replacement: on Android it puts the temp file over the real one in one step, and a rename that fails
+     * leaves the previous file exactly as it was. This used to delete the real file first and then rename, which opened the one
+     * window the doc comment above claims is protected - a delete that worked and a rename that did not left no budgets file at
+     * all, with the new list sitting in a .part nothing ever reads. Every edit rewrites the whole list, so that window sat on the
+     * path he uses to correct a budget.
+     */
     fun save(budgets: List<Budgets.Budget>): Boolean = runCatching {
         dir.mkdirs()
         val bytes = wrapper.wrap(write(budgets).toString().toByteArray(Charsets.UTF_8))
         temp.writeBytes(bytes)
-        if (file.exists() && !file.delete()) return false
         temp.renameTo(file)
     }.getOrDefault(false)
 

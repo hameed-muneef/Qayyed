@@ -3,6 +3,7 @@ package app.qayyid.data
 import app.qayyid.database.KeyWrapper
 import app.qayyid.domain.Budgets
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -76,5 +77,58 @@ class BudgetStoreRoundTripTest {
     @Test fun noFileIsAnEmptyBookAndNotAFailure() {
         val store = BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem)
         assertEquals(emptyList<Budgets.Budget>(), store.loadOrNull())
+    }
+
+    /**
+     * A second save over a file that is already there: the new list is what loads, and the temp file is not left beside it.
+     *
+     * Every edit rewrites the whole list, so this is the ordinary path now, not a corner. A .part left behind is not only litter: it is
+     * the shape the old save left when it deleted the real file and then failed to rename, so the file's absence is worth asserting.
+     */
+    @Test fun aSecondSaveReplacesTheFirstAndLeavesNoTempBehind() {
+        val store = BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem)
+        assertTrue(store.save(listOf(shopBudget())))
+        val edited = Budgets.Budget(
+            "shop-1", "ميزانية الدكان بعد التعديل", "YER", december,
+            listOf(Budgets.Line("بضاعة", 250000L, "حامد", null)),
+        )
+        assertTrue(store.save(listOf(edited)))
+        val read = BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem).loadOrNull()
+        assertEquals(listOf("ميزانية الدكان بعد التعديل"), read?.map { it.name })
+        assertEquals(250000L, read!!.first().lines.first().budgetedMinor)
+        assertEquals(emptyList<String>(), tmp.root.listFiles().orEmpty().map { it.name }.filter { it.endsWith(".part") })
+    }
+
+    /**
+     * A save whose rename fails leaves the previous list whole and loadable.
+     *
+     * The failure is real, not simulated: the temp file already exists and is writable, so writing the new list into it succeeds, while
+     * the directory itself is read-only, so putting it over the real file cannot. What this case cannot reproduce is the old code's own
+     * window - a delete that succeeded followed by a rename that failed - because both need write permission on the same directory, so
+     * the delete could not have gone through in this state either. So it proves the surviving-list invariant on a real rename failure,
+     * and the removed delete is what makes that invariant hold in the state that cannot be produced here.
+     */
+    @Test fun aRenameThatFailsLeavesThePreviousListWhole() {
+        val store = BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem)
+        assertTrue(store.save(listOf(shopBudget())))
+        java.io.File(tmp.root, Mode.BUSINESS.budgetStem + ".enc.part").writeBytes(byteArrayOf(0))
+        val madeReadOnly = tmp.root.setWritable(false)
+        org.junit.Assume.assumeTrue(
+            "this filesystem still lets the directory be written to, so a failed rename cannot be produced here",
+            madeReadOnly || !tmp.root.canWrite(),
+        )
+        try {
+            val refused = store.save(
+                listOf(Budgets.Budget("shop-2", "لن تُحفظ", "YER", december, listOf(Budgets.Line("بضاعة", 1000L, "")))),
+            )
+            assertFalse("the save reported success although the rename could not happen", refused)
+        } finally {
+            tmp.root.setWritable(true)
+        }
+        // The write itself did land - the temp file is no longer the single byte it was planted with - so what failed was the rename,
+        // which is the step this case is about.
+        val planted = java.io.File(tmp.root, Mode.BUSINESS.budgetStem + ".enc.part")
+        assertTrue("the temp file was never written, so this case did not exercise a failed rename", planted.length() > 1L)
+        assertEquals(listOf("ميزانية الدكان"), BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem).load().map { it.name })
     }
 }
