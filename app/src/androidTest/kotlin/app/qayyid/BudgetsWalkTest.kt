@@ -706,8 +706,17 @@ class BudgetsWalkTest {
         rule.expectTextIs("budget_remaining_" + id, S.budgetOver + " " + formatMoney(spentTotal - budgetedTotal, currency), "the card's over figure, five lines")
         rule.expectTextContains("budget_state_" + id, S.budgetStateOver, "the card does not say the budget was exceeded")
         // Each line's own figure, and the two markers at the two thresholds.
+        // The tag is built from the stored category, so a line that reads right can still carry a tag that is not equal to the one
+        // built from the book's own string. Read as code points: an invisible character shows here as a number instead of as nothing.
+        fun asCodes(text: String) = text.map { String.format("%04X", it.code) }.joinToString(" ")
+        val expectedLineTags = listOf(rent, utilities, food, transport, other).map { "budget_line_" + id + "_" + it }
         val cardLines = tagsUnder("budget_card_" + id).filter { it.startsWith("budget_line_" + id + "_") }
-        check(cardLines.size == 5) { "the card carries " + cardLines.size + " line tag(s), not five: " + cardLines }
+        check(cardLines.size == 5) { "the card carries " + cardLines.size + " line tag(s), not five: " + cardLines.map { asCodes(it.removePrefix("budget_line_" + id + "_")) } }
+        val unmatched = expectedLineTags.filter { it !in cardLines }
+        check(unmatched.isEmpty()) {
+            "the card has no line tag for " + unmatched.map { asCodes(it.removePrefix("budget_line_" + id + "_")) } +
+                "; it carries " + cardLines.map { asCodes(it.removePrefix("budget_line_" + id + "_")) }
+        }
         rule.expectTextIs("budget_line_" + id + "_" + rent, formatMoney(spentRent, currency) + " / " + formatMoney(budgetRent, currency), "the rent line")
         rule.expectTextIs("budget_line_" + id + "_" + utilities, formatMoney(spentUtilitiesA + spentUtilitiesB, currency) + " / " + formatMoney(budgetUtilities, currency), "the utilities line, two rows behind it")
         rule.expectTextIs("budget_line_" + id + "_" + food, formatMoney(spentFood, currency) + " / " + formatMoney(budgetFood, currency), "the food line")
