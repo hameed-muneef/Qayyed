@@ -27,6 +27,9 @@ enum class RestoreRefusal(val code: String, val kind: RestoreRefusalKind) {
     DATA_AFTER_MANIFEST("data_after_manifest", RestoreRefusalKind.DAMAGED),
     RECORD_WITHOUT_DATA("record_without_data", RestoreRefusalKind.DAMAGED),
     TWO_CASHBOOK_RECORDS("two_cashbook_records", RestoreRefusalKind.DAMAGED),
+    // A file carrying two budgets records is a file no build wrote, the same as two cashbook records: refused rather than
+    // resolved by which one came first. The merchant's line comes from the kind (DAMAGED), so no new wording is invented.
+    TWO_BUDGETS_RECORDS("two_budgets_records", RestoreRefusalKind.DAMAGED),
     UNKNOWN_RECORD_TYPE("unknown_record_type", RestoreRefusalKind.DAMAGED),
     MANIFEST_MISSING("manifest_missing", RestoreRefusalKind.DAMAGED),
     ROW_COUNT_DIFFERS("row_count_differs", RestoreRefusalKind.DAMAGED),
@@ -359,9 +362,10 @@ class BackupService(
                             // every other record; only the insert is skipped. Without this branch every restore of a file that
                             // carried budgets failed with "unknown record type budgets" and took the whole book with it
                             // (17 Dec 2026).
-                            // The first record wins: a second one would be a file no build wrote, and the record is carried
-                            // rather than inserted, so there is no table to conflict with.
-                            BUDGETS -> if (budgets == null) budgets = row
+                            // The record is carried, not inserted, so there is no table to conflict with - but two of them
+                            // is a file no build wrote, and the cashbook line above refuses the same way rather than
+                            // picking whichever came first.
+                            BUDGETS -> { if (budgets != null) fail(RestoreRefusal.TWO_BUDGETS_RECORDS, "two budgets records"); budgets = row }
                             else -> fail(RestoreRefusal.UNKNOWN_RECORD_TYPE, "unknown record type $t")
                         }
                         if (obj["t"] != "manifest") {

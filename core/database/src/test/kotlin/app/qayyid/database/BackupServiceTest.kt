@@ -267,6 +267,44 @@ class BackupServiceTest {
         assertEquals(snapshot(src), snapshot(dst))
     }
 
+    /**
+     * The budgets record goes in and comes back out on the restore's summary, carrying the same map.
+     *
+     * This is the case the review of 17 Dec asked for, and it is the only shape that can see the defect it closes: the
+     * service read the record, verified it and counted it, then built the summary without it, so every restore cleared
+     * the merchant's budgets. The decision case downstream stayed green because it built its summary by hand.
+     */
+    @Test fun budgetsRecordRoundTripsIntoTheSummaryAndIsCounted() {
+        val rec = linkedMapOf<String, Any?>(
+            "format" to 1L,
+            "budgets" to listOf(linkedMapOf<String, Any?>(
+                "id" to "b1", "name" to "ميزانية الدكان", "currency" to "YER",
+                "start" to "2026-12-01", "end" to "2026-12-31",
+                "lines" to listOf(linkedMapOf<String, Any?>("category" to "بقالة", "budgeted_minor" to 50_000L, "responsible" to "")),
+            )),
+        )
+        val out = ByteArrayOutputStream()
+        val sum = BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000,
+            extras = listOf(ExtraRecord(BackupService.BUDGETS, rec)), mode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals(1L, sum.counts["budgets"])
+        val got = BackupService.restoreInto(staging(), out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals("the restore's summary did not carry the budgets record the file holds", rec, got.budgets)
+    }
+
+    @Test fun aFileWithTwoBudgetsRecordsIsRefused() {
+        val rec = linkedMapOf<String, Any?>("format" to 1L, "budgets" to emptyList<Any>())
+        val out = ByteArrayOutputStream()
+        BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000,
+            extras = listOf(ExtraRecord(BackupService.BUDGETS, rec), ExtraRecord(BackupService.BUDGETS, rec)),
+            mode = app.qayyid.backup.BackupMode.BUSINESS)
+        try {
+            BackupService.restoreInto(staging(), out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+            fail("a file carrying two budgets records was accepted")
+        } catch (e: RestoreFailedException) {
+            assertTrue("the refusal did not name the duplicate budgets record: " + e.message, e.message.orEmpty().contains("two budgets records"))
+        }
+    }
+
     @Test fun backupWithoutCashbookRestoresWithNoCashbookRecord() {
         val got = BackupService.restoreInto(staging(), export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertNull(got.cashbook)
