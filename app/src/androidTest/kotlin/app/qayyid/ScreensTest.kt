@@ -1528,6 +1528,10 @@ class ScreensTest {
 
     private fun click(tag: String) {
         Step.begin("click " + tag)
+        // A tab only exists on a screen that has the bottom bar, and «بحث» is a pushed route with none of its own since it moved into
+        // the More grid: asking for a tab from there waits thirty seconds for something the screen cannot have (run 49970352928,
+        // backMatrix and the currency-separation cases: "waited for tag: tab_4" with the search screen on the glass).
+        if (tag.startsWith("tab_")) runCatching { ensureTabs() }
         // The swipe budget of this click. The first reveal and every retry draw on the same twenty-four moves.
         val movesUsed = intArrayOf(0)
         runCatching { rule.preciseScrollTo(tag, Step.name) }
@@ -3920,7 +3924,13 @@ class ScreensTest {
             val onChip = textsUnder("one_currency_home")
             check(onChip.any { it.contains(S.oneCurrencyIn(S.currencyName("YER"))) }) { "the home chip does not say which currency is shown: " + onChip }
             shot("one_cur_home_on")
-            click("one_currency_home"); waitTag("one_currency_apply"); settle()
+            // Pressed by its words, not its tag: the tag's node reported a rectangle at the far edge where nothing is drawn and the
+            // press did nothing (run 49970352928), while pressing the same chip by its text opens the sheet (run 49979044746). The
+            // text is read from the chip's own node first, so the case still presses the control it just checked.
+            val chipWords = textsUnder("one_currency_home").firstOrNull { it.contains(S.oneCurrencyIn(S.currencyName("YER"))) }
+                ?: S.oneCurrencyIn(S.currencyName("YER"))
+            rule.tapText(chipWords, "one currency chip"); settle()
+            waitTag("one_currency_apply"); settle()
             // The sheet is where the rates come from, and the sentence saying nothing is saved is the only thing left telling the
             // person the figures are temporary: it has to be on screen with the fields, not below the fold.
             check(onScreen("one_currency_note")) { "the sheet does not show the line saying nothing is saved" }

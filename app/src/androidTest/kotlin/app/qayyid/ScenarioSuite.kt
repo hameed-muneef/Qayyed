@@ -91,7 +91,12 @@ class ScenarioSuite {
     private fun waitTag(tag: String, ms: Long = 30_000) = rule.waitUntil(ms) { has(tag) }
 
     private fun click(tag: String) {
+        // Scrolled into view before the tap, which the comment on E1 already assumed this helper did and it did not: the More grid
+        // grew a budgets row tonight, so «الأمان» can sit below the fold, uncomponsed, and the wait for it never ends (run
+        // 49980797704, E1).
         waitTag(tag); settle()
+        runCatching { rule.scrollToTag(tag, "scenario") }
+        settle()
         rule.tapTag(tag, "scenario"); settle()
     }
 
