@@ -72,6 +72,12 @@ sealed interface LedgerError {
     data object PartyNameInvalid : LedgerError
     /** A party name over [ShopName.PARTY_MAX] code points: refused, never cut, so the merchant sees it and shortens it. */
     data object PartyNameTooLong : LedgerError
+    /**
+     * A rename onto a name another live party already has. Two rows with one name cannot be told apart in a list, a statement header or a
+     * reminder, and the new-transaction screen already refuses to pick between them - so the rename is refused the same way rather than
+     * splitting one person's history across two accounts that read identically (17 Dec 2026).
+     */
+    data object PartyNameDuplicate : LedgerError
     /** A shop name that is blank, or carries a control character: it is written into every statement header and backup. */
     data object BusinessNameInvalid : LedgerError
     /** Free plan: no new customers beyond 30 (D-11). Existing customers are never blocked. */

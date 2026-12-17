@@ -28,9 +28,19 @@ class BudgetWarningMemory(context: Context, private val mode: Mode) {
         return next
     }
 
-    /** Everything forgotten for this book, which a new period does not need - the period is part of the key - but a reset might. */
+    /** Everything forgotten for this book. A restore calls this: the restored rows are not the rows the warnings were about. */
     fun clear() {
         sp.edit().remove(key).apply()
+    }
+
+    /**
+     * Forgets one budget, and leaves every other budget's memory alone. Called when a budget is deleted: the id is minted per budget, so a
+     * budget created again is a different id and would not repeat its warnings - but a delete that left the rows behind would grow the file
+     * for ever, and a book recreated from a backup could carry an id that already spoke (17 Dec 2026).
+     */
+    fun forgetBudget(budgetId: String) {
+        val kept = load().filterKeys { !it.startsWith(budgetId + "|") }
+        sp.edit().putString(key, BudgetWarnings.encode(kept)).apply()
     }
 
     private companion object {

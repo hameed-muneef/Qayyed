@@ -25,6 +25,9 @@ class BudgetBook(
 
     fun save(budgets: List<Budgets.Budget>): Boolean = store.save(budgets)
 
+    /** The file itself, for the two places that move it whole: a backup that carries it, and a restore that replaces it. */
+    fun budgetStore(): BudgetStore = store
+
     fun items(): List<CashItem> = rows()
 
     /** Every budget in this book at today: what the list draws, and nothing about how it is drawn. */

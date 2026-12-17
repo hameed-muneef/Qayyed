@@ -626,7 +626,9 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     fun removeCategory(kind: CashKind, name: String): CashbookSnapshot = mutate { cur ->
         val list = cur.categoriesFor(kind)
         val filtered = list.filterNot { it == name }
-        if (list.size <= 1 || filtered.isEmpty() || name == CashbookSnapshot.OPENING_BALANCE_CAT) cur
+        // A category entries still point at is refused here too, not only at the screen that asks first: dropping it from the list would leave
+        // the rows carrying a name the filter and the add form no longer offer, while every total still counted it (17 Dec 2026).
+        if (list.size <= 1 || filtered.isEmpty() || name == CashbookSnapshot.OPENING_BALANCE_CAT || cur.entries.any { it.kind == kind && it.category == name }) cur
         else if (kind == CashKind.INCOME) cur.copy(incomeCats = filtered) else cur.copy(expenseCats = filtered)
     }
 

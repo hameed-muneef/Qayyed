@@ -330,6 +330,12 @@ class LedgerRepository(
         // The same rule as the shop name (ShopName.clean): a format character such as a direction override is refused, every
         // kind of space is one space, a name over PARTY_MAX is refused, not cut. It is written into every statement header and file name.
         val clean = when (val r = cleanPartyName(name)) { is Result.Ok -> r.value; is Result.Err -> return@tx r }
+        // Two live parties with one name cannot be told apart in a list, a statement header or a reminder, and the new-transaction screen
+        // already refuses to choose between them: the rename is refused the same way (17 Dec 2026). Archived rows are not counted - a
+        // person archived and re-added is the same person to the merchant, and the shared box names the pairs it finds anyway.
+        if (dao.allParties().any { it.id != partyId && it.archivedAt == null && app.qayyid.domain.PersonSearch.sameName(it.name, clean) }) {
+            return@tx err(LedgerError.PartyNameDuplicate)
+        }
         val cleanPhone = phone?.trim()?.ifEmpty { null }
         dao.renameParty(partyId, clean, cleanPhone)
         audit("party.edit", "party", partyId, json("name" to o.name, "phone" to o.phone), json("name" to clean, "phone" to cleanPhone), reason)

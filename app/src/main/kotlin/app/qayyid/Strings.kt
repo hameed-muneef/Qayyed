@@ -716,6 +716,7 @@ object S {
         LedgerError.PartyNeedsRole -> errPartyNeedsRole
         LedgerError.PartyNameInvalid, LedgerError.BusinessNameInvalid -> shopNameBad
         LedgerError.PartyNameTooLong -> errPartyNameTooLong(ShopName.PARTY_MAX)
+        LedgerError.PartyNameDuplicate -> "هذا الاسم لطرف آخر. اختر اسمًا يميّزه عن غيره."
         LedgerError.FreeLimitReached -> errLimit
         LedgerError.PartyHasBalance -> errPartyHasBalance
         LedgerError.RefusedByBook -> errRefusedByBook
@@ -1080,6 +1081,8 @@ object S {
     /** Shown in place of the currency chips once a budget has spending counted against it, so a saved figure cannot be re-pointed. */
     const val budgetCurrencyLocked = "العملة لا تتغير بعد أن يُحسب للميزانية إنفاق. احذف الميزانية وأنشئها بالعملة التي تريد."
     const val budgetEditHint = "عدّل الاسم أو الفترة أو البنود، ثم احفظ."
+    /** A cashbook category that entries still point at: refused, and the refusal carries the number. */
+    fun cashCategoryInUse(count: Int) = "لا يمكن حذف هذا التصنيف: عليه " + count + " حركة. انقل حركاته أو أعد تسميته أولًا."
     // Why the save button is not live yet, in the order the dialog asks for it. A dead button with no reason is what made him think the app
     // was broken (owner, 17 Dec 2026): the line sits under the button and changes as the fields change. Composed by the agent, to be reworded.
     const val budgetNeedName = "اكتب اسم الميزانية أولًا."
@@ -1098,6 +1101,8 @@ object S {
     // A line whose category has no rows behind it: the match is exact and the category is free text, so this is also what a typo looks like.
     const val budgetLineNoRows = "لا حركات في هذا التصنيف"
     // Leaving the sheet with unsaved changes, which the entry form next door already asks about.
+    /** A restore whose backup carried no budgets: the backup worked, and the old file was cleared because it described a book that is gone. */
+    const val budgetsRestoreCleared = "استُعيدت النسخة ولم تكن تحمل ميزانيات، فحُذفت ميزانيات الدفتر السابق لأنها كانت تصف دفترًا لم يعد موجودًا. النسخة نفسها سليمة."
     const val budgetDiscardAsk = "تُلغى التعديلات غير المحفوظة؟"
     const val budgetDiscard = "إلغاء التعديلات"
     const val budgetKeepEditing = "متابعة التعديل"

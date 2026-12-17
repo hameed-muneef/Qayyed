@@ -128,8 +128,21 @@ fun BudgetsScreen(
     val progresses = remember(budgets, today, items) {
         budgets.map { b -> Budgets.progress(b, today) { cat -> spentInCategory(items, b.currency, b.period, cat) } }
     }
+    // A restore whose backup carried no budgets cleared the old file, and the backup itself worked: the screen says what happened in one
+    // line rather than leaving him to find an empty list and wonder whether the restore failed (17 Dec 2026). Said once.
+    val qapp = androidx.compose.ui.platform.LocalContext.current.applicationContext as app.qayyid.QayyidApp
+    val restoreCleared = remember { runCatching { qapp.prefs.sp.getBoolean("budgets_cleared_by_restore", false) }.getOrDefault(false) }
+    androidx.compose.runtime.LaunchedEffect(restoreCleared) {
+        if (restoreCleared) runCatching { qapp.prefs.sp.edit().putBoolean("budgets_cleared_by_restore", false).apply() }
+    }
     Column(Modifier.fillMaxSize().testTag("budgets_screen")) {
         TopBar(S.budgetsTitle, onBack)
+        if (restoreCleared) Text(
+            S.budgetsRestoreCleared,
+            color = LocalTokens.current.textSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("budgets_restore_note"),
+        )
         savedLine?.let { msg ->
             Text(
                 msg,

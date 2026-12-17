@@ -90,6 +90,7 @@ import app.qayyid.ui.EditLogScreen
 import app.qayyid.ui.BudgetsScreen
 import app.qayyid.data.BudgetAlerts
 import app.qayyid.data.BudgetBook
+import app.qayyid.data.BudgetWarningMemory
 import app.qayyid.data.BudgetStore
 import app.qayyid.database.AndroidKeyWrapper
 import app.qayyid.domain.Budgets
@@ -411,6 +412,9 @@ fun QayyidRoot(
                 // one thing this path must never draw.
                 onMain("restoreApplied") {
                     store = ns; snap = fresh; freshInstall = false; tab = 0; stack.clear(); stack.add(Route.Main)
+                    // The warnings a replaced book had already spoken are not about the restored rows: forget them, so the restored book
+                    // warns about its own spending instead of staying silent (17 Dec 2026).
+                    runCatching { BudgetWarningMemory(app, app.mode()).clear() }
                     // A restore replaces the cashbook too. The old snapshot is cleared first, so no screen can show the replaced book's numbers
                     // beside the restored ledger, and a cashbook that cannot be opened is an error state, never the old numbers.
                     cashSnap = CashbookSnapshot.emptyFor(app.mode()); cashError = null
@@ -704,6 +708,37 @@ fun QayyidRoot(
      * Cancellation (the scope ends with the screen) is rethrown, not reported. If the write succeeded but the refresh of the snapshot fails,
      * the write's real result is still delivered (with the last good snapshot), so the user is not told it failed and does not retry a write that happened.
      */
+    /**
+     * Rewrites every budget line in the open book that names [oldName] as [newName], and says how many budgets moved.
+     *
+     * A rename that reached the cashbook but not the budgets left a line reading zero spent against a full budgeted amount, which reads as
+     * a line he has not touched while his spending moved under a new name (17 Dec 2026). If a budget already has a line under the new name
+     * the two are merged - the dialog refuses two lines on one category because that category's rows would be counted twice - and the
+     * budgeted amounts are added, so the total he planned does not change.
+     */
+    fun renameInBudgets(oldName: String, newName: String): Int {
+        val old = oldName.trim(); val next = newName.trim()
+        if (old.isEmpty() || next.isEmpty() || old == next) return 0
+        val book = BudgetBook.of(app, app.mode())
+        val current = book.load() ?: return 0
+        var moved = 0
+        val rewritten = current.map { b ->
+            val renamed = b.lines.map { l -> if (l.category == old) { moved++; l.copy(category = next) } else l }
+            if (renamed == b.lines) b else b.copy(lines = renamed.fold(mutableListOf<Budgets.Line>()) { acc, l ->
+                val at = acc.indexOfFirst { it.category == l.category }
+                if (at >= 0) acc[at] = acc[at].copy(budgetedMinor = acc[at].budgetedMinor + l.budgetedMinor) else acc.add(l)
+                acc
+            })
+        }
+        if (moved == 0) return 0
+        // Written on the IO dispatcher the same way the budget screen writes: the whole list, and a failure says so instead of claiming a save.
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { book.save(rewritten) }
+            if (!ok) withContext(Dispatchers.Main.immediate) { toast(S.errGeneric) }
+        }
+        return moved
+    }
+
     fun <T> io(work: () -> T, onFail: () -> Unit = {}, label: String = "", then: (T, Snapshot) -> Unit) {
         scope.launch {
             WriteTrace.log("io[" + label + "] work starts")
@@ -982,9 +1017,17 @@ fun QayyidRoot(
             },
             onRenameCategory = { kind, oldName, newName ->
                 cashRun({ app.cashbook.renameCategory(kind, oldName, newName) })
+                // The budget lines that name this category move with it, in the same action. Spending is matched by the category's text
+                // (BudgetSpending.kt:23), so a line left on the old name reads zero spent against a full budgeted amount while the money
+                // sits under the new name (17 Dec 2026). Expenses only: a budget counts expense rows and nothing else.
+                if (kind == CashKind.EXPENSE) renameInBudgets(oldName, newName)
             },
             onRemoveCategory = { kind, name ->
-                cashRun({ app.cashbook.removeCategory(kind, name) })
+                // A category that entries still point at is refused with the number of them, not dropped from the picker while the rows keep
+                // it: the filter and the add form would stop offering it and every total would still carry it (17 Dec 2026).
+                val used = app.cashbook.snapshot().entries.count { it.kind == kind && it.category == name }
+                if (used > 0) toast(S.cashCategoryInUse(used))
+                else cashRun({ app.cashbook.removeCategory(kind, name) })
             },
             onResetCategories = { kind ->
                 cashRun({ app.cashbook.resetCategories(kind) })
@@ -1058,7 +1101,14 @@ fun QayyidRoot(
                 // A budget holds no entries of its own - it is a lens over the cashbook - so removing one never touches money.
                 onDelete = { id ->
                     val next = budgets.filterNot { it.id == id }
-                    io({ budgetBook.save(next) }, label = "budgetDelete") { ok, _ -> if (ok) budgets = next else toast(S.errGeneric) }
+                    io({ budgetBook.save(next) }, label = "budgetDelete") { ok, _ ->
+                        if (ok) {
+                            budgets = next
+                            // The warnings this budget already spoke are forgotten with it, so the file cannot grow for ever and a book
+                            // restored from a backup cannot carry an id that has already said its piece (17 Dec 2026).
+                            runCatching { BudgetWarningMemory(app, bookMode).forgetBudget(id) }
+                        } else toast(S.errGeneric)
+                    }
                 },
                 onBack = { pop() },
             )

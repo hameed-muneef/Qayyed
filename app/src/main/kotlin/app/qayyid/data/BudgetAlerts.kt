@@ -28,9 +28,9 @@ import app.qayyid.domain.BudgetWarnings
  */
 object BudgetAlerts {
     const val CHANNEL = "budgets"
-    private const val NOTIF_ID = 4100
 
-    fun notifId(mode: Mode): Int = if (mode == Mode.PERSONAL) NOTIF_ID else NOTIF_ID + 1
+    /** Its own block, from the one allocator: the shop's warning used to share 4101 with the shop's collection reminder. */
+    fun notifId(mode: Mode): Int = NotificationIds.of(NotificationIds.Feature.BUDGET_WARNING, mode)
 
     /**
      * Posts one notification for every line of this book that is due, then records them. Returns how many lines were named; 0 means
@@ -62,8 +62,12 @@ object BudgetAlerts {
         if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return 0
         val open = PendingIntent.getActivity(app, 3, Intent(app, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val body = due.joinToString("\n") { d -> S.budgetAlertLine(d.line.category, d.spentMinor, d.line.budgetedMinor, d.budget.currency, d.level == BudgetWarnings.Level.PASSED) }
-        // The book is in the title: two budgets, one per book, and the lock screen has to say which one is speaking.
-        val title = if (mode == Mode.PERSONAL) S.budgetAlertTitle else S.budgetAlertTitle + " · " + S.modeBusiness
+        // The book is in the title: two budgets, one per book, and the lock screen has to say which one is speaking. The shop's own name,
+        // not «الوضع التجاري»: he named his shop, and the mode label says which book rather than whose (17 Dec 2026). A book whose name
+        // cannot be read keeps the old label rather than an empty title.
+        val shopName = if (mode == Mode.PERSONAL) "" else
+            runCatching { app.store(mode, create = false).snapshot().business?.name.orEmpty() }.getOrDefault("")
+        val title = if (mode == Mode.PERSONAL) S.budgetAlertTitle else S.budgetAlertTitle + " · " + shopName.ifBlank { S.modeBusiness }
         // Private by default like the collection reminder: a line's name and money stay off the lock screen.
         val publicVersion = Notification.Builder(app, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).build()
         val n = Notification.Builder(app, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)

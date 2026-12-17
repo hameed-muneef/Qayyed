@@ -45,6 +45,16 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
     val lastBackupAt: Long get() = prefs.getLong(pk("last_backup_at"), 0L)
 
     /**
+     * The budgets as a backup record, or nothing when this book has no budgets file. A file that is there and unreadable fails the backup
+     * rather than leaving the budgets out of it: the whole point of carrying them is that a restore brings them back (17 Dec 2026).
+     */
+    private fun budgetsRecord(): List<ExtraRecord> {
+        val book = BudgetBook.of(app, mode)
+        val record = book.budgetStore().backupRecord() ?: return emptyList()
+        return listOf(ExtraRecord(BackupService.BUDGETS, record))
+    }
+
+    /**
      * Builds the backup in memory and checks it (every chunk decrypts under the password and under the recovery key, the manifest counts match the summary) BEFORE the destination is
      * opened, so a bad backup never touches an existing file. Then writes it and reads the destination back: it must equal what was built.
      */
@@ -52,7 +62,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
                previous: () -> ByteArray? = { null }, restore: (ByteArray) -> Unit = {}, discard: () -> Unit = {}, onUndoFailed: () -> Unit = {}): Pair<RestoreSummary, Boolean> {
         val buf = java.io.ByteArrayOutputStream()
         // The cashbook goes into the backup too. If it exists but cannot be read, the backup fails (CashbookUnreadableException) instead of leaving it out.
-        val cash = app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
+        val cash = (app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()) + budgetsRecord()
         val summary = BackupService(app.db(mode), clock = { app.store(mode).now() }).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash, mode = mode.backup)
         val built = buf.toByteArray()
         if (!checkContent(built, password, recoveryKey, summary)) throw IllegalStateException("backup verification failed")
@@ -112,7 +122,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
     fun buildScheduled(): Pair<ByteArray, RestoreSummary> {
         val key = scheduledBackupKey() ?: throw ScheduledBackupKeyException()
         val buf = java.io.ByteArrayOutputStream()
-        val cash = app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
+        val cash = (app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()) + budgetsRecord()
         val summary = BackupService(app.db(mode), clock = { app.store(mode).now() }).export(buf, null, key, appVersion(), extras = cash, mode = mode.backup)
         val built = buf.toByteArray()
         if (!checkContent(built, null, key, summary)) throw IllegalStateException("backup verification failed")
@@ -214,6 +224,11 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             // Remember whether THIS restore stages a cashbook. A kept file from an earlier restore has the same name, so the file
             // alone cannot say whose it is; commit applies the staged file only when this flag says it is this restore's own.
             prefs.edit().putBoolean(pk("cashbook_staged_own"), summary.cashbook != null).apply()
+            // A budgets record this build cannot read is a refused restore, checked before anything is replaced, the same way the cashbook
+            // record is. A record that reads as an empty list is a book with no budgets, which is a different thing and is allowed.
+            summary.budgets?.let { rec ->
+                try { BudgetStore.fromMap(rec) } catch (e: IllegalArgumentException) { throw RestoreFailedException("budgets record is not usable", e) }
+            }
             stagedHandoff.discard()
             summary.cashbook?.let { rec ->
                 // A cashbook record this app would not have written is a refused restore, with the reason kept: the merchant
@@ -260,6 +275,16 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             // file was never applied or deleted). Written with commit(), not apply(), so the marker is on disk before the restore is.
             stagedHandoff.markHandoffOpen(prefs.getBoolean(pk("cashbook_staged_own"), false))
             mode.slot.finish(dir, app.noBackupFilesDir) // finished restore: the next start must not roll it back
+            // The budgets are replaced in the same step as the book, inside the same monitor: a budget is a lens over this book's rows, so
+            // one left behind would measure a book that is gone and could read «تجاوز» about spending from the file that was replaced
+            // (17 Dec 2026). A backup that carried no budgets clears the old file and says so in one line, because the backup itself worked.
+            runCatching {
+                val book = BudgetBook.of(app, mode)
+                val restored = staged.summary.budgets
+                val ok = if (restored != null) book.budgetStore().applyBackupRecord(restored) else book.budgetStore().save(emptyList())
+                if (!ok) app.prefsOf(mode).recordStartupFailure("restore: the budgets file was not written; the book was restored")
+                else app.prefsOf(mode).sp.edit().putBoolean("budgets_cleared_by_restore", restored == null).apply()
+            }
         }
         // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone: the marker raised above says so.
         // The box rows came back with the book; the box identity is this phone's and did not. A phone with no box of its own

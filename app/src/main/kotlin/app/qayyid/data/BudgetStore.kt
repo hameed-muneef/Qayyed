@@ -57,9 +57,65 @@ class BudgetStore(
         temp.renameTo(file)
     }.getOrDefault(false)
 
+    /**
+     * The budgets as a backup record, or null when this book has no budget file. Throws when the file is there and cannot be read: a
+     * backup that silently left the budgets out is exactly the gap this closes (17 Dec 2026), so it fails instead.
+     */
+    fun backupRecord(): Map<String, Any?>? {
+        if (!file.isFile) return null
+        val loaded = loadOrNull() ?: throw IllegalStateException("budgets file is present and not readable")
+        return toMap(loaded)
+    }
+
+    /** Replaces the whole file with the budgets a backup carried, the same whole-list write every edit uses. */
+    fun applyBackupRecord(record: Map<String, Any?>): Boolean = save(fromMap(record))
+
     companion object {
         /** The JSON shape, kept here so the file format has one owner. Versioned from the first write: a later field can be added without guessing. */
         private const val VERSION = 1
+
+        /** The record shape the backup carries: the same fields as the file, as plain values so the envelope can write them. */
+        internal fun toMap(budgets: List<Budgets.Budget>): Map<String, Any?> = mapOf(
+            "version" to VERSION,
+            "budgets" to budgets.map { b ->
+                mapOf(
+                    "id" to b.id,
+                    "name" to b.name,
+                    "currency" to b.currency,
+                    "start" to b.period.start,
+                    "end" to b.period.end,
+                    "lines" to b.lines.map { l ->
+                        mapOf(
+                            "category" to l.category,
+                            "budgeted_minor" to l.budgetedMinor,
+                            "responsible" to l.responsible,
+                            "party_id" to l.partyId,
+                        )
+                    },
+                )
+            },
+        )
+
+        /**
+         * Reads a record [toMap] wrote. A record this build cannot read is refused with [IllegalArgumentException] rather than read as an
+         * empty list: an empty list would look exactly like a book whose budgets were deleted, and the restore would clear his.
+         */
+        internal fun fromMap(record: Map<String, Any?>): List<Budgets.Budget> {
+            val rows = record["budgets"] as? List<*> ?: throw IllegalArgumentException("budgets record has no list")
+            return rows.mapNotNull { row ->
+                val o = row as? Map<*, *> ?: return@mapNotNull null
+                val period = runCatching { Budgets.Period(o["start"] as? String ?: "", o["end"] as? String ?: "") }.getOrNull() ?: return@mapNotNull null
+                val lines = (o["lines"] as? List<*>).orEmpty().mapNotNull { l ->
+                    val lo = l as? Map<*, *> ?: return@mapNotNull null
+                    val category = lo["category"] as? String ?: return@mapNotNull null
+                    if (category.isBlank()) return@mapNotNull null
+                    Budgets.Line(category, (lo["budgeted_minor"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
+                        lo["responsible"] as? String ?: "", (lo["party_id"] as? String)?.ifBlank { null })
+                }
+                Budgets.Budget(o["id"] as? String ?: o["name"] as? String ?: "", o["name"] as? String ?: "",
+                    o["currency"] as? String ?: "", period, lines)
+            }
+        }
 
         internal fun write(budgets: List<Budgets.Budget>): JSONObject {
             val arr = JSONArray()

@@ -94,6 +94,11 @@ data class RestoreSummary(
     val reactivated: List<String> = emptyList(),
     /** "business" or "personal": the mode the file was written for. A file below container 6 has none and is business. */
     val mode: BackupMode = BackupMode.BUSINESS,
+    /**
+     * The budgets record the file carried, or null when it carried none - a backup made before budgets travelled, or a book with no
+     * budgets. The restore tells the two apart from the book's own file, never from this being null.
+     */
+    val budgets: Map<String, Any?>? = null,
 )
 
 /** The file was written for [found] and this restore is for [expected]. Raised before anything is decrypted or touched. */
@@ -207,12 +212,17 @@ class BackupService(
             "audit_head" to (aud.lastOrNull()?.hash?.let { hex(it) }))
         sink.write((MiniJson.write(linkedMapOf("t" to "manifest", "r" to manifest)) + "\n").toByteArray(Charsets.UTF_8))
         sink.close()
-        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row, containerVersion, mode = if (containerVersion >= Qyb.MODE_FROM_VERSION) mode else BackupMode.BUSINESS)
+        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row, containerVersion,
+            mode = if (containerVersion >= Qyb.MODE_FROM_VERSION) mode else BackupMode.BUSINESS,
+            budgets = extras.firstOrNull { it.type == BUDGETS }?.row)
     }
 
     companion object {
         /** Record type of the cashbook inside a backup (versioned by its own "format" field). A backup made before it existed has none. */
         const val CASHBOOK = "cashbook"
+
+        /** The budgets file, carried as its own record: a budget is a lens over this book's rows, so it travels with the book. */
+        const val BUDGETS = "budgets"
 
         /**
          * Reads the clear header only. Throws [CorruptBackupException] for a file that is not one of ours and [NewerFormatException]

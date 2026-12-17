@@ -70,10 +70,14 @@ object ReminderPlanner {
 
 object Reminders {
     const val CHANNEL = "collection"
-    const val NOTIF_ID = 4101
 
-    /** One notification slot per mode, so one mode's reminder never replaces the other's. Business keeps the id it always had. */
-    fun notifId(mode: Mode): Int = if (mode == Mode.BUSINESS) NOTIF_ID else NOTIF_ID + 1
+    /**
+     * One notification slot per mode, so one mode's reminder never replaces the other's, from the one allocator so it cannot land on
+     * another feature's id. [NOTIF_ID] stays as the business book's slot: cases and the reminder itself read it by name.
+     */
+    const val NOTIF_ID = 4201
+
+    fun notifId(mode: Mode): Int = NotificationIds.of(NotificationIds.Feature.COLLECTION_REMINDER, mode)
 
     /**
      * The body of the reminder: who is due, under the book's own label. The business book's label names the customer's
