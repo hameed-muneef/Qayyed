@@ -210,6 +210,14 @@ fun restoreReactivatedLine(names: List<String>): String? = if (names.isEmpty()) 
 fun restoreCashbookLine(backupHasCashbook: Boolean): String = if (backupHasCashbook) S.restoreHasCashbook else S.restoreNoCashbook
 
 /**
+ * Whether the restore cleared the budgets file, which is what the result's line is about. The value is the summary's own
+ * record and nothing else: a record that is there means budgets came back, and no record means the old ones went with the
+ * book they described. Held here rather than inline at the screen, so a case can hold the expression the merchant's line
+ * depends on - inverted, it told him nothing and every wording case still passed.
+ */
+fun budgetsClearedByRestore(summary: RestoreSummary?): Boolean = summary?.budgets == null
+
+/**
  * The lines of the done state: a restore that did not apply its cashbook never reads as a plain success. A backup that
  * carried no budgets clears the budgets file, and the backup itself worked, so the result says what happened there and
  * then rather than leaving it to a screen he may never open.
@@ -517,7 +525,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                 })
                 RStep.DONE -> {
                     CheckDisc(t.teal)
-                    val lines = restoreDoneLines(cashApplied, budgetsCleared = summary?.budgets == null)
+                    val lines = restoreDoneLines(cashApplied, budgetsCleared = budgetsClearedByRestore(summary))
                     Text(lines.first(), color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
                     lines.drop(1).forEachIndexed { i, l -> Text(l, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("restored_note_$i")) }
                     BigButton(S.done, "rs_done", onClick = onRestored)

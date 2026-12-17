@@ -742,10 +742,15 @@ fun QayyidRoot(
     }
 
     /**
-     * The rename is one action across two files, and the budgets go first. A kill between the two used to leave the
-     * cashbook renamed with the budgets still on the old name - the very defect the rename was added to close - and
-     * nothing said so. If the budgets cannot be written the cashbook is left alone; if the cashbook rename fails the
-     * budgets are put back, so the pair never ends up split.
+     * The rename is one action across two files, and the budgets go first.
+     *
+     * What this guarantees: if the budgets cannot be written, the cashbook is not touched; if the cashbook rename fails,
+     * the budgets are put back. No FAILED write leaves the pair split.
+     *
+     * What it does not guarantee: a process death between the two writes. If the app is killed after the budgets moved and
+     * before the cashbook did, the pair is split the other way and nothing says so until the next rename or a look at both
+     * screens. Closing that needs a pending-rename marker replayed on next open, which is not in this pass; the comment
+     * says so rather than claiming a guarantee the code does not make.
      */
     fun renameCategoryEverywhere(kind: CashKind, oldName: String, newName: String) {
         scope.launch {

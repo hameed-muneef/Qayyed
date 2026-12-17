@@ -47,6 +47,28 @@ class CashbookCategoryDeleteTest {
         assertFalse("a category no entry named was refused", gone.categoriesFor(CashKind.EXPENSE).contains("مستلزمات"))
     }
 
+    @Test fun theResetLeavesTheListExactlyAsItWasWhileACustomCategoryHasAnEntry() {
+        val d = tmp.newFolder()
+        val s = store(d)
+        s.addCategory(CashKind.EXPENSE, "بقالة")
+        s.addEntry(CashKind.EXPENSE, "بقالة", "YER", 5_000, "2026-12-01", null)
+        val before = s.snapshot().categoriesFor(CashKind.EXPENSE)
+
+        val after = s.resetCategories(CashKind.EXPENSE)
+        assertEquals("the reset changed the list while a custom category still had an entry", before, after.categoriesFor(CashKind.EXPENSE))
+        assertEquals(1, after.entries.count { it.category == "بقالة" })
+    }
+
+    @Test fun theResetGoesThroughWhenNoCustomCategoryHasAnEntry() {
+        val d = tmp.newFolder()
+        val s = store(d)
+        s.addCategory(CashKind.EXPENSE, "مستلزمات")
+
+        val after = s.resetCategories(CashKind.EXPENSE)
+        assertFalse("a custom category with no entries survived the reset", after.categoriesFor(CashKind.EXPENSE).contains("مستلزمات"))
+        assertEquals(after.defaultsFor(CashKind.EXPENSE), after.categoriesFor(CashKind.EXPENSE))
+    }
+
     @Test fun theResetIsRefusedForTheSameReasonAndSaysHowManyEntries() {
         val d = tmp.newFolder()
         val s = store(d)
