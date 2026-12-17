@@ -644,6 +644,147 @@ class BudgetsWalkTest {
         shot("shop_budget_drill")
     }
 
+    /**
+     * The household budget he actually keeps: an apartment with rent, utilities, food, transport and one more heading, five lines with real
+     * amounts, one line over its limit and the budget itself over.
+     *
+     * What this proves that nothing else does: that the screen stays readable and correct at five lines rather than two, that a line can be
+     * over while others are under and the card's own total still adds up, and that the two warning markers appear at the right thresholds -
+     * over on the line that is over, eighty on the two that are at or past eighty percent, nothing on the ones that are not.
+     *
+     * The figures are hand arithmetic from the seed below, never read back from the screen: 29,000 + 22,000 + 15,000 + 4,000 + 3,000 =
+     * 73,000 spent against 30,000 + 10,000 + 20,000 + 5,000 + 5,000 = 70,000 budgeted, so 3,000 over; utilities 22,000 of 10,000 is over
+     * by 12,000; rent at 29,000 of 30,000 and transport at 4,000 of 5,000 are both at eighty percent or past it; food and the last line
+     * are under it.
+     */
+    @Test fun aHouseholdApartmentBudgetWithFiveLines() {
+        deviceShape("apartment")
+        freshPersonalBook()
+        val qApp = ctx as QayyidApp
+        check(qApp.mode() == app.qayyid.data.Mode.PERSONAL) { "this case is about the personal book, and the book open is " + qApp.mode().key }
+        val currency = qApp.store().snapshot().activeCurrencies().first()
+        val offered = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE)
+        // The headings a household actually keeps, when the book offers them; otherwise the first five the book does offer, so the case
+        // measures the screen and not the default category list.
+        val wanted = listOf("إيجار", "فواتير", "طعام", "مواصلات", "مصروف آخر").filter { offered.contains(it) }
+        val cats = (wanted + offered.filterNot { wanted.contains(it) }).distinct().take(5)
+        check(cats.size == 5) { "the personal cashbook offers " + cats.size + " expense categories, so a five-line budget cannot be made: " + offered }
+        val rent = cats[0]; val utilities = cats[1]; val food = cats[2]; val transport = cats[3]; val other = cats[4]
+
+        // What the household spent this month, in each heading. Two rows behind utilities, so its drill-down is a sum and not a copy.
+        val spentRent = 29_000L; val spentUtilitiesA = 12_000L; val spentUtilitiesB = 10_000L
+        val spentFood = 15_000L; val spentTransport = 4_000L; val spentOther = 3_000L
+        val budgetRent = 30_000L; val budgetUtilities = 10_000L; val budgetFood = 20_000L
+        val budgetTransport = 5_000L; val budgetOther = 5_000L
+        qApp.cashbook.addEntry(CashKind.EXPENSE, rent, currency, spentRent, today, "إيجار الشقة")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, utilities, currency, spentUtilitiesA, today, "كهرباء")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, utilities, currency, spentUtilitiesB, today, "ماء")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, food, currency, spentFood, today, "بقالة")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, transport, currency, spentTransport, today, "مواصلات")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, other, currency, spentOther, today, "مصاريف")
+        relaunch()
+        walkToBudgets()
+
+        val id = createBudgetIn(
+            currency,
+            listOf(
+                Triple(rent, budgetRent, ""),
+                Triple(utilities, budgetUtilities, ""),
+                Triple(food, budgetFood, ""),
+                Triple(transport, budgetTransport, ""),
+                Triple(other, budgetOther, ""),
+            ),
+        )
+        val spentTotal = spentRent + spentUtilitiesA + spentUtilitiesB + spentFood + spentTransport + spentOther
+        val budgetedTotal = budgetRent + budgetUtilities + budgetFood + budgetTransport + budgetOther
+        check(spentTotal > budgetedTotal) { "the fixture is not over its budget, so the case cannot say anything about being over" }
+        rule.expectTextIs("budget_spent_" + id, formatMoney(spentTotal, currency) + " / " + formatMoney(budgetedTotal, currency), "the card's spent of budgeted, five lines")
+        rule.expectTextIs("budget_remaining_" + id, S.budgetOver + " " + formatMoney(spentTotal - budgetedTotal, currency), "the card's over figure, five lines")
+        rule.expectTextContains("budget_state_" + id, S.budgetStateOver, "the card does not say the budget was exceeded")
+        // Each line's own figure, and the two markers at the two thresholds.
+        rule.expectTextIs("budget_line_" + id + "_" + rent, formatMoney(spentRent, currency) + " / " + formatMoney(budgetRent, currency), "the rent line")
+        rule.expectTextIs("budget_line_" + id + "_" + utilities, formatMoney(spentUtilitiesA + spentUtilitiesB, currency) + " / " + formatMoney(budgetUtilities, currency), "the utilities line, two rows behind it")
+        rule.expectTextIs("budget_line_" + id + "_" + food, formatMoney(spentFood, currency) + " / " + formatMoney(budgetFood, currency), "the food line")
+        rule.expectTextIs("budget_line_" + id + "_" + transport, formatMoney(spentTransport, currency) + " / " + formatMoney(budgetTransport, currency), "the transport line")
+        rule.expectTextIs("budget_line_" + id + "_" + other, formatMoney(spentOther, currency) + " / " + formatMoney(budgetOther, currency), "the last line")
+        rule.expectTextIs("budget_warn_" + id + "_" + utilities, S.budgetTagOver, "the line that is over its limit")
+        rule.expectTextIs("budget_warn_" + id + "_" + rent, S.budgetTagEighty, "the rent line at 96 percent")
+        rule.expectTextIs("budget_warn_" + id + "_" + transport, S.budgetTagEighty, "the transport line at exactly eighty percent")
+        check(!has("budget_warn_" + id + "_" + food)) { "the food line at 75 percent carries a warning marker it should not have" }
+        check(!has("budget_warn_" + id + "_" + other)) { "the last line at 60 percent carries a warning marker it should not have" }
+        shot("apartment_card")
+        // The heading a household checks first: what is actually behind the over line.
+        tapUnmerged("budget_line_" + id + "_" + utilities)
+        waitTag("budget_drill")
+        settle()
+        val shown = textsUnder("budget_drill")
+        check(shown.any { it == plain(S.budgetDrillTotal + " " + formatMoney(spentUtilitiesA + spentUtilitiesB, currency)) }) {
+            "the utilities entries do not add up to " + formatMoney(spentUtilitiesA + spentUtilitiesB, currency) + "; the dialog shows " + shown
+        }
+        shot("apartment_drill")
+    }
+
+    /**
+     * A shop with two currencies in use, and a budget in the second one.
+     *
+     * What this proves that nothing else does: that a budget counts only its own currency's rows. The same heading carries a row in each
+     * currency, so a budget that counted both would show the sum and this case would catch it. It also proves the second currency can be
+     * chosen in the dialog at all, which is the only way a shop that trades in two currencies can budget in either.
+     */
+    @Test fun aShopBudgetCountsOnlyItsOwnCurrency() {
+        deviceShape("shopcur")
+        freshShopBook()
+        val qApp = ctx as QayyidApp
+        check(qApp.mode() == app.qayyid.data.Mode.BUSINESS) { "this case is about the shop book, and the book open is " + qApp.mode().key }
+        val first = qApp.store().snapshot().activeCurrencies().first()
+        val snap0 = qApp.store().snapshot()
+        val second = snap0.currencies.firstOrNull { it != first }
+        check(second != null) { "the shop book has one currency only, so a two-currency budget cannot be tested: " + snap0.currencies }
+        if (!snap0.activeCurrencies().contains(second)) {
+            val res = qApp.store().setCurrencyEnabled(second!!, true, qApp.cashbook.snapshot().entries.size)
+            check(res is app.qayyid.domain.Result.Ok) { "the shop's second currency could not be enabled: " + res }
+        }
+        val cat = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE).first()
+        val inFirst = 70_000L
+        val inSecond = 20_000L
+        qApp.cashbook.addEntry(CashKind.EXPENSE, cat, first, inFirst, today, "بضاعة")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, cat, second!!, inSecond, today, "بضاعة")
+        relaunch()
+        walkToBudgets()
+        val budgeted = 30_000L
+        val id = createBudgetIn(second, listOf(Triple(cat, budgeted, "")))
+        rule.expectTextIs("budget_spent_" + id, formatMoney(inSecond, second) + " / " + formatMoney(budgeted, second), "the second currency's budget counted the first currency's rows too, or counted nothing")
+        rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(budgeted - inSecond, second), "what is left in the second currency")
+        shot("shop_second_currency")
+    }
+
+    /**
+     * One budget through the dialog, with any number of lines, in a named currency.
+     *
+     * The currency is chosen only when the dialog offers a chip for it: a book with one currency has no chips, and clicking a tag that is not
+     * there is how a case fails for a reason that has nothing to do with the product.
+     */
+    private fun createBudgetIn(currency: String, lines: List<Triple<String, Long, String>>): String {
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        if (has("budget_cur_" + currency)) { click("budget_cur_" + currency); settle() }
+        for (line in lines) {
+            clearAndType("budget_line_category", line.first)
+            clearAndType("budget_line_amount", major(line.second, currency))
+            clearAndType("budget_line_who", line.third)
+            click("budget_line_add")
+            settle()
+        }
+        rule.expectTagShown("budget_save", "the add dialog's save button is not on screen after " + lines.size + " line(s) were added")
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val card = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }
+        budgetFileEvidence("after_save")
+        return card.removePrefix("budget_card_")
+    }
+
     /** The same bar at font scale 2.0, where a longer label than the one it replaced is exactly what clips. */
     @Test fun theBottomBarAtDoubleTheFontSize() {
         setScreen(fontScale = 1.0f)
