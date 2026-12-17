@@ -613,8 +613,12 @@ class BudgetsWalkTest {
         // And what the screen says once a shop budget exists: the shop's own rows, in the shop's own categories.
         val id = createBudget(shopCurrency, catA, catB)
         rule.expectTagShown("budget_card_" + id, "the shop's budget card is not on screen after the save")
-        check(textsUnder("budget_spent_" + id).joinToString(" ").contains(formatMoney(spendA1 + spendA2 + spendB, shopCurrency))) {
-            "the shop card's spent figure is not the shop's own " + (spendA1 + spendA2 + spendB) + " minor: " + textsUnder("budget_spent_" + id)
+        // Both sides in the message: a figure that is off by a decimal point and a figure in the wrong currency read the same in a failure
+        // line that only prints the screen, so the expected string is printed beside it (run 49936192298 could not be told apart).
+        val spentExpected = formatMoney(spendA1 + spendA2 + spendB, shopCurrency)
+        check(textsUnder("budget_spent_" + id).joinToString(" ").contains(spentExpected)) {
+            "the shop card's spent figure is not the shop's own " + (spendA1 + spendA2 + spendB) + " minor in " + shopCurrency +
+                "; expected \"" + spentExpected + "\"; on screen: " + textsUnder("budget_spent_" + id)
         }
         check(textsUnder("budget_line_" + id + "_" + catA).joinToString(" ").contains(formatMoney(spendA1 + spendA2, shopCurrency))) {
             "line " + catA + " on the shop card is not the shop's own spending: " + textsUnder("budget_line_" + id + "_" + catA)

@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The shop book and the personal book through the seam: same rules, own file, own rows, own warnings.
@@ -17,7 +18,10 @@ import org.robolectric.RobolectricTestRunner
  * What this case is for: the shop is not a second implementation. Two books with the same category name must count different money, warn
  * separately, and list their own rows - and the seam is the only place that can be wrong about it.
  */
+// Pinned to 34 like every other Robolectric case in this module: the app targets 36 and Robolectric here tops out at 35, so an
+// unpinned runner cannot configure the class at all (run 49936192298: "Package targetSdkVersion=36 > maxSdkVersion=35").
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class ShopBudgetBookTest {
     @get:Rule val tmp = TemporaryFolder()
 

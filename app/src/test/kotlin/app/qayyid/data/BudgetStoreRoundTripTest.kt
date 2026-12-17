@@ -9,6 +9,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * A budget written by one store and read by another, over the same file, the way a new process reads what the last one wrote.
@@ -19,7 +20,10 @@ import org.robolectric.RobolectricTestRunner
  *
  * Robolectric is here for org.json, nothing else: the store's file shape is Android's JSON classes and the JVM stubs throw.
  */
+// Pinned to 34 like every other Robolectric case in this module: the app targets 36 and Robolectric here tops out at 35, so an
+// unpinned runner cannot configure the class at all (run 49936192298: "Package targetSdkVersion=36 > maxSdkVersion=35").
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class BudgetStoreRoundTripTest {
     @get:Rule val tmp = TemporaryFolder()
 
