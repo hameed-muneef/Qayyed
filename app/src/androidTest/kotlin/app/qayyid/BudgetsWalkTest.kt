@@ -613,16 +613,20 @@ class BudgetsWalkTest {
         // And what the screen says once a shop budget exists: the shop's own rows, in the shop's own categories.
         val id = createBudget(shopCurrency, catA, catB)
         rule.expectTagShown("budget_card_" + id, "the shop's budget card is not on screen after the save")
-        // Both sides in the message: a figure that is off by a decimal point and a figure in the wrong currency read the same in a failure
-        // line that only prints the screen, so the expected string is printed beside it (run 49936192298 could not be told apart).
-        val spentExpected = formatMoney(spendA1 + spendA2 + spendB, shopCurrency)
-        check(textsUnder("budget_spent_" + id).joinToString(" ").contains(spentExpected)) {
-            "the shop card's spent figure is not the shop's own " + (spendA1 + spendA2 + spendB) + " minor in " + shopCurrency +
-                "; expected \"" + spentExpected + "\"; on screen: " + textsUnder("budget_spent_" + id)
-        }
-        check(textsUnder("budget_line_" + id + "_" + catA).joinToString(" ").contains(formatMoney(spendA1 + spendA2, shopCurrency))) {
-            "line " + catA + " on the shop card is not the shop's own spending: " + textsUnder("budget_line_" + id + "_" + catA)
-        }
+        // Read the way the personal case reads the same card, through the harness's own text comparison: the figure carries the bidi
+        // isolates the app puts around money, and comparing the raw semantics text with contains() fails on those invisible characters
+        // while the digits and the currency match exactly (run 49938718836: expected "⁦550 ر.ي⁩", on screen "550 ر.ي / 500 ر.ي").
+        rule.expectTextIs(
+            "budget_spent_" + id,
+            formatMoney(spendA1 + spendA2 + spendB, shopCurrency) + " / " + formatMoney(budgetA + budgetB, shopCurrency),
+            "the shop card's spent-of-budgeted figure, in the shop's own rows",
+        )
+        rule.expectTextIs(
+            "budget_line_" + id + "_" + catA,
+            formatMoney(spendA1 + spendA2, shopCurrency) + " / " + formatMoney(budgetA, shopCurrency),
+            "the shop card's first line, in the shop's own category",
+            unmerged = true,
+        )
         shot("shop_budgets_card")
         // The drill-down behind the line, from the shop's cashbook: two entries and their total.
         click("budget_line_" + id + "_" + catA)
