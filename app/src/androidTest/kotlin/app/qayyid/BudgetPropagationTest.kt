@@ -58,6 +58,21 @@ class BudgetPropagationTest {
     private fun storeFor(mode: Mode) = BudgetStore(ctx, mode, AndroidKeyWrapper("qayyid_budget_wrap"))
 
     /**
+     * The currency these cases write in: the book's own when it has one, and the app's default switched on through the store
+     * when it does not. A fresh book offers no currency at all, and the cashbook refuses one the book does not offer - so the
+     * fixture goes through the same door the app uses and the code is read back from the book, never assumed.
+     */
+    private fun seedCurrency(qApp: QayyidApp, mode: Mode): String {
+        val store = qApp.store(mode, create = false)
+        store.snapshot().activeCurrencies().firstOrNull()?.let { return it }
+        val code = "YER"
+        store.setCurrencyEnabled(code, true, cashbookRecords = 0)
+        val after = qApp.store(mode, create = false).snapshot().activeCurrencies()
+        assertTrue("the book still offers no currency after switching " + code + " on: " + after, after.contains(code))
+        return code
+    }
+
+    /**
      * Pins D2: the shop book's budget warning and the shop book's collection reminder shared notification id 4101, so whichever posted second
      * replaced the other and the merchant lost one of them.
      *
@@ -65,10 +80,10 @@ class BudgetPropagationTest {
      * phone. Hardcoding 4100/4101 would pass again the day someone renumbers them and re-introduces the clash.
      */
     @Test fun aBudgetWarningInEachBookLeavesTwoNotifications() {
-        // The permission alone was not enough on the API 36 image: the app's notifications came up off, and the case could not
-        // say anything. The app op is the switch that image actually reads, so both are set here rather than the assertion
-        // being loosened - a case that skips itself when the phone is not ready proves nothing.
-        runCatching { shell("pm grant app.qayyed android.permission.POST_NOTIFICATIONS") }
+        // 'pm grant' through the shell is redirected on this image (the platform's own log says UiAutomation.grantRuntimePermission
+        // is the robust path, and the app's notifications stayed off under it). The grant goes through UiAutomation here, and the
+        // app op as well, rather than the assertion being loosened: a case that skips itself when the phone is not ready proves nothing.
+        runCatching { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission("app.qayyed", "android.permission.POST_NOTIFICATIONS") }
         runCatching { shell("appops set app.qayyed POST_NOTIFICATION allow") }
         val qApp = ctx as QayyidApp
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -80,9 +95,9 @@ class BudgetPropagationTest {
         if (!qApp.modeExists(Mode.BUSINESS)) { qApp.createMode(Mode.BUSINESS); madeBusiness = true }
         if (!qApp.modeExists(Mode.PERSONAL)) { qApp.createMode(Mode.PERSONAL); madePersonal = true }
         for (mode in listOf(Mode.PERSONAL, Mode.BUSINESS)) {
-            // A book nobody has used yet has no active currency, and the warning only needs one to write a row in: the
-            // app's own default is what a fresh book uses.
-            val currency = qApp.store(mode, create = false).snapshot().activeCurrencies().firstOrNull() ?: "YER"
+            // A book nobody has used yet offers no currency at all, and the cashbook refuses a code the book does not
+            // offer. It is switched on through the store the way the app does it, then read back.
+            val currency = seedCurrency(qApp, mode)
             val category = qApp.cashbookOf(mode).snapshot().categoriesFor(CashKind.EXPENSE).first()
             // 8,500 of 10,000 is eighty-five percent: one warning at eighty, in each book, on the same day.
             qApp.cashbookOf(mode).addEntry(CashKind.EXPENSE, category, currency, 8_500L, today, "بقالة")
@@ -111,7 +126,7 @@ class BudgetPropagationTest {
         val qApp = ctx as QayyidApp
         val mode = qApp.mode()
         val store = qApp.store()
-        val currency = store.snapshot().activeCurrencies().firstOrNull() ?: "YER"
+        val currency = seedCurrency(qApp, mode)
         val category = qApp.cashbookOf(mode).snapshot().categoriesFor(CashKind.EXPENSE).first()
         qApp.cashbookOf(mode).addEntry(CashKind.EXPENSE, category, currency, 4_000L, today, "بقالة")
         val saved = listOf(budget("restored", currency, category, 10_000L))
@@ -145,7 +160,7 @@ class BudgetPropagationTest {
         val qApp = ctx as QayyidApp
         val mode = qApp.mode()
         val store = qApp.store()
-        val currency = store.snapshot().activeCurrencies().firstOrNull() ?: "YER"
+        val currency = seedCurrency(qApp, mode)
         val category = qApp.cashbookOf(mode).snapshot().categoriesFor(CashKind.EXPENSE).first()
         qApp.cashbookOf(mode).addEntry(CashKind.EXPENSE, category, currency, 4_000L, today, "بقالة")
 
