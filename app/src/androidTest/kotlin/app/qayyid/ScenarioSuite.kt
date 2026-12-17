@@ -633,7 +633,9 @@ class ScenarioSuite {
                 debt(pid, 125_000, "2026-12-10")
                 cb().addEntry(CashKind.INCOME, "مبيعات", "YER", 70_000, "2026-12-12", "backup income")
                 // The lock is set BEFORE the backup, so the restore has a lock to preserve.
-                click("tab_4"); waitTag("menu_security"); click("menu_security"); waitTag("pin_enable")
+                // The More grid carries a budgets row in the shop now, so «security» can start below the fold: click() scrolls to the tag it
+                // is given, and waiting for the row before that would wait for a tile that is not composed yet.
+                click("tab_4"); click("menu_security"); waitTag("pin_enable")
                 click("pin_enable"); click("len_4"); click("len_next")
                 waitTag("pin_title"); pad("1234"); settle(); pad("1234")
                 waitTag("pin_saved"); shot("e1_pin_set"); back(); settle()

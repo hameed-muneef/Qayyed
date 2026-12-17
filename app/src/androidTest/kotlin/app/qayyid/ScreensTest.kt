@@ -347,13 +347,11 @@ class ScreensTest {
      * «الميزانيات» holds that slot there. Revealed rather than waited for - the row is not composed on the grid until it is scrolled to.
      */
     private fun openSearchTab() {
-        if (bookMode() == Mode.PERSONAL) {
-            clickTab(4); settle()
-            reveal("menu_search")
-            click("menu_search"); settle()
-        } else {
-            clickTab(3); settle()
-        }
+        // Both books reach search through the More grid now: «الميزانيات» holds slot 3 in the personal book AND in the shop, where the
+        // budgets are the shop's own. The row is revealed rather than waited for - it is a grid tile and is not composed until scrolled to.
+        clickTab(4); settle()
+        reveal("menu_search")
+        click("menu_search"); settle()
         waitTag("search_screen")
     }
 
@@ -365,7 +363,8 @@ class ScreensTest {
                 // rather than Home - which is why callers that need Home use backToHome() and not a single back.
                 waitTag("tab_4")
                 clickTab(4); settle()
-                waitTag("menu_search")
+                // Revealed, not waited for: the More grid's search row is a tile and is not composed until it is scrolled to.
+                reveal("menu_search")
                 click("menu_search"); settle()
                 waitTag("search_screen")
                 click(if (side == Side.RECEIVABLE) "search_role_customers" else "search_role_suppliers"); settle()
@@ -882,7 +881,7 @@ class ScreensTest {
      */
     private fun homeCardIntoView(tag: String) {
         fun note(why: String) = saveFile("home_card_" + tag + ".txt", (why + "\nstep=" + Step.name).toByteArray())
-        reveal(tag, HOME_TILES)
+        runCatching { reveal(tag, HOME_TILES) }
         if (!onScreen(tag)) {
             for (i in 0 until 4) {
                 rule.touchOnTag(HOME_TILES, Step.name) { swipeDown(startY = top + 120f, endY = bottom - 120f) }
