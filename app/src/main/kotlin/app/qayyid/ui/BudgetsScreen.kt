@@ -2,7 +2,6 @@ package app.qayyid.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -402,9 +401,53 @@ private fun BudgetDialog(
     // Which saved line the fields below are editing, or null when the next add is a new line.
     var editingLine by remember { mutableStateOf<Int?>(null) }
     var saving by remember { mutableStateOf(false) }
+    // Leaving with unsaved changes asks first, the way the entry form next door already does (audit round 2, 17 Dec 2026).
+    var confirmDiscard by remember { mutableStateOf(false) }
     val period = runCatching { Budgets.Period(start, end) }.getOrNull()
+    // The staged line is what the add row holds right now. It counts as a line: save commits it, so a sheet that looks complete never sits
+    // under a dead button (owner, 17 Dec 2026).
+    val stagedAmount = parseAmount(amount, currency)?.takeIf { it > 0 }
+    val stagedComplete = stagedAmount != null && category.isNotBlank()
+    // Untouched means the fields still hold what the dialog opened with, so leaving a dialog he only looked at does not ask anything.
+    val stagedUntouched = category == categories.firstOrNull().orEmpty() && amount.isBlank() && who.isBlank()
+    // A staged line whose category another line already has, while a different line is loaded for edit: replacing the loaded slot with it
+    // would leave two lines on one category and count that category's rows twice (audit round 2, 17 Dec 2026). Refused, never merged.
+    val stagedDuplicate = stagedComplete && lines.indices.any { i ->
+        val target = editingLine ?: lines.indexOfFirst { it.category == category.trim() }.takeIf { it >= 0 }
+        i != target && lines[i].category == category.trim()
+    }
+    // The currency is locked by a line as well as by spending: a line's amount is stored in the budget's own minor units, so switching the
+    // currency after a line exists rescales it by the ratio of the two currencies' decimals (audit round 2, 17 Dec 2026, and the owner's
+    // decision was to lock it rather than rescale it or warn about it).
+    val currencyLocked = hasSpending || lines.isNotEmpty()
+    // The save button's own condition, said in words, in the order the dialog asks for it. One place decides both, so the line under the
+    // button and the button cannot disagree, and no gate is silent.
+    val saveReason = when {
+        name.isBlank() -> S.budgetNeedName
+        period == null -> S.budgetNeedPeriod
+        stagedDuplicate -> S.budgetLineDuplicate
+        !stagedUntouched && category.isBlank() -> S.budgetNeedLineCategory
+        !stagedUntouched && stagedAmount == null -> S.budgetNeedLineAmount
+        lines.isEmpty() && !stagedComplete -> S.budgetNeedLine
+        else -> ""
+    }
+    // The lines a save writes: the list as it stands, plus the staged line when the fields hold a complete one. Save and «إضافة بند» share
+    // this, so the same fields cannot produce two different budgets depending on which one he pressed.
+    fun withStagedLine(base: List<Budgets.Line>): List<Budgets.Line> {
+        val a = stagedAmount ?: return base
+        if (category.isBlank()) return base
+        val cat = category.trim()
+        val at = editingLine ?: base.indexOfFirst { it.category == cat }.takeIf { it >= 0 }
+        val replacing = at != null && at in base.indices
+        val updated = Budgets.Line(cat, a, who.trim(), if (replacing) base[at!!].partyId else null)
+        return if (replacing) base.toMutableList().also { it[at!!] = updated } else base + updated
+    }
+    val savedLines = existing?.lines ?: emptyList()
+    val dirty = name != (existing?.name ?: "") || lines != savedLines || !stagedUntouched ||
+        start != (existing?.period?.start ?: Budgets.monthOf(today).start) || end != (existing?.period?.end ?: Budgets.monthOf(today).end)
+    val askDismiss: () -> Unit = { if (dirty) confirmDiscard = true else onDismiss() }
     QayyidDialog(
-        onDismiss = onDismiss,
+        onDismiss = askDismiss,
         title = if (existing == null) S.budgetNew else S.budgetEdit,
         content = {
             // The sheet scrolls: the fields, the saved lines, the add row and its confirmation do not all fit a 320x640 window
@@ -412,20 +455,29 @@ private fun BudgetDialog(
             // app never saw it, and the confirmation's clipped bounds were empty). Scrolling keeps every control reachable.
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it; bad = false }, label = { Text(S.budgetName) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_name"))
-                if (hasSpending) {
-                    Text(S.budgetCurrencyLocked, color = LocalTokens.current.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("budget_currency_locked"))
+                if (currencyLocked) {
+                    // Two reasons, said apart: spending counted against the budget, or a line already on it whose amount is stored in this
+                    // currency's minor units.
+                    Text(
+                        if (hasSpending) S.budgetCurrencyLocked else S.budgetCurrencyLockedLines,
+                        color = LocalTokens.current.textSecondary, fontSize = 12.sp,
+                        modifier = Modifier.testTag("budget_currency_locked"),
+                    )
                 } else if (currencies.size > 1) {
-                    // The list is every currency the app offers now, so the chips scroll sideways: a plain Row of seventy-one chips
-                    // widened the dialog until the save button was laid out off-screen and untappable (run 49959288965, the save was
-                    // reported disabled with two lines already in the list).
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        // The full Arabic name, not the code: «ريال يمني» reads, «YER» is a puzzle (owner, 17 Dec 2026). The code stays
-                        // the value that is stored; only the label changes.
-                        for (c in currencies) FilterChip(selected = c == currency, onClick = { currency = c }, label = { Text(app.qayyid.S.currencyName(c)) }, modifier = Modifier.testTag("budget_cur_" + c))
-                    }
+                    // One field that opens a vertical list, not a strip of chips (owner's call, 17 Dec 2026): the seventy-one chips scrolling
+                    // sideways were the objection, and this is the control the app already uses for a currency on the entry form, the
+                    // statement and the cashbook bar. The list is Currencies.offeredFor, so he meets one order everywhere.
+                    // The rows keep the per-currency tags the chips had (budget_cur_<CODE>), so a case that picked a currency only has to
+                    // open the field first.
+                    CurrencyDropdown(
+                        codes = currencies,
+                        selected = currency,
+                        onSelect = { currency = it },
+                        fieldTag = "budget_cur_field",
+                        itemTag = { "budget_cur_" + it },
+                        fillWidth = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(start, { start = it }, label = { Text(S.budgetFrom) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_from"))
@@ -474,7 +526,11 @@ private fun BudgetDialog(
                 TextButton(
                     onClick = {
                         val a = parseAmount(amount, currency)
-                        if (a != null && a > 0 && category.isNotBlank()) {
+                        // The line under the fields already says why a duplicate category cannot go in, so the press does nothing but
+                        // clear the amount error.
+                        if (stagedDuplicate) {
+                            bad = false
+                        } else if (a != null && a > 0 && category.isNotBlank()) {
                             val cat = category.trim()
                             // One line per category inside a budget: a category already in the list is edited, never appended, so the
                             // card's per-line tags (budget_line_<id>_<category>) stay unambiguous and two lines cannot describe the same
@@ -500,22 +556,52 @@ private fun BudgetDialog(
                     color = LocalTokens.current.teal, fontSize = 12.sp, modifier = Modifier.testTag("budget_line_saved"),
                 )
                 if (bad) Text(S.errAmount, color = LocalTokens.current.rust, fontSize = 12.sp)
+                if (stagedDuplicate) Text(
+                    S.budgetLineDuplicate,
+                    color = LocalTokens.current.rust, fontSize = 12.sp,
+                    modifier = Modifier.testTag("budget_line_duplicate"),
+                )
                 if (saveFailed) Text(S.budgetSaveFailed, color = LocalTokens.current.rust, fontSize = 12.sp, modifier = Modifier.testTag("budget_save_failed"))
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = !saving && name.isNotBlank() && currency.isNotBlank() && period != null && lines.isNotEmpty(),
-                onClick = {
-                    if (period != null && !saving) {
-                        // The dialog stays until the save comes back: it closes on true, and on false it stays with the reason in it.
-                        saving = true
-                        onSave(name.trim(), currency, period, lines) { ok -> saving = false; if (!ok) bad = false }
-                    }
-                },
-                modifier = Modifier.testTag("budget_save"),
-            ) { Text(S.save) }
+            // The button and, under it, the one thing that is missing while it is not live. Nothing is drawn once it is live, so the line
+            // never argues with a button that works.
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(
+                    enabled = saveReason.isEmpty() && !saving,
+                    onClick = {
+                        if (period != null && !saving) {
+                            // The dialog stays until the save comes back: it closes on true, and on false it stays with the reason in it.
+                            saving = true
+                            // A complete line still sitting in the fields is committed, not dropped: pressing save on a sheet that looks
+                            // complete must produce that line (owner, 17 Dec 2026). A staged edit is committed the same way.
+                            val committed = withStagedLine(lines)
+                            lines = committed
+                            onSave(name.trim(), currency, period, committed) { ok -> saving = false; if (!ok) bad = false }
+                        }
+                    },
+                    modifier = Modifier.testTag("budget_save"),
+                ) { Text(S.save) }
+                if (saveReason.isNotEmpty()) Text(
+                    saveReason,
+                    color = LocalTokens.current.rust, fontSize = 12.sp,
+                    modifier = Modifier.testTag("budget_save_reason").padding(end = 8.dp),
+                )
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("budget_cancel")) { Text(S.back) } },
+        dismissButton = { TextButton(onClick = askDismiss, modifier = Modifier.testTag("budget_cancel")) { Text(S.back) } },
+    )
+    // The discard question, over the sheet: the entry form next door already asks before it throws a typed line away.
+    if (confirmDiscard) QayyidDialog(
+        onDismiss = { confirmDiscard = false },
+        title = S.budgetDiscardAsk,
+        content = {},
+        confirmButton = {
+            TextButton(onClick = { confirmDiscard = false; onDismiss() }, modifier = Modifier.testTag("budget_discard_confirm")) { Text(S.budgetDiscard) }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmDiscard = false }, modifier = Modifier.testTag("budget_discard_cancel")) { Text(S.budgetKeepEditing) }
+        },
     )
 }

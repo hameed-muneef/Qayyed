@@ -114,6 +114,12 @@ class BudgetsWalkTest {
         rule.tapTag(tag, "budgets"); settle()
     }
 
+    /** Leaves the budget sheet: it asks before it throws unsaved fields away, so the question is answered here, not by every case. */
+    private fun cancelBudgetSheet() {
+        click("budget_cancel")
+        if (hasSafe("budget_discard_confirm")) { click("budget_discard_confirm"); settle() }
+    }
+
     private fun type(tag: String, text: String) { waitTag(tag); rule.typeTag(tag, text, "budgets"); settle() }
 
     private fun clearAndType(tag: String, text: String) { waitTag(tag); rule.clearTag(tag, "budgets"); rule.typeTag(tag, text, "budgets"); settle() }
@@ -750,8 +756,8 @@ class BudgetsWalkTest {
      *
      * What this proves that nothing else does: that a budget counts only its own currency's rows. The same heading carries a row in each
      * currency, so a budget that counted both would show the sum and this case would catch it. It also proves the second currency can be
-     * opens on a currency the shop trades in - the book's own display currency - rather than that a chip was tapped: the chips are a row of
-     * every currency in the table and this case deliberately does not scroll through them.
+     * opens on a currency the shop trades in - the book's own display currency - rather than that a currency was picked in the list: the
+     * list is every currency the table offers and this case deliberately does not scroll through it.
      */
     @Test fun aShopBudgetCountsOnlyItsOwnCurrency() {
         deviceShape("shopcur")
@@ -770,8 +776,8 @@ class BudgetsWalkTest {
         val inSecond = 20_000L
         qApp.cashbook.addEntry(CashKind.EXPENSE, cat, first, inFirst, today, "بضاعة")
         qApp.cashbook.addEntry(CashKind.EXPENSE, cat, second, inSecond, today, "بضاعة")
-        // The book's display currency, so the budget dialog opens on it: the chips are a sideways-scrolling row of every currency the table
-        // offers, and a case that had to scroll to one would be testing the scroll rather than the budget.
+        // The book's display currency, so the budget dialog opens on it: the field's list starts with the book's own currency, and a case
+        // that had to scroll to one would be testing the scroll rather than the budget.
         qApp.store().setFxBase(second)
         check(qApp.store().snapshot().displayBase == second) { "the book's display currency did not take: " + qApp.store().snapshot().displayBase }
         relaunch()
@@ -786,18 +792,20 @@ class BudgetsWalkTest {
     /**
      * One budget through the dialog, with any number of lines, in a named currency.
      *
-     * The currency is chosen only when the dialog offers a chip for it: a book with one currency has no chips, and clicking a tag that is not
-     * there is how a case fails for a reason that has nothing to do with the product.
+     * The currency is chosen only when the case asks for it: the dialog's currency is one field that opens a vertical list (owner's call,
+     * 17 Dec 2026), so a pick is two taps, and a case that is not about choosing should not spend them.
      */
     private fun createBudgetIn(currency: String, lines: List<Triple<String, Long, String>>, selectCurrency: Boolean = true): String {
         click("budget_new")
         waitTag("budget_name")
         type("budget_name", budgetName)
-        // Only when the dialog did not already open on this currency: the chips scroll sideways and most of them are off screen, so a tap is
-        // for the case that is about choosing, not for every case that happens to have a currency.
+        // Only when the dialog did not already open on this currency: opening the field and pressing a row is two taps, and they are for
+        // the case that is about choosing, not for every case that happens to have a currency.
         if (selectCurrency) {
+            click("budget_cur_field")
+            waitTag("budget_cur_field_menu")
             check(has("budget_cur_" + currency)) {
-                "this case means to choose " + currency + " in the dialog and there is no chip for it, so the budget would be created in whatever the dialog opened on"
+                "this case means to choose " + currency + " in the dialog and the field does not offer it, so the budget would be created in whatever the dialog opened on"
             }
             click("budget_cur_" + currency); settle()
         }
@@ -837,7 +845,7 @@ class BudgetsWalkTest {
      * What this proves that nothing else does: that an edit replaces the budget instead of adding a second one, that the figures are
      * recomputed against the same cashbook rows rather than carried over, and that the currency is gone from the dialog with its reason
      * once the budget has spending - the rule is the card's own spent figure, not "a budget exists", so the case seeds real rows and
-     * then checks both halves: chips gone and the lock line saying why.
+     * then checks both halves: the currency field gone and the lock line saying why.
      *
      * The period is extended a month, and the seeded rows are dated today, so they stay inside it: the point of that step is that the
      * period is editable at all, not that the figures move.
@@ -848,8 +856,8 @@ class BudgetsWalkTest {
         val qApp = ctx as QayyidApp
         check(qApp.mode() == app.qayyid.data.Mode.PERSONAL) { "this case is about the personal book, and the book open is " + qApp.mode().key }
         val currency = qApp.store().snapshot().activeCurrencies().first()
-        // A second currency, so "the chips are gone" means the lock and not a book that had one currency all along: the control step below
-        // opens the new-budget dialog and sees a chip, which is what makes the edit's missing chip evidence of anything.
+        // A second currency, so "the field is gone" means the lock and not a book that had one currency all along: the control step below
+        // opens the new-budget dialog and picks a currency, which is what makes the edit's missing field evidence of anything.
         val second = qApp.store().snapshot().currencies.firstOrNull { it != currency }
         if (second != null) {
             val res = qApp.store().setCurrencyEnabled(second, true, qApp.cashbook.snapshot().entries.size)
@@ -867,13 +875,16 @@ class BudgetsWalkTest {
         val id = createBudgetIn(currency, listOf(Triple(catA, budgetedA, ""), Triple(catB, budgetedB, "")))
         rule.expectTextIs("budget_spent_" + id, formatMoney(spentA + spentB, currency) + " / " + formatMoney(budgetedA + budgetedB, currency), "the card before the edit")
 
-        // The control: a NEW budget's dialog offers the currencies, because nothing is counted against it yet.
+        // The control: a NEW budget's dialog offers the currency, because nothing is counted against it yet.
         if (second != null) {
             click("budget_new")
             waitTag("budget_name")
-            rule.expectTagShown("budget_cur_" + currency, "a new budget's dialog does not offer the currencies, so this case cannot tell a locked currency from a book with one currency")
-            click("budget_cancel")
-            settle()
+            rule.expectTagShown("budget_cur_field", "a new budget's dialog offers no currency at all, so this case cannot tell a locked currency from a book with one currency")
+            // And the field really opens a list with this book's currency in it: a field drawn with nothing behind it would pass the line above.
+            click("budget_cur_field")
+            waitTag("budget_cur_" + currency)
+            click("budget_cur_" + currency); settle()
+            cancelBudgetSheet()
         }
 
         // The edit opens from the saved budget's own card, prefilled with what is stored.
@@ -883,9 +894,9 @@ class BudgetsWalkTest {
         // The field's value is EditableText, which textsUnder does not collect - it reads Text items only, so it saw the label
         // «اسم الميزانية» and nothing else. expectTextContains reads both lists, which is the read this check needs.
         rule.expectTextContains("budget_name", budgetName, "the edit dialog does not open with the saved name")
-        // The currency: no chips, and the lock line says why. Both halves, because a missing chip alone could be an empty currency list.
-        check(!has("budget_cur_" + currency)) { "the currency chip is still drawn on a budget that already has spending counted against it" }
-        rule.expectTagShown(currencyLockedTag, "a budget with spending has no currency chips and no line saying why the currency cannot change")
+        // The currency: no field, and the lock line says why. Both halves, because a missing field alone could be an empty currency list.
+        check(!has("budget_cur_field")) { "the currency field is still drawn on a budget that already has spending counted against it" }
+        rule.expectTagShown(currencyLockedTag, "a budget with spending has no currency field and no line saying why the currency cannot change")
         rule.expectTextContains(currencyLockedTag, currencyLockedText, "the locked currency's reason")
 
         // Rename, extend the period a month, add a third line, change an existing line's amount, and remove a line - the four things he
@@ -1014,8 +1025,7 @@ class BudgetsWalkTest {
             rule.expectTagShown("budget_name", "the sheet closed after a save that could not have succeeded")
             rule.expectEnabled("budget_save", "the save button is disabled after a failed save, so there is no way to try again")
             shot("save_failed")
-            click("budget_cancel")
-            settle()
+            cancelBudgetSheet()
         } finally {
             dir.setWritable(true)
         }
@@ -1026,16 +1036,16 @@ class BudgetsWalkTest {
     }
 
     /**
-     * The other direction of the currency lock: a saved budget with nothing counted against it keeps its currency editable, and changing it
-     * re-points the budget at another currency's rows.
+     * The other direction of the currency lock: a saved budget with nothing counted against it is still locked once it has a line, and the
+     * lock says which of the two reasons applies.
      *
-     * Why this exists. aBudgetEditedAfterItHasSpending proves a budget WITH spending locks, and its control is a brand-new budget that never had
-     * any - so a rule that locked every saved budget would pass it unchanged. This is the case that would go red on that rule: a budget saved
-     * last month with nothing spent in its period must still show its currency chips, and switching the currency must move its figures onto the
-     * other currency's rows. The fixture makes that visible in money, not only in a label: the budget's heading has a row in the second currency
-     * and none in the first, so before the switch it reads nothing spent and after it reads that row.
+     * Why this exists. aBudgetEditedAfterItHasSpending proves a budget WITH spending locks, and says so with the spending reason - so a rule
+     * that locked every saved budget would pass it unchanged. This is the other reason: nothing spent in the budget's own currency, one line
+     * on it, and the currency still locked. A line's amount is stored in the budget's own minor units, so switching the currency would
+     * rescale it by the ratio of the two currencies' decimals - 1,000.00 YER reading as 100.000 KWD - which is why the owner's decision is
+     * to lock it rather than rescale it or warn about it (audit round 2, 17 Dec 2026).
      */
-    @Test fun aSavedBudgetWithNoSpendingKeepsItsCurrencyEditable() {
+    @Test fun aSavedBudgetWithNoSpendingStillLocksItsCurrencyOnceItHasALine() {
         deviceShape("unlocked")
         freshPersonalBook()
         val qApp = ctx as QayyidApp
@@ -1046,44 +1056,131 @@ class BudgetsWalkTest {
         val enabled = qApp.store().setCurrencyEnabled(second, true, qApp.cashbook.snapshot().entries.size)
         check(enabled is app.qayyid.domain.Result.Ok) { "the second currency (" + second + ") could not be enabled: " + enabled }
         val offered = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE)
-        check(offered.size >= 2) { "the personal cashbook offers " + offered.size + " expense categories, so the fixture needs two: " + offered }
-        val otherCat = offered[0]      // rows in the first currency only: it keeps the book trading, and is not the budget's heading
-        val budgetCat = offered[1]     // the budget's heading: a row in the second currency only
-        val inFirst = 40_000L
+        check(offered.isNotEmpty()) { "the personal cashbook offers no expense category: " + offered }
+        val budgetCat = offered[0]
+        // The only row is in the second currency, so nothing is counted against a budget kept in the first one.
         val inSecond = 12_000L
-        qApp.cashbook.addEntry(CashKind.EXPENSE, otherCat, first, inFirst, today, "بقالة")
         qApp.cashbook.addEntry(CashKind.EXPENSE, budgetCat, second, inSecond, today, "إيجار")
         relaunch()
         walkToBudgets()
         val budgeted = 30_000L
-        // Created in the first currency: nothing is spent on its heading in that currency, so it must not be locked.
         val id = createBudgetIn(first, listOf(Triple(budgetCat, budgeted, "")), selectCurrency = false)
-        rule.expectTextIs("budget_spent_" + id, formatMoney(0L, first) + " / " + formatMoney(budgeted, first), "a budget with nothing spent on its heading")
-
-        // The second currency becomes the book's display currency, so its chip is the first in the sheet's row and needs no scrolling to
-        // reach - the case is about the currency change, not about the scroll.
-        qApp.store().setFxBase(second)
-        check(qApp.store().snapshot().displayBase == second) { "the book's display currency did not take: " + qApp.store().snapshot().displayBase }
-        relaunch()
-        walkToBudgets()
+        rule.expectTextIs("budget_spent_" + id, formatMoney(0L, first) + " / " + formatMoney(budgeted, first), "a budget with nothing spent in its own currency")
         waitTag(editTagPrefix + id)
         click(editTagPrefix + id)
         waitTag("budget_name")
-        // The lock's other direction: no spending on this budget, so the chips are still here and the lock line is not.
-        check(!has(currencyLockedTag)) { "a saved budget with nothing counted against it shows the currency lock, so the rule locks every saved budget" }
-        // Exists, not displayed: the chips are a sideways row of every currency in the table, and the budget's own currency sits wherever
-        // the shared order puts it - asking whether it is visible would make this case about the scroll rather than about the lock. The chip
-        // that is pressed below is the book's display currency, which is first in that order and therefore on screen.
-        rule.expectTagExists("budget_cur_" + first, "a budget with no spending cannot change its currency: the chips are gone")
-        click("budget_cur_" + second)
+        // Nothing spent, one line: the currency is locked, and the lock says it is the line and not the spending.
+        check(!has("budget_cur_field")) { "the currency field is still drawn on a budget that has a line, so its amounts could be rescaled" }
+        rule.expectTagShown(currencyLockedTag, "a budget with a line has no currency field and no line saying why the currency cannot change")
+        rule.expectTextContains(currencyLockedTag, app.qayyid.S.budgetCurrencyLockedLines, "the locked currency's reason when it is the line that locks it")
+        shot("currency_locked_by_line")
+        cancelBudgetSheet()
+        // The card still reads the same amount in the same currency: nothing was rescaled behind his back.
+        rule.expectTextIs("budget_line_" + id + "_" + budgetCat, formatMoney(0L, first) + " / " + formatMoney(budgeted, first), "the line's figure after the sheet was closed", unmerged = true)
+    }
+
+    /**
+     * The save button says why it is not live yet, and takes the line that is sitting in the fields.
+     *
+     * He pressed save with a complete line typed into the dialog's add row and the button was dead and silent, so the app read as broken
+     * (owner, 17 Dec 2026). Two things had to change and both are asserted here: no gate is silent - the line under the button names the
+     * one thing missing and changes as the fields change - and a complete line in the fields is committed by save instead of dropped.
+     */
+    @Test fun theSaveButtonSaysWhatIsMissingAndTakesTheLineInTheFields() {
+        deviceShape("savereason")
+        freshPersonalBook()
+        walkToBudgets()
+        click("budget_new")
+        waitTag("budget_name")
+        rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedName, "the empty dialog's reason for a dead save button")
+        type("budget_name", budgetName)
+        settle()
+        rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedLine, "the reason once the name is typed and no line is in the list")
+        // A category with no amount: the sheet names the half of the line that is missing rather than sitting silent.
+        clearAndType("budget_line_category", "إيجار")
+        clearAndType("budget_line_amount", "")
+        settle()
+        rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedLineAmount, "the reason with a category and no amount")
+        shot("save_reason_no_amount")
+        // The state he was in: a complete line in the fields, never pressed into the list. Save takes it now.
+        clearAndType("budget_line_amount", "1000")
+        settle()
+        check(!has("budget_save_reason")) { "the reason line is still drawn with a complete line in the fields, so it argues with a button that works" }
+        rule.expectEnabled("budget_save", "save is disabled over a complete line in the fields, which is the dead button he reported")
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        // And the line in the fields is in the saved budget: save committed it, it did not quietly drop it.
+        waitTag(editTagPrefix + id)
+        click(editTagPrefix + id)
+        waitTag("budget_name")
+        rule.expectTagExists("budget_line_edit_إيجار", "the line that was in the fields when save was pressed is not in the saved budget")
+        shot("save_reason_committed")
+    }
+
+    /**
+     * A staged edit is saved, and a staged line that would double a category is refused instead of merged.
+     *
+     * Two ways the sheet could lose or invent money (audit round 2, 17 Dec 2026). Save used to drop an edit that was loaded but never
+     * pressed into the list, so a changed amount was silently the old one; and an edited line could be given a category another line
+     * already had, after which that category's cashbook rows were counted twice. The figures are asserted on the card, which is what a
+     * person reads.
+     */
+    @Test fun aStagedEditIsSavedAndADuplicateCategoryIsRefused() {
+        deviceShape("staged")
+        freshPersonalBook()
+        val qApp = ctx as QayyidApp
+        val currency = qApp.store().snapshot().activeCurrencies().first()
+        val offered = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE)
+        check(offered.size >= 2) { "the personal cashbook offers " + offered.size + " expense categories, so this case needs two: " + offered }
+        val catA = offered[0]; val catB = offered[1]
+        val spentA = 10_000L
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catA, currency, spentA, today, "بقالة")
+        relaunch()
+        walkToBudgets()
+        val budgetedA = 30_000L; val budgetedB = 20_000L
+        val id = createBudgetIn(currency, listOf(Triple(catA, budgetedA, ""), Triple(catB, budgetedB, "")), selectCurrency = false)
+        // 1. A staged edit: load a line, change its amount, press save without pressing «إضافة بند».
+        waitTag(editTagPrefix + id)
+        click(editTagPrefix + id)
+        waitTag("budget_name")
+        click("budget_line_edit_" + catA)
+        settle()
+        clearAndType("budget_line_amount", major(budgetedA + 5_000L, currency))
         settle()
         click("budget_save")
         rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
         settle()
-        // The same budget, the same heading, now measured against the second currency's rows: the figure moves because the money it counts moved,
-        // which is what "re-points the budget" means.
-        rule.expectTextIs("budget_spent_" + id, formatMoney(inSecond, second) + " / " + formatMoney(budgeted, second), "the budget after the currency change")
-        shot("currency_changed")
+        rule.expectTextIs(
+            "budget_line_" + id + "_" + catA,
+            formatMoney(spentA, currency) + " / " + formatMoney(budgetedA + 5_000L, currency),
+            "the amount changed in the fields was not saved by save", unmerged = true,
+        )
+        shot("staged_edit_saved")
+        // 2. A duplicate category: load the first line, type the second line's category, press «إضافة بند». Refused, and the list keeps
+        //    one line per category.
+        waitTag(editTagPrefix + id)
+        click(editTagPrefix + id)
+        waitTag("budget_name")
+        click("budget_line_edit_" + catA)
+        settle()
+        clearAndType("budget_line_category", catB)
+        settle()
+        rule.expectTagExists("budget_line_duplicate", "a line whose category another line already has is not refused with a reason")
+        click("budget_line_add")
+        settle()
+        val edits = listOf(catA, catB).map { c -> c to rule.onAllNodesWithTag("budget_line_edit_" + c).fetchSemanticsNodes().size }
+        check(edits.all { it.second == 1 }) {
+            "after the refused duplicate the sheet holds " + edits + ", so the duplicate either replaced the loaded line or was appended"
+        }
+        cancelBudgetSheet()
+        rule.expectTextIs(
+            "budget_line_" + id + "_" + catA,
+            formatMoney(spentA, currency) + " / " + formatMoney(budgetedA + 5_000L, currency),
+            "the saved amount after the refused duplicate and the discard", unmerged = true,
+        )
+        shot("duplicate_refused")
     }
 
     /** The same bar at font scale 2.0, where a longer label than the one it replaced is exactly what clips. */

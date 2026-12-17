@@ -1080,6 +1080,25 @@ object S {
     /** Shown in place of the currency chips once a budget has spending counted against it, so a saved figure cannot be re-pointed. */
     const val budgetCurrencyLocked = "العملة لا تتغير بعد أن يُحسب للميزانية إنفاق. احذف الميزانية وأنشئها بالعملة التي تريد."
     const val budgetEditHint = "عدّل الاسم أو الفترة أو البنود، ثم احفظ."
+    // Why the save button is not live yet, in the order the dialog asks for it. A dead button with no reason is what made him think the app
+    // was broken (owner, 17 Dec 2026): the line sits under the button and changes as the fields change. Composed by the agent, to be reworded.
+    const val budgetNeedName = "اكتب اسم الميزانية أولًا."
+    const val budgetNeedPeriod = "راجع تاريخي البداية والنهاية."
+    const val budgetNeedLine = "أضف البند أولاً"
+    const val budgetNeedLineCategory = "اكتب تصنيف البند أولًا."
+    const val budgetNeedLineAmount = "اكتب مبلغًا للبند أولًا."
+    const val budgetLineDuplicate = "هذا التصنيف موجود في الميزانية. عدّل بنده بدل إضافة ثانٍ."
+    // The currency is locked by a line as well as by spending: a line's amount is stored in the budget's own minor units, so switching the
+    // currency would rescale it by the ratio of the two currencies' decimals (audit round 2, 17 Dec 2026).
+    const val budgetCurrencyLockedLines = "العملة لا تتغير بعد إضافة بند. احذف البنود ثم غيّرها."
+    // A budget in a currency the cashbook has no rows in this period: nothing could be counted, so it must not say "0 spent, not started".
+    const val budgetNoRowsInCurrency = "لا توجد حركات بهذه العملة في هذه الفترة."
+    // A line whose category has no rows behind it: the match is exact and the category is free text, so this is also what a typo looks like.
+    const val budgetLineNoRows = "لا حركات في هذا التصنيف"
+    // Leaving the sheet with unsaved changes, which the entry form next door already asks about.
+    const val budgetDiscardAsk = "تُلغى التعديلات غير المحفوظة؟"
+    const val budgetDiscard = "إلغاء التعديلات"
+    const val budgetKeepEditing = "متابعة التعديل"
     // ---- the budget warning, as a notification ----
     const val budgetAlertChannel = "تحذير الميزانية"
     const val budgetAlertTitle = "تحذير الميزانية"
