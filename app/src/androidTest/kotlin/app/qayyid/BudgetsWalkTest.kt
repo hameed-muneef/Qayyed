@@ -1126,6 +1126,9 @@ class BudgetsWalkTest {
         val pid = (party as app.qayyid.domain.Result.Ok).value
         // Aged money in both currencies: the aging card draws a field only when the book holds more than one, and the wallet one only
         // when the customer owes in more than one.
+        // An empty book's Home is the «أضف أول شخص» state, not the tile grid: one cashbook row is what makes it the Home a person
+        // with anything in the book sees (run 49845138985, and the comment on theHomeTileAndTheBottomBarBothOpenTheBudgets).
+        qApp.cashbook.addEntry(CashKind.EXPENSE, qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE).first(), first, 1_000L, today, "بقالة")
         val aged = java.time.LocalDate.parse(today).minusDays(40).toString()
         for ((cur, amount) in listOf(first to 50_000L, second to 30_000L)) {
             val added = qApp.store().addDebt(pid, app.qayyid.domain.Side.RECEIVABLE, cur, amount, null, aged)
