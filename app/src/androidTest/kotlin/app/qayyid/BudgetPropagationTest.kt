@@ -31,12 +31,19 @@ class BudgetPropagationTest {
     private val period: Budgets.Period get() = Budgets.monthOf(today)
     /** Whether this run made the shop book, so cleanup can take it away again and leave the device as it found it. */
     private var madeBusiness = false
+    /** The personal book, when this case had to make it: removed again so the device is left as it was found. */
+    private var madePersonal = false
 
     @After fun cleanUp() {
         val qApp = ctx as QayyidApp
         runCatching { (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll() }
         runCatching { BudgetStore(qApp, Mode.PERSONAL, AndroidKeyWrapper("qayyid_budget_wrap")).save(emptyList()) }
         runCatching { BudgetStore(qApp, Mode.BUSINESS, AndroidKeyWrapper("qayyid_budget_wrap")).save(emptyList()) }
+        if (madePersonal) {
+            runCatching { qApp.closeForSwap(Mode.PERSONAL) }
+            runCatching { ctx.deleteDatabase(Mode.PERSONAL.slot.db) }
+            madePersonal = false
+        }
         if (madeBusiness) {
             // A book this case made is a book this case removes: the next case on this device expects the books it seeds itself.
             runCatching { qApp.closeForSwap(Mode.BUSINESS) }
@@ -68,10 +75,14 @@ class BudgetPropagationTest {
         nm.cancelAll()
         assertTrue("notifications are off for the app, so this case cannot say anything about two of them", nm.areNotificationsEnabled())
 
-        // Both books must exist for the warning to run for both: the shop one is made here if it is not there yet.
+        // Both books must exist for the warning to run for both, and a phone that has never opened one of them has no
+        // database for it at all: the case makes what it needs and takes it away again in the cleanup.
         if (!qApp.modeExists(Mode.BUSINESS)) { qApp.createMode(Mode.BUSINESS); madeBusiness = true }
+        if (!qApp.modeExists(Mode.PERSONAL)) { qApp.createMode(Mode.PERSONAL); madePersonal = true }
         for (mode in listOf(Mode.PERSONAL, Mode.BUSINESS)) {
-            val currency = qApp.store(mode, create = false).snapshot().activeCurrencies().first()
+            // A book nobody has used yet has no active currency, and the warning only needs one to write a row in: the
+            // app's own default is what a fresh book uses.
+            val currency = qApp.store(mode, create = false).snapshot().activeCurrencies().firstOrNull() ?: "YER"
             val category = qApp.cashbookOf(mode).snapshot().categoriesFor(CashKind.EXPENSE).first()
             // 8,500 of 10,000 is eighty-five percent: one warning at eighty, in each book, on the same day.
             qApp.cashbookOf(mode).addEntry(CashKind.EXPENSE, category, currency, 8_500L, today, "بقالة")
@@ -100,7 +111,7 @@ class BudgetPropagationTest {
         val qApp = ctx as QayyidApp
         val mode = qApp.mode()
         val store = qApp.store()
-        val currency = store.snapshot().activeCurrencies().first()
+        val currency = store.snapshot().activeCurrencies().firstOrNull() ?: "YER"
         val category = qApp.cashbookOf(mode).snapshot().categoriesFor(CashKind.EXPENSE).first()
         qApp.cashbookOf(mode).addEntry(CashKind.EXPENSE, category, currency, 4_000L, today, "بقالة")
         val saved = listOf(budget("restored", currency, category, 10_000L))
@@ -134,7 +145,7 @@ class BudgetPropagationTest {
         val qApp = ctx as QayyidApp
         val mode = qApp.mode()
         val store = qApp.store()
-        val currency = store.snapshot().activeCurrencies().first()
+        val currency = store.snapshot().activeCurrencies().firstOrNull() ?: "YER"
         val category = qApp.cashbookOf(mode).snapshot().categoriesFor(CashKind.EXPENSE).first()
         qApp.cashbookOf(mode).addEntry(CashKind.EXPENSE, category, currency, 4_000L, today, "بقالة")
 
