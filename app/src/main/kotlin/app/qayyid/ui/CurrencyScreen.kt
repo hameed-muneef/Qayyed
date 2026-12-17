@@ -60,7 +60,9 @@ fun CurrenciesScreen(
     // What this screen manages: the currencies the book holds, the ones that still carry records, and the three it cannot switch off. It
     // listed the whole catalog, which made enabling a currency an accident of scrolling rather than the visible action «إضافة عملة» is
     // (Fateh's review and audit round 2, 17 Dec 2026).
-    val managed = (snap.currencies + records.filter { it.value > 0 }.keys + listOf(display, default, country)).filter { it.isNotEmpty() }.distinct()
+    // Only codes the book actually holds, plus any that still carry records. The country and default currencies are not added on their own:
+    // when the book does not hold one, adding it here would show it as a managed row and in the add list at the same time (audit, 17 Dec 2026).
+    val managed = (snap.currencies + records.filter { it.value > 0 }.keys).filter { it.isNotEmpty() }.distinct()
     // In the shared order, not a second one built here.
     val codes = currencyOrder(managed, snap.currencyUsage)
     // Nothing is gated and no purchase wording appears here: every currency the table knows can be added to any book, with

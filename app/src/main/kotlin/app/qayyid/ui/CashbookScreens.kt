@@ -2554,7 +2554,14 @@ fun AddCashEntryScreen(
     // CashbookAggregator.currencies): the book's own currencies, the cashbook's own entry currencies, the enabled codes and USD. It used to
     // offer the whole catalog, so a code the store refuses was a dead end with a generic retry error (Fateh's review, 17 Dec 2026). The
     // order is the shared CurrencyOrder, so the form still opens on the head of that list and not on whatever this book displays in.
-    val curs = remember(ledger, cash) { app.qayyid.data.CashbookAggregator.currencies(ledger, cash).filter { it.isNotEmpty() } }
+    // The accepted set (what CashbookStore validates against) in the owner's picker order, which is the order the ledger entry form and the
+    // budget dialog use - two orders on two forms he uses side by side was his own complaint (17 Dec 2026). A code the table does not know
+    // can arrive in a restored book, is accepted by the store, and offeredFor does not carry it, so it is appended rather than dropped.
+    val curs = remember(ledger, cash) {
+        val accepted = app.qayyid.data.CashbookAggregator.currencies(ledger, cash).filter { it.isNotEmpty() }
+        val offered = app.qayyid.domain.Currencies.offeredFor(ledger.displayBase).filter { it in accepted }
+        offered + accepted.filter { it !in offered }
+    }
     if (curs.isEmpty()) {
         // A book with no currency has nothing to record in: say so and go back, never throw on a money screen.
         Column(Modifier.fillMaxSize().background(LocalTokens.current.bg)) {
@@ -2564,7 +2571,9 @@ fun AddCashEntryScreen(
     }
     // The currency and the date decide what the amount MEANS: a restored form that fell back to the first currency would save
     // the merchant's figure in a currency he did not choose. Both are part of the draft.
-    var cur by rememberSaveable(curs) { mutableStateOf(curs.first()) }
+    // The default selection is what it always was - the head of CurrencyOrder's order among the accepted set - not simply the first row of a
+    // list that now leads with the display currency.
+    var cur by rememberSaveable(curs) { mutableStateOf(app.qayyid.domain.CurrencyOrder.of(curs).first()) }
     // The typed amount survives a recreate (font size, dark mode, system language).
     var text by rememberSaveable { mutableStateOf("") }
     // Where the caret sits in the grouped text, saved with the text so a recreation does not send it back to zero (where the
