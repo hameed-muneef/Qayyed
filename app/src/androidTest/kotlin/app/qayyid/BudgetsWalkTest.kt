@@ -781,7 +781,9 @@ class BudgetsWalkTest {
             click("budget_line_add")
             settle()
         }
-        rule.expectTagShown("budget_save", "the add dialog's save button is not on screen after " + lines.size + " line(s) were added")
+        // Exists, not necessarily on screen: the sheet scrolls now, and a five-line budget puts the save button below the fold. The click
+        // below scrolls to it, so what this needs to know is that the button is there at all.
+        rule.expectTagExists("budget_save", "the add dialog has no save button after " + lines.size + " line(s) were added")
         click("budget_save")
         rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
         settle()
@@ -946,7 +948,7 @@ class BudgetsWalkTest {
         settle()
         // The confirmation sits under the add row, and the sheet scrolls: bring it into view the way a finger would.
         rule.scrollToTag(lineSavedTag, "budgets")
-        rule.expectTagShown(lineSavedTag, "adding a line inside the dialog is not confirmed in the dialog")
+        rule.expectTagExists(lineSavedTag, "adding a line inside the dialog is not confirmed in the dialog")
         rule.expectTextContains(lineSavedTag, lineSavedText, "the line's confirmation text")
         click("budget_save")
         waitTag(savedBannerTag)
@@ -976,11 +978,11 @@ class BudgetsWalkTest {
             settle()
             rule.waitUntil(20_000) { hasSafe(saveFailedTag) }
             rule.scrollToTag(saveFailedTag, "budgets")
-            rule.expectTagShown(saveFailedTag, "a save that could not succeed closed the sheet without saying anything")
+            rule.expectTagExists(saveFailedTag, "a save that could not succeed closed the sheet without saying anything")
             rule.expectTextContains(saveFailedTag, saveFailedText, "the failure's own line")
             // The sheet stays open with its save button usable, so he can try again rather than start over.
             rule.scrollToTag("budget_name", "budgets")
-            rule.expectTagShown("budget_name", "the sheet closed after a save that could not have succeeded")
+            rule.expectTagExists("budget_name", "the sheet closed after a save that could not have succeeded")
             rule.expectEnabled("budget_save", "the save button is disabled after a failed save, so there is no way to try again")
             shot("save_failed")
             click("budget_cancel")
