@@ -102,13 +102,16 @@ class BudgetStore(
          */
         internal fun fromMap(record: Map<String, Any?>): List<Budgets.Budget> {
             val rows = record["budgets"] as? List<*> ?: throw IllegalArgumentException("budgets record has no list")
-            return rows.mapNotNull { row ->
-                val o = row as? Map<*, *> ?: return@mapNotNull null
-                val period = runCatching { Budgets.Period(o["start"] as? String ?: "", o["end"] as? String ?: "") }.getOrNull() ?: return@mapNotNull null
-                val lines = (o["lines"] as? List<*>).orEmpty().mapNotNull { l ->
-                    val lo = l as? Map<*, *> ?: return@mapNotNull null
-                    val category = lo["category"] as? String ?: return@mapNotNull null
-                    if (category.isBlank()) return@mapNotNull null
+            // One unreadable row refuses the whole record, the way the cashbook record is refused: skipping it restored the
+            // rest and reported success, so a merchant lost one budget and was told the restore worked (17 Dec 2026).
+            return rows.map { row ->
+                val o = row as? Map<*, *> ?: throw IllegalArgumentException("budgets record holds a row that is not a budget")
+                val period = runCatching { Budgets.Period(o["start"] as? String ?: "", o["end"] as? String ?: "") }.getOrNull()
+                    ?: throw IllegalArgumentException("budgets record holds a budget with an unreadable period")
+                val lines = (o["lines"] as? List<*>).orEmpty().map { l ->
+                    val lo = l as? Map<*, *> ?: throw IllegalArgumentException("budgets record holds a line that is not a line")
+                    val category = (lo["category"] as? String)?.takeIf { it.isNotBlank() }
+                        ?: throw IllegalArgumentException("budgets record holds a line with no category")
                     Budgets.Line(category, (lo["budgeted_minor"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
                         lo["responsible"] as? String ?: "", (lo["party_id"] as? String)?.ifBlank { null })
                 }

@@ -716,27 +716,62 @@ fun QayyidRoot(
      * the two are merged - the dialog refuses two lines on one category because that category's rows would be counted twice - and the
      * budgeted amounts are added, so the total he planned does not change.
      */
-    fun renameInBudgets(oldName: String, newName: String): Int {
+    /**
+     * What a budget rename did: [ok] is false when the budgets could not be written, so the cashbook rename must not go
+     * on; [previous] is the list as it was, so it can be put back if the cashbook half fails.
+     */
+    class BudgetRewrite(val ok: Boolean, val previous: List<Budgets.Budget>?)
+
+    /**
+     * Rewrites the budget lines that name [oldName] as [newName], and hands back the list it replaced.
+     *
+     * Only the line being renamed is folded into its new name: the fold used to run over every line of the budget, so a
+     * stored budget that already held two lines on one category (restored from a backup, or written before the dialog
+     * enforced one line per category) had those two summed by a rename that never touched them. Every other line is left
+     * exactly as it was, duplicate pairs included.
+     */
+    suspend fun rewriteBudgets(oldName: String, newName: String): BudgetRewrite {
         val old = oldName.trim(); val next = newName.trim()
-        if (old.isEmpty() || next.isEmpty() || old == next) return 0
+        if (old.isEmpty() || next.isEmpty() || old == next) return BudgetRewrite(true, null)
         val book = BudgetBook.of(app, app.mode())
-        val current = book.load() ?: return 0
+        val current = book.load() ?: return BudgetRewrite(true, null)
         var moved = 0
         val rewritten = current.map { b ->
-            val renamed = b.lines.map { l -> if (l.category == old) { moved++; l.copy(category = next) } else l }
-            if (renamed == b.lines) b else b.copy(lines = renamed.fold(mutableListOf<Budgets.Line>()) { acc, l ->
-                val at = acc.indexOfFirst { it.category == l.category }
-                if (at >= 0) acc[at] = acc[at].copy(budgetedMinor = acc[at].budgetedMinor + l.budgetedMinor) else acc.add(l)
-                acc
+            val moving = b.lines.filter { it.category == old }
+            if (moving.isEmpty()) b else {
+                val kept = b.lines.filter { it.category != old }.toMutableList()
+                for (l in moving) {
+                    val at = kept.indexOfFirst { it.category == next }
+                    if (at >= 0) kept[at] = kept[at].copy(budgetedMinor = kept[at].budgetedMinor + l.budgetedMinor)
+                    else kept.add(l.copy(category = next))
+                }
+                moved += moving.size
+                b.copy(lines = kept)
+            }
+        }
+        if (moved == 0) return BudgetRewrite(true, null)
+        val ok = withContext(Dispatchers.IO) { book.save(rewritten) }
+        return BudgetRewrite(ok, if (ok) current else null)
+    }
+
+    /**
+     * The rename is one action across two files, and the budgets go first. A kill between the two used to leave the
+     * cashbook renamed with the budgets still on the old name - the very defect the rename was added to close - and
+     * nothing said so. If the budgets cannot be written the cashbook is left alone; if the cashbook rename fails the
+     * budgets are put back, so the pair never ends up split.
+     */
+    fun renameCategoryEverywhere(kind: CashKind, oldName: String, newName: String) {
+        scope.launch {
+            val rewrite = if (kind == CashKind.EXPENSE) withContext(Dispatchers.IO) { rewriteBudgets(oldName, newName) } else BudgetRewrite(true, null)
+            if (!rewrite.ok) {
+                withContext(Dispatchers.Main.immediate) { toast(S.errGeneric) }
+                return@launch
+            }
+            cashRun({ app.cashbook.renameCategory(kind, oldName, newName) }, onFail = {
+                val previous = rewrite.previous
+                if (previous != null) scope.launch { withContext(Dispatchers.IO) { BudgetBook.of(app, app.mode()).save(previous) } }
             })
         }
-        if (moved == 0) return 0
-        // Written on the IO dispatcher the same way the budget screen writes: the whole list, and a failure says so instead of claiming a save.
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) { book.save(rewritten) }
-            if (!ok) withContext(Dispatchers.Main.immediate) { toast(S.errGeneric) }
-        }
-        return moved
     }
 
     fun <T> io(work: () -> T, onFail: () -> Unit = {}, label: String = "", then: (T, Snapshot) -> Unit) {
@@ -921,6 +956,12 @@ fun QayyidRoot(
             onNewTxSide = { side -> push(Route.NewTx(side)) },
             onAddParty = { push(Route.AddParty(it)) },
             onParty = { id, side -> push(Route.Party(id, side)) },
+            // An archived party comes back from the archived view of the party list, with the audit row the delete left.
+            onRestoreParty = { id ->
+                io(work = { s.restoreParty(id) }, label = "restoreParty") { res, _ ->
+                    if (res is Result.Err) toastIfErr(res) else toast(S.partyRestored)
+                }
+            },
             onEntry = { push(Route.Details(it)) },
             onMore = {
                 when (it) {
@@ -1016,11 +1057,10 @@ fun QayyidRoot(
                 cashRun({ app.cashbook.addCategory(kind, name) })
             },
             onRenameCategory = { kind, oldName, newName ->
-                cashRun({ app.cashbook.renameCategory(kind, oldName, newName) })
                 // The budget lines that name this category move with it, in the same action. Spending is matched by the category's text
                 // (BudgetSpending.kt:23), so a line left on the old name reads zero spent against a full budgeted amount while the money
                 // sits under the new name (17 Dec 2026). Expenses only: a budget counts expense rows and nothing else.
-                if (kind == CashKind.EXPENSE) renameInBudgets(oldName, newName)
+                renameCategoryEverywhere(kind, oldName, newName)
             },
             onRemoveCategory = { kind, name ->
                 // A category that entries still point at is refused with the number of them, not dropped from the picker while the rows keep
@@ -1030,7 +1070,11 @@ fun QayyidRoot(
                 else cashRun({ app.cashbook.removeCategory(kind, name) })
             },
             onResetCategories = { kind ->
-                cashRun({ app.cashbook.resetCategories(kind) })
+                // A reset drops every custom category at once, so it is refused while live entries still name one: the tap
+                // says how many entries would lose their name instead of doing nothing (17 Dec 2026).
+                val dropped = app.cashbook.resetWouldDropInUse(kind)
+                if (dropped.isNotEmpty()) toast(S.cashResetRefused(dropped.sumOf { it.second }))
+                else cashRun({ app.cashbook.resetCategories(kind) })
             },
             onBack = { pop() },
             wasSaved = { k -> app.prefs.saveLanded(k) },

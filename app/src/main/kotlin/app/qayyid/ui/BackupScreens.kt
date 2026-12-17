@@ -209,9 +209,15 @@ fun restoreReactivatedLine(names: List<String>): String? = if (names.isEmpty()) 
 
 fun restoreCashbookLine(backupHasCashbook: Boolean): String = if (backupHasCashbook) S.restoreHasCashbook else S.restoreNoCashbook
 
-/** The lines of the done state: a restore that did not apply its cashbook never reads as a plain success. */
-fun restoreDoneLines(cashbookApplied: Boolean): List<String> =
-    if (cashbookApplied) listOf(S.restoredDone) else listOf(S.restoredCashNotApplied, S.cashFileKept)
+/**
+ * The lines of the done state: a restore that did not apply its cashbook never reads as a plain success. A backup that
+ * carried no budgets clears the budgets file, and the backup itself worked, so the result says what happened there and
+ * then rather than leaving it to a screen he may never open.
+ */
+fun restoreDoneLines(cashbookApplied: Boolean, budgetsCleared: Boolean = false): List<String> = buildList {
+    if (cashbookApplied) add(S.restoredDone) else { add(S.restoredCashNotApplied); add(S.cashFileKept) }
+    if (budgetsCleared) add(S.budgetsRestoreCleared)
+}
 
 /**
  * What a restore shows before it replaces the book: the counts, and every warning that applies to this file.
@@ -511,7 +517,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                 })
                 RStep.DONE -> {
                     CheckDisc(t.teal)
-                    val lines = restoreDoneLines(cashApplied)
+                    val lines = restoreDoneLines(cashApplied, budgetsCleared = summary?.budgets == null)
                     Text(lines.first(), color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
                     lines.drop(1).forEachIndexed { i, l -> Text(l, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("restored_note_$i")) }
                     BigButton(S.done, "rs_done", onClick = onRestored)

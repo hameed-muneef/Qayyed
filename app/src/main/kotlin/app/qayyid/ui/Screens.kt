@@ -288,6 +288,8 @@ fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> =
 fun MainScaffold(
     tab: Int, onTab: (Int) -> Unit, snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit,
     onAddParty: (Side) -> Unit, onParty: (String, Side) -> Unit, onEntry: (String) -> Unit, onMore: (String) -> Unit,
+    /** Brings an archived party back to the lists, from the archived view of a party list. */
+    onRestoreParty: (String) -> Unit = {},
     onNewTx: () -> Unit = {},
     /** The same action started from a known direction, for the screens that are already showing one. */
     onNewTxSide: (Side) -> Unit = {},
@@ -342,12 +344,12 @@ fun MainScaffold(
                     snap, onParty, onAddParty, personal = cashMode == Mode.PERSONAL, onOpenEntry = onEntry,
                 )
                 MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
-                    onSearchFocus = { listSearchFocused = it })
+                    onRestore = onRestoreParty, onSearchFocus = { listSearchFocused = it })
                 // The personal book's payable side says «لهم دين», the same words as its tab. Without the flag this screen
                 // kept the business words in a personal book: «الموردون» over it and «مورد جديد» on its empty state, which
                 // the personal walkthrough photographed.
                 MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
-                    onSearchFocus = { listSearchFocused = it })
+                    onRestore = onRestoreParty, onSearchFocus = { listSearchFocused = it })
                 // The row decides the side: a «دين عليك» row is the shop's own debt, and opening it on the receivable side
                 // showed the merchant a profile whose actions were the other direction's. The «عملية جديدة» button is the tab's own,
                 // and it opens the form on the side the visible view names.
@@ -788,6 +790,18 @@ modifier = mod.testTag("card_payable"),
                     val rows = if (payOpen.isNotEmpty()) payOpen else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
                         AmountWithCurrency(formatMinor(v, c), t.rust, 20f, S.currencyShort(c), t.textSecondary, 12f)
+                    }
+                    // The mirror of the customers' held line: money a supplier is holding for the shop is not a debt
+                    // paid, so it stands on its own line and never comes off the figure above.
+                    val heldBySuppliers = snap.walletTotals(Side.PAYABLE)
+                    if (heldBySuppliers.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(if (personal) P.walletHeldByPeople else S.walletHeldBySuppliers, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("wallet_held_payable_label"))
+                        heldBySuppliers.forEach { (c, v) ->
+                            AmountWithCurrency(formatMinor(v, c), t.rust, 15f, S.currencyShort(c), t.textSecondary, 12f,
+                                modifier = Modifier.testTag("wallet_held_payable_" + c))
+                        }
                     }
                 }
             })
@@ -1495,6 +1509,8 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
 
 @Composable
 fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: (String, Side) -> Unit, personal: Boolean = false,
+    /** Brings an archived party back to the lists. Only the archived view offers it. */
+    onRestore: (String) -> Unit = {},
     /** Told whether the search field has focus, so the floating "new transaction" button can step aside while the keyboard is up. */
     onSearchFocus: (Boolean) -> Unit = {}) {
     val t = LocalTokens.current
@@ -1507,6 +1523,9 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
     var filter by remember(side) { mutableStateOf("all") } // all, debt, overdue, settled
     var sort by remember(side) { mutableStateOf("recent") } // recent, amount, name
     val all = snap.partiesOf(side)
+    // The archived parties have a view of their own: they are out of every total, count and card on the other screens, so
+    // without this list there is no way to see one again or to bring it back.
+    val archived = remember(snap, side) { snap.archivedParties(side) }
     // The amount the list sorts by, and it never compares one currency's minor units with another's: YER 900.00 is 90,000 minor
     // units and KWD 50.000 is 50,000, so the riyal figure outranked the dinar one although it is the smaller sum.
     //
@@ -1545,8 +1564,11 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             p.id to Triple(hasDebt, isSettled, Triple(oldestOpenDays, rank, latestDate))
         }
     }
-    val shown = remember(all, query, filter, sort, partyMeta, remindAfterDays) {
-        val qFiltered = all.filter { app.qayyid.domain.PersonSearch.matches(it.name, it.phone, query) }
+    val shown = remember(all, archived, query, filter, sort, partyMeta, remindAfterDays) {
+        // The archived view is its own list, never mixed into the live one: a party appears in one place only, and no
+        // figure on this screen counts an archived party's rows.
+        val source = if (filter == "archived") archived else all
+        val qFiltered = source.filter { app.qayyid.domain.PersonSearch.matches(it.name, it.phone, query) }
         val fFiltered = qFiltered.filter { p ->
             val meta = partyMeta[p.id]
             val hasDebt = meta?.first == true
@@ -1558,6 +1580,8 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 // past it, and one day must not separate the badge's verdict from the reminder's on the same debt.
                 "overdue" -> hasDebt && oldestDays > remindAfterDays
                 "settled" -> isSettled
+                // The archived view already is the filter.
+                "archived" -> true
                 else -> true
             }
         }
@@ -1575,7 +1599,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(if (personal) (if (customers) P.debtors else P.creditors) else if (customers) S.customers else S.suppliers, null)
-        if (all.isEmpty()) {
+        if (all.isEmpty() && archived.isEmpty()) {
             // The one-currency control is a mode indicator, not a data row: it stays on an empty list, above the empty-state message, because a
             // person who turned the view on has to see that it is on, and be able to turn it off, before there is anything to count.
             if (snap.activeCurrencies().isNotEmpty()) {
@@ -1607,7 +1631,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 "debt" to (if (customers) S.filterHasDebtCust else S.filterHasDebtSup),
                 "overdue" to S.filterOverdue,
                 "settled" to S.filterSettled,
-            )
+            ) + if (archived.isNotEmpty()) listOf("archived" to S.filterArchived) else emptyList()
             items(filters) { (id, label) ->
                 val sel = filter == id
                 FilterChip(
@@ -1707,6 +1731,16 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 // personal book names the direction of the debt, and neither can borrow the other's vocabulary.
                 val personalRows = isPersonalBook()
                 val accent = if (customers) t.teal else t.rust
+                // An archived row is not opened like a live one: the only thing to do with it is bring it back, so the
+                // chevron becomes that action and the row itself stops navigating.
+                @Composable fun rowTrailing(p: app.qayyid.database.PartyEntity, size: androidx.compose.ui.unit.TextUnit) {
+                    if (filter == "archived") Box(
+                        Modifier.clickable { onRestore(p.id) }.padding(horizontal = 8.dp, vertical = 6.dp).testTag("restore_" + p.name),
+                    ) { Text(S.partyRestore, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    else Text("‹", color = t.textSecondary, fontSize = size, fontWeight = FontWeight.Bold)
+                }
+                fun rowOpen(p: app.qayyid.database.PartyEntity): Modifier =
+                    if (filter == "archived") Modifier else Modifier.clickable { onParty(p.id, side) }
                 @Composable fun nameBlock(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     // Two lines always: beside the amounts column a short name was cut to «أخي م...», and the name is what the
                     // person reads first. The row grows a line only when the name needs it.
@@ -1718,7 +1752,15 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 // lines. The column now has a ceiling, and the amount shrinks a step or two to stay whole inside it instead of
                 // squeezing the name to nothing. The name is what the person looks for in this list.
                 @Composable fun amounts() = Column(if (bigText) Modifier.fillMaxWidth() else Modifier.widthIn(max = 108.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val bal = snap.balances(p.id, side).filter { it.second != 0L }
+                    // A balance is a difference, and a difference of zero is not an empty account: when a debt is still
+                    // open and a credit covers it, the row shows the debt and names the credit under it instead of saying
+                    // «مسدّد», which is only true when nothing is open and nothing is left over.
+                    val figs = snap.balances(p.id, side).map { (c, net) ->
+                        val open = snap.openDebts(p.id, side, c).sumOf { it.second }
+                        val credit = snap.wallet(p.id, side, c).total
+                        if (open > 0L && credit > 0L) Triple(c, open, credit) else Triple(c, net, 0L)
+                    }.filter { it.second != 0L || it.third != 0L }
+                    val bal = figs.map { it.first to it.second }
                     val oneBase = OneCurrencyView.base
                     if (oneBase != null) {
                         // One-currency view (session only): the party's currencies added up in the chosen one. A currency with no rate is
@@ -1736,6 +1778,11 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                             S.noRateShort,
                             color = t.textSecondary, fontSize = 11.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
+                        val heldFigs = figs.filter { it.third != 0L }
+                        if (heldFigs.isNotEmpty()) {
+                            val (heldSum, _) = totalInBase(heldFigs.map { it.first to it.third }, oneBase)
+                            Text(S.walletBalance + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(heldSum), oneBase), color = t.textSecondary, fontSize = 12.sp)
+                        }
                     } else {
                     if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
                     // At very large text the whole line is the amount's: it shrinks to fit instead of being cut (a 14-digit amount lost its decimals).
@@ -1744,27 +1791,30 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                         val shown = balanceWords(side, v, personalRows) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
                         FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                     }
+                    figs.filter { it.third != 0L }.forEach { (c, _, credit) ->
+                        Text(S.walletBalance + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(credit), c), color = t.textSecondary, fontSize = 12.sp)
+                    }
                     }
                 }
                 if (bigText) {
                     // Very large system text: name and amounts do not fit side by side (the name was squeezed to nothing), so the amounts go under the name.
-                    Column(Modifier.fillMaxWidth().softCard(t, 20).clickable { onParty(p.id, side) }.padding(horizontal = 16.dp, vertical = 12.dp).testTag("party_${p.name}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().softCard(t, 20).then(rowOpen(p)).padding(horizontal = 16.dp, vertical = 12.dp).testTag("party_${p.name}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 44)
                             nameBlock(Modifier.weight(1f))
-                            Text("‹", color = t.textSecondary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            rowTrailing(p, 20.sp)
                         }
                         amounts()
                     }
                 } else Row(
-                    Modifier.fillMaxWidth().softCard(t, 20).clickable { onParty(p.id, side) }
+                    Modifier.fillMaxWidth().softCard(t, 20).then(rowOpen(p))
                         .padding(horizontal = 16.dp, vertical = 12.dp).testTag("party_${p.name}"),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 44)
                     nameBlock(Modifier.weight(1f))
                     amounts()
-                    Text("‹", color = t.textSecondary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    rowTrailing(p, 18.sp)
                 }
             }
             // Very large system text: a fixed button would leave the list almost no room, so the button scrolls with the list instead.
@@ -2084,7 +2134,16 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
             add(SquareTileItem("prof_balance", openBalance) { mod ->
                 var info by remember { mutableStateOf(false) }
                 if (info) RepaymentInfoDialog { info = false }
-                val cardState = balanceCardState(bal)
+                // Same rule as the party list: an open debt covered by a credit is not a settled account, so the card
+                // shows the debt still open and names the credit under its rows.
+                val heldByC = bal.mapNotNull { (c, _) ->
+                    val open = snap.openDebts(partyId, side, c).sumOf { it.second }
+                    val credit = snap.wallet(partyId, side, c).total
+                    if (open > 0L && credit > 0L) Triple(c, open, credit) else null
+                }
+                val heldCur = heldByC.associate { it.first to it.third }
+                val cardBal = bal.map { (c, v) -> c to (heldByC.firstOrNull { it.first == c }?.second ?: v) }
+                val cardState = balanceCardState(cardBal)
                 // With one currency the card states its direction and shows that figure, as it always did. With more than one it
                 // states no direction at all: there is no single one to state, and a direction read off one chosen currency was the
                 // defect Fateh's review named. Then the title is the count of balances, and every row says its own direction.
@@ -2135,12 +2194,21 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         // the opposite of the closed one.
                         val figureColor = if (nothingOwed) t.textSecondary else accent
                         if (bal.isEmpty()) Text(formatMinor(0, bal.firstOrNull()?.first.orEmpty()), color = figureColor, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-                        bal.forEach { (c, v) ->
+                        cardBal.forEach { (c, v) ->
                             // Same rule as the collapsed card: the header says the direction, so the row is the figure alone,
                             // unless the row stands the other way from the header and has to say so itself.
                             val shown = if (multiCurrency) ownRow(c, v) else rowUnderHeader(c, v)
                             AmountWithCurrency(shown, figureColor, 32f, S.currencyShort(c), figureColor, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
+                        // Where a credit is holding a debt open, this says where the money is, so the figure above is
+                        // read as the debt that still stands and not as the whole account.
+                        cardBal.forEach { (c, _) -> heldCur[c]?.let { held ->
+                            Text(
+                                S.walletBalance + " " + formatMinor(held, c) + " " + S.currencyShort(c),
+                                color = t.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("held_$c"),
+                            )
+                        } }
                         // The two sides of one person meet here, one currency at a time: what is owed to him minus what he owes,
                         // with the word following the sign of that net. Hameed's «مش بيخصم» was partly this: a person with 100 for
                         // him and 30 on him showed 100 on one list and 30 on another, and the net only appeared on Home. Shown only

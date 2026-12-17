@@ -282,8 +282,9 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
                 val book = BudgetBook.of(app, mode)
                 val restored = staged.summary.budgets
                 val ok = if (restored != null) book.budgetStore().applyBackupRecord(restored) else book.budgetStore().save(emptyList())
+                // The merchant is told on the restore result, where he is looking when it happens, not on a screen he may
+                // never open: a note that waited for the budgets screen was a restore that quietly emptied his budgets.
                 if (!ok) app.prefsOf(mode).recordStartupFailure("restore: the budgets file was not written; the book was restored")
-                else app.prefsOf(mode).sp.edit().putBoolean("budgets_cleared_by_restore", restored == null).apply()
             }
         }
         // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone: the marker raised above says so.

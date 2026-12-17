@@ -494,6 +494,12 @@ object S {
      * named for the age it filters on. Composed by the agent, for Hameed to reword.
      */
     const val filterOverdue = "قديم"
+    /** Composed by the agent, for Hameed to reword: the chip that shows the parties this list has archived. */
+    const val filterArchived = "المؤرشفون"
+    /** Composed by the agent, for Hameed to reword: the action that brings an archived party back to the lists. */
+    const val partyRestore = "استعادة"
+    /** Composed by the agent, for Hameed to reword: the line after a party came back. */
+    const val partyRestored = "رجعت إلى القوائم"
     const val filterSettled = "مسدّد"
     const val sortRecent = "الأحدث حركة"
     const val sortHighestDebt = "الأعلى دينًا"
@@ -1043,6 +1049,8 @@ object S {
     const val walletDeposit = "إيداع في المحفظة"
     /** The totals screen's own line for the money the shop is holding for its customers. Never part of what they owe it. */
     const val walletHeldByShop = "أرصدة العملاء عندك"
+    /** Composed by the agent, for Hameed to reword: the payables card's mirror of «أرصدة العملاء عندك» - money a supplier is holding for the shop. */
+    const val walletHeldBySuppliers = "أرصدة عند الموردين"
     // ---- budgets, in the personal book only ----
     // Composed by the agent, for Hameed to reword. A budget is a heading he sets for a period and measures his own spending against.
     const val budgetsTitle = "الميزانيات"
@@ -1083,6 +1091,8 @@ object S {
     const val budgetEditHint = "عدّل الاسم أو الفترة أو البنود، ثم احفظ."
     /** A cashbook category that entries still point at: refused, and the refusal carries the number. */
     fun cashCategoryInUse(count: Int) = "لا يمكن حذف هذا التصنيف: عليه " + count + " حركة. انقل حركاته أو أعد تسميته أولًا."
+    /** Composed by the agent, for Hameed to reword: the same rule as the delete above, for the reset that drops every custom category at once. */
+    fun cashResetRefused(count: Int) = "لا يمكن استعادة التصنيفات الافتراضية: على التصنيفات المخصّصة " + count + " حركة. انقل حركاتها أو أعد تسميتها أولًا."
     // Why the save button is not live yet, in the order the dialog asks for it. A dead button with no reason is what made him think the app
     // was broken (owner, 17 Dec 2026): the line sits under the button and changes as the fields change. Composed by the agent, to be reworded.
     const val budgetNeedName = "اكتب اسم الميزانية أولًا."

@@ -116,6 +116,14 @@ class Snapshot(
     fun partiesOf(side: Side): List<PartyEntity> =
         parties.filter { it.archivedAt == null && (if (side == Side.RECEIVABLE) it.isCustomer else it.isSupplier) }
 
+    /**
+     * The parties this side has archived, newest first. Nothing else on the screens reads them: they are out of every
+     * total, count and card, which is why they need their own view to be found and brought back.
+     */
+    fun archivedParties(side: Side): List<PartyEntity> =
+        parties.filter { it.archivedAt != null && (if (side == Side.RECEIVABLE) it.isCustomer else it.isSupplier) }
+            .sortedByDescending { it.archivedAt ?: 0L }
+
     fun entriesOf(partyId: String, side: Side): List<LedgerEntryEntity> =
         (byPartySide[partyId to side.name] ?: emptyList()).asReversed()
 
@@ -363,10 +371,10 @@ class Snapshot(
      * the balance on top would count the same money twice. Like the receivable total and the count above the card, this
      * covers the live customers only ([partiesOf]): an archived customer is out of every figure on the cards, so the
      * card, its count and its held line always describe the same people. Within that set, balance = open debts - credit
-     * holds for every customer, and WalletSnapshotTest asserts it.
+     * holds for every customer, and WalletSnapshotTest asserts it. The side is a parameter because the payables card
+     * asks the same question the other way round: what a supplier is holding for the shop.
      */
-    fun walletTotals(): List<Pair<String, Long>> {
-        val side = Side.RECEIVABLE
+    fun walletTotals(side: Side = Side.RECEIVABLE): List<Pair<String, Long>> {
         return currencies.mapNotNull { c ->
             var total = 0L
             for (p in partiesOf(side)) {
@@ -654,6 +662,9 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
 
     /** Delete a customer: archived, his history kept. Refused while he still has a balance in any currency. */
     fun deleteParty(id: String, reason: String? = null): Result<Unit> = repo.deleteParty(id, reason)
+
+    /** Bring an archived customer back to the lists. Audited in the repo, with the archived time it undoes. */
+    fun restoreParty(id: String, reason: String? = null): Result<Unit> = repo.restoreParty(id, reason)
 
     fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today(), dueDate: String? = null): Result<LedgerEntryEntity> {
         // A customer who holds credit the merchant placed by hand: his wallet covers the debt as it is saved, the way a

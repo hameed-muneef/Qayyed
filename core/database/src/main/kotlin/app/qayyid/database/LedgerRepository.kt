@@ -364,6 +364,19 @@ class LedgerRepository(
         Result.Ok(Unit)
     }
 
+    /**
+     * Brings one archived party back to the lists, with the audit row the delete left behind: the archive is not a
+     * one-way door, and until now the only way back was an import that happened to carry the party. Restoring an
+     * active party is a no-op rather than an error, the same rule [deleteParty] keeps.
+     */
+    fun restoreParty(partyId: String, reason: String? = null): Result<Unit> = tx {
+        val o = dao.party(partyId) ?: return@tx err(LedgerError.UnknownParty)
+        if (o.archivedAt == null) return@tx Result.Ok(Unit)
+        dao.unarchiveParty(partyId)
+        audit("party.restore", "party", partyId, json("archived_at" to o.archivedAt.toString()), json("archived_at" to null), reason)
+        Result.Ok(Unit)
+    }
+
     // ---- ledger use cases ----
     private fun checkAmount(a: Minor): LedgerError? = when {
         a.units <= 0 -> LedgerError.AmountNotPositive

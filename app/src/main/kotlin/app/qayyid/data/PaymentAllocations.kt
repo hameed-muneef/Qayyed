@@ -50,12 +50,31 @@ class PaymentAllocations(private val db: QayyidDatabase, bookTag: String = "") {
         val p = dao.entry(paymentId) ?: return Result.Err(LedgerError.UnknownEntry)
         if (p.type != "PAYMENT") return Result.Err(LedgerError.NotAPayment)
         val reversed = dao.isReversed(paymentId)
-        val own = dao.activeAllocationsOfPayment(paymentId).groupBy { it.debtEntryId }.mapValues { (_, v) -> v.sumOf { it.amountMinor } }
+        val live = dao.liveAllocationsForAccount(p.partyId, p.side, p.currency)
+        val fromPayment = live.groupBy { it.paymentEntryId }.mapValues { (_, v) -> v.sumOf { it.amountMinor } }
+        val fromDebt = live.groupBy { it.debtEntryId }.mapValues { (_, v) -> v.sumOf { it.amountMinor } }
+        val own = live.filter { it.paymentEntryId == paymentId }.groupBy { it.debtEntryId }.mapValues { (_, v) -> v.sumOf { it.amountMinor } }
+        // The room a line offers is the figure the collection row shows for that debt, not the debt's amount minus the
+        // rows written on it. An automatic payment's remainder spreads FIFO over the debts without a row of its own, so
+        // counting rows alone offered room the debt no longer had. This payment is left out of that pool: the screen is
+        // deciding where its money goes, so its own spread is not a claim on the room it is being offered.
+        var pool = 0L
+        for (e in dao.activeEntries(p.partyId, p.side, p.currency, "PAYMENT")) {
+            if (e.id != paymentId && (fromPayment[e.id] ?: 0L) == 0L) pool += e.amountMinor
+        }
+        val openByDebt = app.qayyid.domain.CollectionReminders.fifoOpenDetailed(
+            dao.activeEntries(p.partyId, p.side, p.currency, "DEBT").map { d ->
+                app.qayyid.domain.CollectionReminders.FifoDebt(
+                    d.id, d.entryDate, d.amountMinor - (fromDebt[d.id] ?: 0L), d.createdAt, d.reference, d.dueDate,
+                )
+            },
+            pool,
+        ).associateBy { it.id }
         val lines = dao.activeEntries(p.partyId, p.side, p.currency, "DEBT")
             .sortedWith(entryOrder)
             .map { d ->
                 DebtLine(d.id, d.reference, d.entryDate, d.amountMinor,
-                    (d.amountMinor - dao.allocatedToDebt(d.id)).coerceAtLeast(0L), own[d.id] ?: 0L)
+                    openByDebt[d.id]?.amountMinor ?: 0L, own[d.id] ?: 0L)
             }
         val allocated = own.values.sum()
         return Result.Ok(View(p, reversed, lines, allocated, p.amountMinor - allocated))
