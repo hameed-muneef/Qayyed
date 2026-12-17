@@ -356,6 +356,9 @@ class ScreensTest {
     }
 
     private fun openPeople(side: Side) {
+        // Whatever pushed route is open has no bottom bar, in either book: «بحث» is reached through the More grid now, so a case
+        // can arrive here standing on it (run 49988598579, backMatrix: "waited for tag: tab_1" with the search screen on the glass).
+        ensureTabs()
         when (bookMode()) {
             Mode.BUSINESS -> {
                 // «الميزانيات» took slot 3 in the shop book on 17 Dec, so «بحث» is reached the way the personal book reaches it: the
@@ -3917,8 +3920,10 @@ class ScreensTest {
             // Both cards of the pair are on screen here, so both notes are read: the clip check is not a special case for the card
             // that happened to fail, it runs on every card that can carry a note.
             assertNoNoteIsClipped()
-            // The chip is the way to the rates from Home: it opens the same sheet the two lists use.
-            rule.firstScrollable(Step.name).performTouchInput { swipeDown() }
+            // The chip is the way to the rates from Home: it opens the same sheet the two lists use. It is the list's first item, so
+            // the list is brought to its top by index rather than by one hopeful swipe: the steps above scrolled down to read the
+            // cards, and a press on a chip that sits above the viewport lands on nothing (run 49988598579: the sheet never opened).
+            runCatching { rule.scrollListToIndex(HOME_TILES, 0, Step.name) }
             settle()
             waitTag("one_currency_home")
             val onChip = textsUnder("one_currency_home")
@@ -5471,7 +5476,10 @@ class ScreensTest {
             // The new party form keeps it, for the same guard as the entry form.
             pressBack(); waitTagScroll(peopleRow("سالم أحمد"), SEARCH_RESULTS); waitTag("search_add_party"); click("search_add_party"); waitTag("party_name")
             chipIsOffered("the new party form")
-            pressBack(); waitTag("search_add_party"); pressBack(); waitTag("new_tx")
+            // Two backs from the new-party form reach the search screen, not Home: «بحث» is one level deeper since it moved into the
+            // More grid, so the walk home goes through backToHome rather than counting presses (run 49988598579: "waited for tag:
+            // new_tx" with the search screen on the glass).
+            pressBack(); waitTag("search_add_party"); backToHome(); waitTag("new_tx")
 
             // The More menu's pages. Each one is named by a tag of its own before the chip is judged.
             click("tab_4"); waitTag("menu_settings")
