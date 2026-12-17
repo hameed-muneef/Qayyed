@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
@@ -401,7 +402,10 @@ private fun BudgetDialog(
         onDismiss = onDismiss,
         title = if (existing == null) S.budgetNew else S.budgetEdit,
         content = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The sheet scrolls: the fields, the saved lines, the add row and its confirmation do not all fit a 320x640 window
+            // once there is a line in the list (run 49960107430: the second add was tapped at coordinates below the window and the
+            // app never saw it, and the confirmation's clipped bounds were empty). Scrolling keeps every control reachable.
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it; bad = false }, label = { Text(S.budgetName) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_name"))
                 if (hasSpending) {
                     Text(S.budgetCurrencyLocked, color = LocalTokens.current.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("budget_currency_locked"))

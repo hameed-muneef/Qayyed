@@ -944,6 +944,8 @@ class BudgetsWalkTest {
         clearAndType("budget_line_amount", major(30_000L, currency))
         click("budget_line_add")
         settle()
+        // The confirmation sits under the add row, and the sheet scrolls: bring it into view the way a finger would.
+        rule.scrollToTag(lineSavedTag, "budgets")
         rule.expectTagShown(lineSavedTag, "adding a line inside the dialog is not confirmed in the dialog")
         rule.expectTextContains(lineSavedTag, lineSavedText, "the line's confirmation text")
         click("budget_save")
@@ -973,9 +975,11 @@ class BudgetsWalkTest {
             click("budget_save")
             settle()
             rule.waitUntil(20_000) { hasSafe(saveFailedTag) }
+            rule.scrollToTag(saveFailedTag, "budgets")
             rule.expectTagShown(saveFailedTag, "a save that could not succeed closed the sheet without saying anything")
             rule.expectTextContains(saveFailedTag, saveFailedText, "the failure's own line")
             // The sheet stays open with its save button usable, so he can try again rather than start over.
+            rule.scrollToTag("budget_name", "budgets")
             rule.expectTagShown("budget_name", "the sheet closed after a save that could not have succeeded")
             rule.expectEnabled("budget_save", "the save button is disabled after a failed save, so there is no way to try again")
             shot("save_failed")
