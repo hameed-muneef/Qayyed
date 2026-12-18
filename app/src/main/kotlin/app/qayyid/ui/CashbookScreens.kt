@@ -2552,11 +2552,12 @@ fun AddCashEntryScreen(
     var kind by rememberSaveable { mutableStateOf(initialKind) }
     // The currencies the write path accepts, asked the way the store asks it (CashbookStore.addEntry -> acceptedCurrencies ->
     // CashbookAggregator.currencies): the book's own currencies, the cashbook's own entry currencies, the enabled codes and USD. It used to
-    // offer the whole catalog, so a code the store refuses was a dead end with a generic retry error (Fateh's review, 17 Dec 2026). The
-    // order is the shared CurrencyOrder, so the form still opens on the head of that list and not on whatever this book displays in.
-    // The accepted set (what CashbookStore validates against) in the owner's picker order, which is the order the ledger entry form and the
-    // budget dialog use - two orders on two forms he uses side by side was his own complaint (17 Dec 2026). A code the table does not know
-    // can arrive in a restored book, is accepted by the store, and offeredFor does not carry it, so it is appended rather than dropped.
+    // offer the whole catalog, so a code the store refuses was a dead end with a generic retry error (Fateh's review, 17 Dec 2026).
+    // The LIST is the accepted set in Currencies.offeredFor's order - the book's display currency first, then the currencies he can pick,
+    // then the rest - which is the order the ledger entry form and the budget dialog use, because two orders on two forms he uses side by
+    // side was his own complaint (17 Dec 2026). The INITIAL SELECTION is a separate line below and is unchanged: CurrencyOrder's head among
+    // the accepted set, not the first row of this list, so the form still opens where it always did. A code the table does not know can
+    // arrive in a restored book, is accepted by the store, and offeredFor does not carry it, so it is appended rather than dropped.
     val curs = remember(ledger, cash) {
         val accepted = app.qayyid.data.CashbookAggregator.currencies(ledger, cash).filter { it.isNotEmpty() }
         val offered = app.qayyid.domain.Currencies.offeredFor(ledger.displayBase).filter { it in accepted }
