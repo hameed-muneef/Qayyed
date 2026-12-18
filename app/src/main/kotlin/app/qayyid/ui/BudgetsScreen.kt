@@ -1009,7 +1009,7 @@ private fun BudgetExportDialog(
                         Text(b.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
                             app.qayyid.export.StatementCsv.dateText(b.period.start) + " — " + app.qayyid.export.StatementCsv.dateText(b.period.end) +
-                                " · " + S.currencyName(b.currency) + " · " + model.lines.size + " " + S.budgetColCategory + " · " + model.details.size + " حركة",
+                                " · " + S.currencyName(b.currency) + " · " + model.rows.size + " " + S.budgetColCategory + " · " + model.details.size + " حركة",
                             color = t.textSecondary,
                             fontSize = 11.sp,
                         )

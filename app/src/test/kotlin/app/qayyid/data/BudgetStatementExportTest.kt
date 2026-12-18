@@ -40,6 +40,47 @@ class BudgetStatementExportTest {
         spentInCategory(items, budget.currency, budget.period, cat)
     }
 
+    /**
+     * Two lines on one category, which the sheet refuses to create but a stored budget can hold - a restored backup, or a
+     * budget written before the sheet refused them. The document must count each cash row once and must not double the
+     * spend: the progress hands each line the whole category's spend, so before this the document printed 15,000 spent on
+     * 15,000 of real expenses, four detail rows, and a movement count of four.
+     */
+    @Test fun aCashRowIsListedOnceWhenTwoLinesShareACategory() {
+        val split = Budgets.Budget(
+            id = "b2", name = "ميزانية مكررة", currency = "SAR", period = december,
+            lines = listOf(Budgets.Line("طعام", 40_000L, "أمينة"), Budgets.Line("طعام", 60_000L, "أمينة")),
+        )
+        val rows = listOf(expense("d1", "طعام", 10_000L, "2026-12-05"), expense("d2", "طعام", 5_000L, "2026-12-06"))
+        val p = Budgets.progress(split, "2026-12-15") { cat -> spentInCategory(rows, split.currency, split.period, cat) }
+
+        val m = BudgetStatementExport.build(p, rows, "2026-12-15", "بيت حامد")
+        assertEquals("the document printed one row per line, so the duplicated category is counted twice", 1, m.rows.size)
+        assertEquals(100_000L, m.rows.single().budgetedMinor)
+        assertEquals("the spend is counted once, not once per line", 15_000L, m.rows.single().spentMinor)
+        assertEquals(15_000L, m.spentMinor)
+        assertEquals(85_000L, m.netRemainingMinor)
+        assertEquals(2, m.details.size)
+        assertEquals(listOf("d1", "d2").size, m.details.count { it.category == "طعام" })
+        assertEquals(15, m.usagePercent)
+    }
+
+    /**
+     * The header's «المتبقي» is the net and stays the net; the figures at the foot of the document are the column totals,
+     * which never cancel, and they carry their own names so the same word cannot mean two numbers on one page.
+     */
+    @Test fun theFootersFiguresCarryTheirOwnNamesAndTheNetStaysInTheHeader() {
+        val text = BudgetStatementExport.plainText(progress, items, "2026-12-15", "بيت حامد")
+        val lines = text.lines()
+        val headerLine = lines.first { it.startsWith(S.budgetColRemaining + ":") || it.startsWith(S.budgetColOver + ":") }
+        assertTrue("the header no longer prints the net under its own name: " + headerLine, headerLine.contains(S.budgetColRemaining))
+        val footer = lines.first { it.startsWith(S.budgetSummaryTotalLines) }
+        assertTrue("the footer does not name its remaining figure: " + footer, footer.contains(S.budgetColRemainingLines))
+        assertTrue("the footer does not name its overrun figure: " + footer, footer.contains(S.budgetColOverLines))
+        assertFalse("the footer prints a column total under the net's own word: " + footer, footer.contains(S.budgetColRemaining + ":"))
+        assertFalse("the footer prints a column total under the net's own word: " + footer, footer.contains(S.budgetColOver + ":"))
+    }
+
     @Test fun modelSplitsRemainingAndOverrunWithNonNettedTotals() {
         val m = BudgetStatementExport.build(progress, items, "2026-12-15", "بيت حامد")
         assertEquals(2, m.rows.size)
@@ -69,7 +110,9 @@ class BudgetStatementExportTest {
         assertTrue(text.contains(S.budgetColOver))
         assertTrue(text.contains("600,0,40%"))
         assertTrue(text.contains("0,150,150%"))
-        assertTrue(text.contains("${S.budgetSummaryTotal},,1300,850,600,150,65%"))
+        // The label changed with the rule: the foot of the sheet is the column totals, which never cancel, and it is no
+        // longer printed under the net's own name.
+        assertTrue(text.contains("${S.budgetSummaryTotalLines},,1300,850,600,150,65%"))
         assertTrue(text.contains("مقاضي الأسبوع"))
         assertFalse(text.contains("ملغاة"))
     }
