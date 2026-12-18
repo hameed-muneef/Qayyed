@@ -1146,7 +1146,7 @@ object S {
      * line's overrun are added separately, so they never cancel. Composed by the agent, for Hameed to reword: the label
      * has to say that, or a merchant reads «المتبقي» at the top and a different figure under the same word at the bottom.
      */
-    const val budgetSummaryTotalLines = "الإجمالي (مجموع البنود)"
+    const val budgetSummaryTotalLines = "مجموع البنود"
     const val budgetColRemainingLines = "متبقي البنود"
     const val budgetColOverLines = "تجاوز البنود"
     const val budgetDetailsTitle = "تفاصيل المصروفات"
