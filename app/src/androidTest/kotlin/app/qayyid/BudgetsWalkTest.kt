@@ -491,6 +491,13 @@ class BudgetsWalkTest {
         shot("budgets_320_line_open")
         rule.expectTagShown("budget_drill_close", "the entries dialog has no way back")
         click("budget_drill_close")
+        click("budget_export_" + id)
+        waitTag("budget_export_dialog")
+        val exportSummary = textsUnder("budget_export_dialog")
+        check(exportSummary.any { it.contains("2 " + S.budgetColCategory) && it.contains("3 حركة") }) {
+            "the export preview must show two categories and three expenses: $exportSummary"
+        }
+        click("budget_export_close")
         // A budget he made has to still be there when he opens the app tomorrow. Run 49746833770 came back with an empty list after a
         // relaunch at font scale 2.0, so this asks the question in the plain case too, with nothing changed but the process: reopen the
         // app, walk the same door, and the card must read the same figures. A budget that lives only in the session that made it is a
