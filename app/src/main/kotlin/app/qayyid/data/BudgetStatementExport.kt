@@ -76,24 +76,35 @@ object BudgetStatementExport {
         bookName: String = S.appName,
     ): Model {
         val b = progress.budget
-        val rows = progress.lines.map { lp ->
-            val rem = if (lp.remainingMinor > 0L) lp.remainingMinor else 0L
-            val ov = if (lp.remainingMinor < 0L) -lp.remainingMinor else 0L
-            val pct = if (lp.budgetedMinor > 0L) ((lp.spentMinor * 100L) / lp.budgetedMinor).toInt()
-            else if (lp.spentMinor > 0L) 100 else 0
-            LineRow(
-                category = lp.line.category,
-                responsible = lp.line.responsible.trim(),
-                budgetedMinor = lp.budgetedMinor,
-                spentMinor = lp.spentMinor,
-                remainingMinor = rem,
-                overMinor = ov,
-                usagePercent = pct,
-                over = lp.over,
-            )
-        }
+        // One row per category, because the sheet refuses two lines on one and a stored budget that holds them anyway (a
+        // restored backup, or a budget written before the sheet refused them) has no honest per-line spend to show: the
+        // progress hands each line the whole category's spend, so two lines of 10,000 on one category with 5,000 spent
+        // read 5,000 each and a total of 10,000. The budgeted amounts add up, the spend is counted once, and the
+        // responsible person is the one the lines name when they agree.
+        val rows = progress.lines
+            .groupBy { it.line.category }
+            .map { (category, lines) ->
+                val budgeted = lines.sumOf { it.budgetedMinor }
+                val spent = lines.first().spentMinor
+                val net = budgeted - spent
+                val pct = if (budgeted > 0L) ((spent * 100L) / budgeted).toInt() else if (spent > 0L) 100 else 0
+                LineRow(
+                    category = category,
+                    responsible = lines.map { it.line.responsible.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" · "),
+                    budgetedMinor = budgeted,
+                    spentMinor = spent,
+                    remainingMinor = if (net > 0L) net else 0L,
+                    overMinor = if (net < 0L) -net else 0L,
+                    usagePercent = pct,
+                    over = net < 0L,
+                )
+            }
+        // A cash row is listed once, however many lines name its category. A row belongs to exactly one category (CashItem
+        // carries one), so deduping the categories is enough and nothing is dropped from a category it belongs to.
         val details = b.lines
-            .flatMap { line -> itemsInCategory(items, b.currency, b.period, line.category) }
+            .map { it.category }
+            .distinct()
+            .flatMap { category -> itemsInCategory(items, b.currency, b.period, category) }
             .sortedBy { it.dateIso }
             .map { it ->
                 DetailRow(
@@ -103,8 +114,12 @@ object BudgetStatementExport {
                     amountMinor = it.amountMinor,
                 )
             }
-        val usagePct = if (progress.budgetedMinor > 0L) ((progress.spentMinor * 100L) / progress.budgetedMinor).toInt()
-        else if (progress.spentMinor > 0L) 100 else 0
+        // Every figure below comes from the rows this document prints, so the header, the columns and the footer add up
+        // to each other and to what the merchant made - the reason the progress totals are not used here any more.
+        val budgeted = rows.sumOf { it.budgetedMinor }
+        val spent = rows.sumOf { it.spentMinor }
+        val net = budgeted - spent
+        val usagePct = if (budgeted > 0L) ((spent * 100L) / budgeted).toInt() else if (spent > 0L) 100 else 0
         return Model(
             budgetName = b.name,
             currency = b.currency,
@@ -113,13 +128,13 @@ object BudgetStatementExport {
             bookName = bookName.ifBlank { S.appName },
             rows = rows,
             details = details,
-            budgetedMinor = progress.budgetedMinor,
-            spentMinor = progress.spentMinor,
-            netRemainingMinor = progress.remainingMinor,
+            budgetedMinor = budgeted,
+            spentMinor = spent,
+            netRemainingMinor = net,
             totalRemainingLinesMinor = rows.sumOf { it.remainingMinor },
             totalOverLinesMinor = rows.sumOf { it.overMinor },
             usagePercent = usagePct,
-            over = progress.over,
+            over = net < 0L,
         )
     }
 
@@ -224,9 +239,9 @@ object BudgetStatementExport {
         val totRemStr = if (m.totalRemainingLinesMinor > 0L) fmtAmount(m.totalRemainingLinesMinor, m.currency) else "—"
         val totOverStr = if (m.totalOverLinesMinor > 0L) fmtAmount(m.totalOverLinesMinor, m.currency) else "—"
         sb.appendLine(
-            "${S.budgetSummaryTotal} | ${S.budgetColBudgeted}: ${fmtAmount(m.budgetedMinor, m.currency)} | " +
+            "${S.budgetSummaryTotalLines} | ${S.budgetColBudgeted}: ${fmtAmount(m.budgetedMinor, m.currency)} | " +
                 "${S.budgetColSpent}: ${fmtAmount(m.spentMinor, m.currency)} | " +
-                "${S.budgetColRemaining}: $totRemStr | ${S.budgetColOver}: $totOverStr",
+                "${S.budgetColRemainingLines}: $totRemStr | ${S.budgetColOverLines}: $totOverStr",
         )
         if (includeDetails) {
             sb.appendLine("────────────────────────")
@@ -297,7 +312,7 @@ object BudgetStatementExport {
             ).joinToString(",") { csvCell(it) }
         }
         lines += listOf(
-            S.budgetSummaryTotal,
+            S.budgetSummaryTotalLines,
             "",
             plainDecimal(m.budgetedMinor, m.currency),
             plainDecimal(m.spentMinor, m.currency),
@@ -380,7 +395,7 @@ object BudgetStatementExport {
         }
         addRow(
             listOf(
-                S.budgetSummaryTotal to false,
+                S.budgetSummaryTotalLines to false,
                 "" to false,
                 plainDecimal(m.budgetedMinor, m.currency) to true,
                 plainDecimal(m.spentMinor, m.currency) to true,
@@ -658,7 +673,7 @@ object BudgetStatementExport {
         if (y + 28f > bottom) startPage()
         fill.color = summaryBg
         canvas!!.drawRect(M.toFloat(), y, (W - M).toFloat(), y + 25f, fill)
-        drawText(S.budgetSummaryTotal, lineColX(0) + 4f, lineColW[0] - 8, tp(9.5f, slate, true), atY = y + 6f)
+        drawText(S.budgetSummaryTotalLines, lineColX(0) + 4f, lineColW[0] - 8, tp(9.5f, slate, true), atY = y + 6f)
         drawText("—", lineColX(1) + 4f, lineColW[1] - 8, tp(8.5f, grey), atY = y + 6f)
         drawText(fmtAmount(m.budgetedMinor, m.currency), lineColX(2) + 4f, lineColW[2] - 8, tp(9f, slate, true), ltr = true, atY = y + 6f)
         drawText(fmtAmount(m.spentMinor, m.currency), lineColX(3) + 4f, lineColW[3] - 8, tp(9f, slate, true), ltr = true, atY = y + 6f)
