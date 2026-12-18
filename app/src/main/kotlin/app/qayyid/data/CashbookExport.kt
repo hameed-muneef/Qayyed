@@ -424,13 +424,13 @@ object CashbookExport {
         val shop = ledger.business?.name ?: S.appName
         val out = ByteArrayOutputStream()
         val doc = PdfDocument()
-        val ink = Color.rgb(0x0F, 0x17, 0x2A)
-        val grey = Color.rgb(0x55, 0x5E, 0x70)
-        val navy = Color.rgb(0x1F, 0x2B, 0x54)
-        val teal = Color.rgb(0x0F, 0x76, 0x6E)
-        val rust = Color.rgb(0xB4, 0x3B, 0x2A)
-        val hair = Color.rgb(0xE5, 0xE7, 0xEB)
-        val zebra = Color.rgb(0xF8, 0xFA, 0xFC)
+        val ink = Color.rgb(0x14, 0x20, 0x28)
+        val grey = Color.rgb(0x55, 0x64, 0x70)
+        val navy = Color.rgb(0x1C, 0x2D, 0x3A)
+        val teal = Color.rgb(0x2A, 0x7B, 0x76)
+        val rust = Color.rgb(0xB8, 0x54, 0x50)
+        val hair = Color.rgb(0xE2, 0xE8, 0xEC)
+        val zebra = Color.rgb(0xF7, 0xFA, 0xF9)
         val bottom = H - M - 32f
         val fill = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true }
         val stroke = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 0.8f; color = hair }
@@ -465,7 +465,9 @@ object CashbookExport {
             val c = canvas ?: return
             val fy = (H - M - 14).toFloat()
             c.drawLine(M.toFloat(), fy - 8f, (W - M).toFloat(), fy - 8f, stroke)
-            drawText(FOOTER, M + 80f, CW - 80, tp(8.5f, grey), atY = fy)
+            val iconSz = 12f
+            StatementBranding.logo?.let { c.drawBitmap(it, null, RectF(W - M - iconSz, fy - 1f, W - M.toFloat(), fy - 1f + iconSz * it.height / it.width), null) }
+            drawText(FOOTER, M + 80f, CW - 80 - iconSz.toInt() - 6, tp(8.5f, grey), atY = fy)
             drawText("صفحة $pageNo", M.toFloat(), 76, tp(8.5f, grey), right = false, atY = fy)
             doc.finishPage(page!!)
             page = null
@@ -481,8 +483,14 @@ object CashbookExport {
             if (pageNo == 1) {
                 fill.color = navy
                 canvas!!.drawRoundRect(RectF(M.toFloat(), y, (W - M).toFloat(), y + 66f), 10f, 10f, fill)
-                drawText(if (curs.size > 1) S.cashCombinedReportTitle else S.cashReportTitle, M + 14f, CW - 28, tp(15f, Color.WHITE, true), atY = y + 12f)
-                drawText("$shop · الفترة: $periodLabel · $today", M + 14f, CW - 28, tp(9.5f, Color.rgb(0xCB, 0xD5, 0xE1)), atY = y + 38f)
+                val logo = StatementBranding.logo
+                val ls = 32f
+                if (logo != null) {
+                    canvas!!.drawBitmap(logo, null, RectF(W - M - 14f - ls, y + 17f, W - M - 14f, y + 17f + ls * logo.height / logo.width), null)
+                }
+                val titleW = CW - 28 - (if (logo != null) ls.toInt() + 10 else 0)
+                drawText(if (curs.size > 1) S.cashCombinedReportTitle else S.cashReportTitle, M + 14f, titleW, tp(15f, Color.WHITE, true), atY = y + 12f)
+                drawText("$shop · الفترة: $periodLabel · $today", M + 14f, titleW, tp(9.5f, Color.rgb(0xCB, 0xD5, 0xE1)), atY = y + 38f)
                 y += 78f
             }
         }

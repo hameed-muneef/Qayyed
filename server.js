@@ -55,9 +55,11 @@ function resolveSafeFile(baseDir, relPath) {
 const SPA_STATIC_ROUTES = new Set([
   '/',
   '/home',
+  '/debts',
   '/customers',
   '/suppliers',
   '/collection',
+  '/budgets',
   '/more',
   '/cashbook',
   '/rates',
@@ -67,16 +69,22 @@ const SPA_STATIC_ROUTES = new Set([
   '/license',
   '/about',
   '/welcome',
+  '/modechoice',
   '/newtx',
   '/addparty',
   '/addentry',
   '/addcash',
+  '/search',
+  '/editlog',
+  '/sharedbox',
+  '/currencies',
+  '/keyrecovery',
 ]);
 
 function isKnownSpaRoute(decoded) {
   const clean = decoded.length > 1 ? decoded.replace(/\/+$/, '') : decoded;
   if (SPA_STATIC_ROUTES.has(clean)) return true;
-  if (/^\/(party|entry)\/[A-Za-z0-9_-]+$/.test(clean)) return true;
+  if (/^\/(party|entry|allocate)\/[A-Za-z0-9_-]+$/.test(clean)) return true;
   return false;
 }
 

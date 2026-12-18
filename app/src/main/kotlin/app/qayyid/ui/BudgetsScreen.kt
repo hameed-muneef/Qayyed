@@ -1,41 +1,67 @@
 package app.qayyid.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.S
+import app.qayyid.data.BudgetStatementExport
 import app.qayyid.data.CashItem
 import app.qayyid.data.CashKind
+import app.qayyid.data.ShareStatement
+import app.qayyid.data.StatementFile
+import app.qayyid.data.StatementSave
 import app.qayyid.data.itemsInCategory
 import app.qayyid.data.spentInCategory
 import app.qayyid.domain.Budgets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The lines grouped by the person responsible for them, across every budget.
@@ -92,6 +118,8 @@ fun BudgetsScreen(
     onEdit: (id: String, name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Boolean) -> Unit) -> Unit,
     onDelete: (id: String) -> Unit,
     onBack: () -> Unit,
+    bookName: String = S.appName,
+    onQuickExpense: ((category: String?, currency: String) -> Unit)? = null,
 ) {
     var adding by remember { mutableStateOf(false) }
     // The budget being changed, if any. Editing reuses the same dialog prefilled, so there is one place a budget is written.
@@ -104,6 +132,8 @@ fun BudgetsScreen(
     var drill by remember { mutableStateOf<Pair<Budgets.Budget, Budgets.Line>?>(null) }
     // A budget can be removed. It holds no entries of its own - it is a lens over the cashbook - so deleting one never touches money.
     var doomed by remember { mutableStateOf<Budgets.Budget?>(null) }
+    // The budget whose statement export sheet is open, if any.
+    var exporting by remember { mutableStateOf<Budgets.Progress?>(null) }
     // «البنود» by budget, or «المسؤولون» by the person each line belongs to.
     var byPerson by remember { mutableStateOf(false) }
     // The budget warning arrives as a notification, so the permission it needs is asked for here, at the moment the reason is obvious to
@@ -168,7 +198,16 @@ fun BudgetsScreen(
             } else {
                 items(budgets, key = { it.id }) { b ->
                     val p = remember(b, today, items) { Budgets.progress(b, today) { cat -> spentInCategory(items, b.currency, b.period, cat) } }
-                    BudgetCard(p, items = items, onOpenLine = { line -> drill = b to line }, onEdit = { editing = b }, onDelete = { doomed = b })
+                    BudgetCard(
+                        p = p,
+                        today = today,
+                        items = items,
+                        onOpenLine = { line -> drill = b to line },
+                        onQuickExpense = onQuickExpense,
+                        onExport = { exporting = p },
+                        onEdit = { editing = b },
+                        onDelete = { doomed = b },
+                    )
                 }
             }
         }
@@ -206,7 +245,14 @@ fun BudgetsScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { drill = null }, modifier = Modifier.testTag("budget_drill_close")) { Text(S.back) } },
-            dismissButton = {},
+            dismissButton = {
+                if (onQuickExpense != null) {
+                    TextButton(
+                        onClick = { drill = null; onQuickExpense(line.category, b.currency) },
+                        modifier = Modifier.testTag("budget_drill_quick_exp"),
+                    ) { Text(S.budgetQuickExpense, color = LocalTokens.current.teal, fontWeight = FontWeight.Bold) }
+                }
+            },
         )
     }
     if (adding) {
@@ -251,6 +297,15 @@ fun BudgetsScreen(
             },
         )
     }
+    exporting?.let { p ->
+        BudgetExportDialog(
+            progress = p,
+            items = items,
+            today = today,
+            bookName = bookName,
+            onDismiss = { exporting = null },
+        )
+    }
 }
 
 /** One person across every budget: what his lines add up to, and each line with the budget it belongs to. */
@@ -265,7 +320,13 @@ private fun PersonCard(group: PersonLines) {
                     // The card is one person in one currency, and says which: a name with lines in two currencies is two cards.
                     Text(S.currencyName(group.currency), color = t.textSecondary, fontSize = 11.5.sp, modifier = Modifier.testTag("budget_person_currency_" + (if (group.name.isEmpty()) "none" else group.name) + "_" + group.currency))
                 }
-                Text(S.budgetRemaining + " " + formatMoney(group.remainingMinor, group.currency), color = if (group.remainingMinor >= 0) t.teal else t.rust, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (group.remainingMinor >= 0L) S.budgetRemaining + " " + formatMoney(group.remainingMinor, group.currency)
+                    else S.budgetOver + " " + formatMoney(-group.remainingMinor, group.currency),
+                    color = if (group.remainingMinor >= 0L) t.teal else t.rust,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
             for ((b, line) in group.rows) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -285,26 +346,125 @@ private fun PersonCard(group: PersonLines) {
     }
 }
 
-/** One budget as he reads it: the money first, then the clock, then the lines that make up the money. */
+/** One budget as he reads it: clean 2-row header (full-width name + period + remaining days + currency badge, then actions), daily allowance, progress bar, per-line mini bars & quick expense, and unbudgeted spending indicator. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (Budgets.Line) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun BudgetCard(
+    p: Budgets.Progress,
+    today: String,
+    items: List<CashItem>,
+    onOpenLine: (Budgets.Line) -> Unit,
+    onQuickExpense: ((category: String?, currency: String) -> Unit)?,
+    onExport: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val t = LocalTokens.current
     val b = p.budget
+    val daysLeft = remember(today, b.period) {
+        if (today in b.period.start..b.period.end) {
+            runCatching {
+                (java.time.temporal.ChronoUnit.DAYS.between(
+                    java.time.LocalDate.parse(today),
+                    java.time.LocalDate.parse(b.period.end),
+                ) + 1L).toInt().coerceAtLeast(1)
+            }.getOrDefault(0)
+        } else 0
+    }
+    val unbudgetedMinor = remember(b, items) {
+        val cats = b.lines.map { it.category }.toSet()
+        items.filter {
+            it.kind == CashKind.EXPENSE && !it.cancelled && it.currency == b.currency &&
+                b.period.contains(it.dateIso) && it.category !in cats
+        }.sumOf { it.amountMinor }
+    }
     Card {
-        Column(Modifier.fillMaxWidth().testTag("budget_card_" + b.id), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(b.name, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text(app.qayyid.export.StatementCsv.dateText(b.period.start) + " — " + app.qayyid.export.StatementCsv.dateText(b.period.end), color = t.textSecondary, fontSize = 11.5.sp)
+        Column(Modifier.fillMaxWidth().testTag("budget_card_" + b.id), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            // Row 1: Full-width budget title + date range (+ remaining days when active) + subtle currency badge
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        b.name,
+                        color = t.text,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        app.qayyid.export.StatementCsv.dateText(b.period.start) + " — " + app.qayyid.export.StatementCsv.dateText(b.period.end) +
+                            (if (daysLeft > 0) " · " + S.budgetDaysLeft(daysLeft) else ""),
+                        color = t.textSecondary,
+                        fontSize = 11.5.sp,
+                    )
                 }
-                // The full Arabic name, the same one the dialog's chips show: the card used to print the raw ISO code, so one screen
-                // said «YER» under a dialog that said «ريال يمني» (audit, 17 Dec 2026).
-                Text(app.qayyid.S.currencyName(b.currency), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = onEdit, modifier = Modifier.testTag("budget_edit_" + b.id)) { Text(S.budgetEdit, fontSize = 12.sp) }
-                TextButton(onClick = onDelete, modifier = Modifier.testTag("budget_delete_" + b.id)) { Text(S.budgetDelete, fontSize = 12.sp) }
+                // Full Arabic currency name, matching the dialog's currency picker.
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = t.bg,
+                    border = BorderStroke(1.dp, t.border),
+                ) {
+                    Text(
+                        app.qayyid.S.currencyName(b.currency),
+                        color = t.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
             }
-            // Spent of budgeted, then what is left - or how much past it he is, as a minus rather than a hidden sign.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Row 2: Organized action bar (Quick + مصروف, Export statement, Edit, Delete) — FlowRow wraps cleanly on narrow / large-font screens
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (onQuickExpense != null) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = t.tealTint,
+                        border = BorderStroke(1.dp, t.teal.copy(alpha = 0.35f)),
+                        modifier = Modifier.testTag("budget_quick_exp_" + b.id).clickable { onQuickExpense(null, b.currency) },
+                    ) {
+                        Text(
+                            S.budgetQuickExpense,
+                            color = t.teal,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = t.bg,
+                    border = BorderStroke(1.dp, t.border),
+                    modifier = Modifier.testTag("budget_export_" + b.id).clickable(onClick = onExport),
+                ) {
+                    Text(
+                        "↗ " + S.budgetExport,
+                        color = t.text,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+                TextButton(
+                    onClick = onEdit,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("budget_edit_" + b.id),
+                ) { Text(S.budgetEdit, fontSize = 12.sp, maxLines = 1) }
+                TextButton(
+                    onClick = onDelete,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("budget_delete_" + b.id),
+                ) { Text(S.budgetDelete, color = t.rust, fontSize = 12.sp, maxLines = 1) }
+            }
+            // Spent of budgeted, then what is left - or how much past it he is, as a clear label rather than a hidden sign.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(formatMoney(p.spentMinor, b.currency) + " / " + formatMoney(p.budgetedMinor, b.currency), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("budget_spent_" + b.id))
                 Text(
                     if (p.remainingMinor >= 0) S.budgetRemaining + " " + formatMoney(p.remainingMinor, b.currency)
@@ -314,6 +474,28 @@ private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("budget_remaining_" + b.id),
                 )
+            }
+            // Daily safe allowance when the period is active and budget still has money remaining
+            if (daysLeft > 0 && p.remainingMinor > 0L) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = t.bg,
+                    border = BorderStroke(1.dp, t.border),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(S.budgetDailyAllowance, color = t.textSecondary, fontSize = 11.5.sp)
+                        Text(
+                            formatMoney(p.remainingMinor / daysLeft.toLong(), b.currency),
+                            color = t.teal,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
             }
             BudgetBar(spentPermille = p.spentPermille, elapsedPermille = p.elapsedPermille)
             // Whether there was anything to count at all: an expense row in this budget's own currency inside its own period. A currency the
@@ -334,56 +516,129 @@ private fun BudgetCard(p: Budgets.Progress, items: List<CashItem>, onOpenLine: (
                 modifier = Modifier.testTag("budget_state_" + b.id),
             )
             for (line in p.lines) {
+                val linePermille = if (line.budgetedMinor <= 0L) {
+                    if (line.spentMinor > 0L) 1000 else 0
+                } else {
+                    ((line.spentMinor * 1000L) / line.budgetedMinor).toInt()
+                }
+                val level = app.qayyid.domain.BudgetWarnings.levelOf(line.spentMinor, line.budgetedMinor)
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 2.dp).clickable { onOpenLine(line.line) },
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(line.line.category, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        // Who is responsible for this line. A name he typed, not necessarily a customer in the book.
-                        if (line.line.responsible.isNotBlank()) Text(line.line.responsible, color = t.textSecondary, fontSize = 11.5.sp, modifier = Modifier.testTag("budget_who_" + b.id + "_" + line.line.category))
+                    Column(
+                        Modifier.weight(1f).clickable { onOpenLine(line.line) },
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(line.line.category, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                // Who is responsible for this line. A name he typed, not necessarily a customer in the book.
+                                if (line.line.responsible.isNotBlank()) Text(line.line.responsible, color = t.textSecondary, fontSize = 11.5.sp, modifier = Modifier.testTag("budget_who_" + b.id + "_" + line.line.category))
+                            }
+                            Text(
+                                formatMoney(line.spentMinor, b.currency) + " / " + formatMoney(line.budgetedMinor, b.currency),
+                                color = if (line.over) t.rust else t.text,
+                                fontSize = 13.sp,
+                                fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.testTag("budget_line_" + b.id + "_" + line.line.category),
+                            )
+                            // A line whose category has no rows behind it. The category is free text and the match is exact, so a typo and a
+                            // category he simply has not spent in look the same - and the card used to imply the whole amount was still to spend
+                            // (audit round 2, 17 Dec 2026). It says there is nothing behind the line instead.
+                            if (counted && itemsInCategory(items, b.currency, b.period, line.line.category).isEmpty()) Text(
+                                S.budgetLineNoRows,
+                                color = t.textSecondary,
+                                fontSize = 11.sp,
+                                modifier = Modifier.testTag("budget_norows_" + b.id + "_" + line.line.category),
+                            )
+                            // The warning on the card itself, at the same two thresholds the notification uses, from the same function: a card
+                            // that said "fine" while a notification said "passed" would be worse than either alone.
+                            if (level != app.qayyid.domain.BudgetWarnings.Level.NONE) Text(
+                                if (level == app.qayyid.domain.BudgetWarnings.Level.PASSED) S.budgetTagOver else S.budgetTagEighty,
+                                color = if (level == app.qayyid.domain.BudgetWarnings.Level.PASSED) t.rust else t.amber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("budget_warn_" + b.id + "_" + line.line.category),
+                            )
+                        }
+                        BudgetBar(spentPermille = linePermille, elapsedPermille = p.elapsedPermille, barHeight = 5.dp)
                     }
-                    Text(
-                        formatMoney(line.spentMinor, b.currency) + " / " + formatMoney(line.budgetedMinor, b.currency),
-                        color = if (line.over) t.rust else t.text,
-                        fontSize = 13.sp,
-                        fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier.testTag("budget_line_" + b.id + "_" + line.line.category),
-                    )
-                    // A line whose category has no rows behind it. The category is free text and the match is exact, so a typo and a
-                    // category he simply has not spent in look the same - and the card used to imply the whole amount was still to spend
-                    // (audit round 2, 17 Dec 2026). It says there is nothing behind the line instead.
-                    if (counted && itemsInCategory(items, b.currency, b.period, line.line.category).isEmpty()) Text(
-                        S.budgetLineNoRows,
-                        color = t.textSecondary,
-                        fontSize = 11.sp,
-                        modifier = Modifier.testTag("budget_norows_" + b.id + "_" + line.line.category),
-                    )
-                    // The warning on the card itself, at the same two thresholds the notification uses, from the same function: a card
-                    // that said "fine" while a notification said "passed" would be worse than either alone.
-                    val level = app.qayyid.domain.BudgetWarnings.levelOf(line.spentMinor, line.budgetedMinor)
-                    if (level != app.qayyid.domain.BudgetWarnings.Level.NONE) Text(
-                        if (level == app.qayyid.domain.BudgetWarnings.Level.PASSED) S.budgetTagOver else S.budgetTagEighty,
-                        color = t.rust,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.testTag("budget_warn_" + b.id + "_" + line.line.category),
-                    )
+                    if (onQuickExpense != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = t.bg,
+                            border = BorderStroke(1.dp, t.border),
+                            modifier = Modifier
+                                .size(30.dp)
+                                .testTag("budget_quick_exp_" + b.id + "_" + line.line.category)
+                                .clickable { onQuickExpense(line.line.category, b.currency) },
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("+", color = t.teal, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+            if (unbudgetedMinor > 0L) {
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = t.amberTint,
+                    border = BorderStroke(1.dp, t.amber.copy(alpha = 0.28f)),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(S.budgetUnbudgeted, color = t.amber, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(formatMoney(unbudgetedMinor, b.currency), color = t.amber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
     }
 }
 
-/** The two bars in one track: how much of the period has passed, and how much of the budget is spent. */
+/** The two bars in one track: how much of the period has passed (with a vertical pace marker), and how much of the budget is spent (calm teal <80%, calm amber 80-100%, calm rust >100%). */
 @Composable
-private fun BudgetBar(spentPermille: Int, elapsedPermille: Int) {
+private fun BudgetBar(spentPermille: Int, elapsedPermille: Int, barHeight: Dp = 10.dp) {
     val t = LocalTokens.current
-    Box(Modifier.fillMaxWidth().height(10.dp).background(t.border, RoundedCornerShape(6.dp))) {
+    val fillColor = when {
+        spentPermille > 1000 -> t.rust
+        spentPermille >= 800 -> t.amber
+        else -> t.teal
+    }
+    val elapsedFrac = elapsedPermille.coerceIn(0, 1000) / 1000f
+    val markerColor = t.textSecondary.copy(alpha = 0.55f)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(barHeight)
+            .background(t.border, RoundedCornerShape(6.dp))
+            .drawWithContent {
+                drawContent()
+                if (elapsedPermille in 1..999) {
+                    val x = if (layoutDirection == LayoutDirection.Rtl) size.width * (1f - elapsedFrac) else size.width * elapsedFrac
+                    drawLine(
+                        color = markerColor,
+                        start = Offset(x, 0f),
+                        end = Offset(x, size.height),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                }
+            },
+    ) {
         // The elapsed share is the faint band; the spent share is the solid one on top. Spent past elapsed is what "ahead" means.
-        Box(Modifier.fillMaxWidth(elapsedPermille.coerceIn(0, 1000) / 1000f).height(10.dp).background(t.lavTint, RoundedCornerShape(6.dp)))
-        Box(Modifier.fillMaxWidth(spentPermille.coerceIn(0, 1000) / 1000f).height(10.dp).background(if (spentPermille > 1000) t.rust else t.teal, RoundedCornerShape(6.dp)))
+        Box(Modifier.fillMaxWidth(elapsedFrac).height(barHeight).background(t.lavTint, RoundedCornerShape(6.dp)))
+        Box(Modifier.fillMaxWidth(spentPermille.coerceIn(0, 1000) / 1000f).height(barHeight).background(fillColor, RoundedCornerShape(6.dp)))
     }
 }
 
@@ -635,5 +890,321 @@ private fun BudgetDialog(
         dismissButton = {
             TextButton(onClick = { confirmDiscard = false }, modifier = Modifier.testTag("budget_discard_cancel")) { Text(S.budgetKeepEditing) }
         },
+    )
+}
+
+/** Export sheet for a single budget statement (PDF, Excel, CSV, or Plain Text) with split Remaining & Overrun columns. */
+@Composable
+private fun BudgetExportDialog(
+    progress: Budgets.Progress,
+    items: List<CashItem>,
+    today: String,
+    bookName: String,
+    onDismiss: () -> Unit,
+) {
+    val t = LocalTokens.current
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val b = progress.budget
+
+    var fmt by remember { mutableStateOf("pdf") }
+    var includeDetails by remember { mutableStateOf(true) }
+    var statusMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var pendingSave by remember { mutableStateOf<StatementFile?>(null) }
+    var lastSaveUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val f = pendingSave ?: return@rememberLauncherForActivityResult
+        pendingSave = null
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val retry = uri == lastSaveUri
+            val outcome = attempt {
+                withContext(Dispatchers.IO) {
+                    val name = StatementSave.pickerDisplayName(ctx, uri)
+                    StatementSave.save(
+                        f.bytes,
+                        retrySameFile = retry,
+                        reportedSize = { ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { n -> n >= 0 } },
+                        open = { mode -> ctx.contentResolver.openOutputStream(uri, mode) },
+                    ) to name
+                }
+            }
+            onMain("budgetStatementSave") {
+                outcome.onSuccess { (r, name) ->
+                    lastSaveUri = uri
+                    StatementSave.record(ctx, r)
+                    statusMsg = r.saved to StatementSave.sentenceOf(r, name)
+                }.onFailure { statusMsg = false to S.statementFailed }
+            }
+        }
+    }
+
+    fun fmtLabel(id: String): String = when (id) {
+        "xlsx" -> "Excel"
+        "csv" -> "CSV"
+        "txt" -> "نص"
+        else -> "PDF"
+    }
+
+    fun buildFile(id: String): StatementFile = when (id) {
+        "xlsx" -> BudgetStatementExport.xlsx(progress, items, today, bookName, includeDetails)
+        "csv" -> BudgetStatementExport.csv(progress, items, today, bookName, includeDetails)
+        "txt" -> BudgetStatementExport.txt(progress, items, today, bookName, includeDetails)
+        else -> BudgetStatementExport.pdf(progress, items, today, bookName, includeDetails)
+    }
+
+    @Composable
+    fun FormatOption(id: String, badge: String, badgeBg: Color, badgeFg: Color, title: String, sub: String, mod: Modifier) {
+        val selected = fmt == id
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (selected) t.tealTint else t.surface,
+            border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) t.teal else t.border),
+            modifier = mod.testTag("budget_export_fmt_$id").clickable { fmt = id; statusMsg = null },
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = RoundedCornerShape(6.dp), color = badgeBg) {
+                        Text(badge, color = badgeFg, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) t.teal else Color.Transparent,
+                        border = BorderStroke(1.5.dp, if (selected) t.teal else t.border),
+                        modifier = Modifier.size(18.dp),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (selected) Text("✓", color = t.onTeal, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
+                Text(title, color = t.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(sub, color = t.textSecondary, fontSize = 10.5.sp, maxLines = 1)
+            }
+        }
+    }
+
+    val model = remember(progress, items, today, bookName) {
+        BudgetStatementExport.build(progress, items, today, bookName)
+    }
+
+    QayyidDialog(
+        onDismiss = onDismiss,
+        title = S.budgetExportTitle,
+        content = {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("budget_export_dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // Summary preview box
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = t.bg,
+                    border = BorderStroke(1.dp, t.border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(b.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            app.qayyid.export.StatementCsv.dateText(b.period.start) + " — " + app.qayyid.export.StatementCsv.dateText(b.period.end) +
+                                " · " + S.currencyName(b.currency) + " · " + model.lines.size + " " + S.budgetColCategory + " · " + model.details.size + " حركة",
+                            color = t.textSecondary,
+                            fontSize = 11.sp,
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(S.budgetColBudgeted, color = t.textSecondary, fontSize = 10.sp)
+                                Text(formatMoney(model.budgetedMinor, b.currency), color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(S.budgetColRemaining, color = t.textSecondary, fontSize = 10.sp)
+                                Text(
+                                    if (model.totalRemainingLinesMinor > 0L) formatMoney(model.totalRemainingLinesMinor, b.currency) else "—",
+                                    color = if (model.totalRemainingLinesMinor > 0L) t.teal else t.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(S.budgetColOver, color = t.textSecondary, fontSize = 10.sp)
+                                Text(
+                                    if (model.totalOverLinesMinor > 0L) formatMoney(model.totalOverLinesMinor, b.currency) else "—",
+                                    color = if (model.totalOverLinesMinor > 0L) t.rust else t.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Details toggle
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (includeDetails) t.tealTint else t.surface,
+                    border = BorderStroke(1.dp, if (includeDetails) t.teal else t.border),
+                    modifier = Modifier.fillMaxWidth().testTag("budget_export_details").clickable { includeDetails = !includeDetails; statusMsg = null },
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                S.budgetIncludeDetails + " (" + model.details.size + ")",
+                                color = if (includeDetails) t.teal else t.text,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                S.budgetDetailsSubtitle,
+                                color = t.textSecondary,
+                                fontSize = 10.5.sp,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (includeDetails) t.teal else t.bg,
+                            border = BorderStroke(1.dp, if (includeDetails) t.teal else t.border),
+                        ) {
+                            Text(
+                                if (includeDetails) S.budgetIncludeDetailsOn else S.budgetIncludeDetailsOff,
+                                color = if (includeDetails) t.onTeal else t.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+
+                // 2x2 format cards
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FormatOption("pdf", "PDF", t.rustTint, t.rust, "ملف PDF", "للطباعة والمشاركة", Modifier.weight(1f))
+                    FormatOption("xlsx", "XLSX", t.tealTint, t.teal, "ملف Excel", "جدول منسّق", Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FormatOption("csv", "CSV", t.blueTint, t.blue, "جدول CSV", "بيانات جدولية", Modifier.weight(1f))
+                    FormatOption("txt", "TXT", t.lavTint, t.lav, "ملف نصي", "نص مباشر", Modifier.weight(1f))
+                }
+
+                // Primary action: WhatsApp
+                Surface(
+                    shape = RoundedCornerShape(11.dp),
+                    color = Color(0xFF1E6E5C),
+                    modifier = Modifier.fillMaxWidth().testTag("budget_export_wa").clickable {
+                        scope.launch {
+                            val selectedFmt = fmt
+                            val outcome = attempt {
+                                val file = withContext(Dispatchers.IO) { buildFile(selectedFmt) }
+                                val caption = BudgetStatementExport.coverText(progress, items, today, fmtLabel(selectedFmt), bookName)
+                                withContext(Dispatchers.IO) { ShareStatement.whatsappSend(ctx, file, caption) }
+                            }
+                            onMain("budgetStatementWa") {
+                                outcome.onSuccess { send ->
+                                    attempt { ShareStatement.startSend(ctx, send) }
+                                        .onSuccess { statusMsg = null }
+                                        .onFailure { e -> statusMsg = false to (if (e is android.content.ActivityNotFoundException) S.noWhatsappShare else S.whatsappShareFailed) }
+                                }.onFailure { statusMsg = false to S.whatsappShareFailed }
+                            }
+                        }
+                    },
+                ) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 11.dp, horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        Text(S.sendBudgetReportWhatsapp(fmtLabel(fmt)), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+
+                // Secondary actions: Download, Share, Copy
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = t.surface,
+                        border = BorderStroke(1.dp, t.border),
+                        modifier = Modifier.weight(1f).testTag("budget_export_download").clickable {
+                            scope.launch {
+                                val selectedFmt = fmt
+                                val outcome = attempt { withContext(Dispatchers.IO) { buildFile(selectedFmt) } }
+                                onMain("budgetStatementDownload") {
+                                    outcome.onSuccess { file ->
+                                        attempt { pendingSave = file; saveLauncher.launch(file.fileName) }
+                                            .onFailure { statusMsg = false to S.statementFailed }
+                                    }.onFailure { statusMsg = false to S.statementFailed }
+                                }
+                            }
+                        },
+                    ) {
+                        Box(Modifier.padding(vertical = 9.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                            Text("↓ " + S.downloadSelectedFormat(fmtLabel(fmt)), color = t.text, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = t.surface,
+                        border = BorderStroke(1.dp, t.border),
+                        modifier = Modifier.weight(1f).testTag("budget_export_share").clickable {
+                            scope.launch {
+                                val selectedFmt = fmt
+                                val outcome = attempt {
+                                    val file = withContext(Dispatchers.IO) { buildFile(selectedFmt) }
+                                    val caption = BudgetStatementExport.coverText(progress, items, today, fmtLabel(selectedFmt), bookName)
+                                    withContext(Dispatchers.IO) { ShareStatement.intent(ctx, file, S.budgetExportTitle, caption) }
+                                }
+                                onMain("budgetStatementShare") {
+                                    outcome.onSuccess { chooser ->
+                                        attempt { ctx.startActivity(chooser) }
+                                            .onSuccess { statusMsg = null }
+                                            .onFailure { statusMsg = false to S.statementFailed }
+                                    }.onFailure { statusMsg = false to S.statementFailed }
+                                }
+                            }
+                        },
+                    ) {
+                        Box(Modifier.padding(vertical = 9.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                            Text("↗ " + S.budgetShareOther, color = t.text, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = t.surface,
+                    border = BorderStroke(1.dp, t.border),
+                    modifier = Modifier.fillMaxWidth().testTag("budget_export_copy").clickable {
+                        val txt = BudgetStatementExport.plainText(progress, items, today, bookName, includeDetails)
+                        clipboard.setText(AnnotatedString(txt))
+                        statusMsg = true to S.budgetExportCopied
+                    },
+                ) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 9.dp, horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                        Text("⧉ " + S.copyStatementText, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                statusMsg?.let { (ok, msg) ->
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (ok) t.tealTint else t.rustTint,
+                        border = BorderStroke(1.dp, if (ok) t.teal.copy(alpha = 0.35f) else t.rust.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "${if (ok) "✓" else "!"}  $msg",
+                            color = if (ok) t.teal else t.rust,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("budget_export_close")) { Text(S.back) } },
+        dismissButton = {},
     )
 }

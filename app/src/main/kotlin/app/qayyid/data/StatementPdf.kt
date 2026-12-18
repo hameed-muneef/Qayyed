@@ -222,7 +222,7 @@ object StatementPdf {
             if (!shopName.isNullOrBlank()) ly += block(shopName, M.toFloat(), 200, tp(12f, ink, true), right = false, atY = ly) + 2
             block("تاريخ الإنشاء: " + StatementCsv.dateText(today), M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
             y += 48f
-            val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x6B, 0x17, 0xCD), Color.rgb(0x14, 0xB8, 0xA6), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 170 }
+            val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x1C, 0x2D, 0x3A), Color.rgb(0x2A, 0x7B, 0x76), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 190 }
             c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, gp)
             y += 14f
         }
@@ -462,7 +462,7 @@ object StatementPdf {
             if (!shopName.isNullOrBlank()) ly += block(shopName, M.toFloat(), 200, tp(12f, ink, true), right = false, atY = ly) + 2
             block("تاريخ الإنشاء: " + StatementCsv.dateText(today), M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
             y += 48f
-            val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x6B, 0x17, 0xCD), Color.rgb(0x14, 0xB8, 0xA6), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 170 }
+            val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x1C, 0x2D, 0x3A), Color.rgb(0x2A, 0x7B, 0x76), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 190 }
             c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, gp)
             y += 14f
         }
@@ -687,7 +687,7 @@ object StatementPdf {
             if (!shopName.isNullOrBlank()) ly += block(shopName, M.toFloat(), 200, tp(12f, ink, true), right = false, atY = ly) + 2
             block("تاريخ الإنشاء: " + StatementCsv.dateText(today), M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
             y += 48f
-            val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x6B, 0x17, 0xCD), Color.rgb(0x14, 0xB8, 0xA6), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 170 }
+            val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x1C, 0x2D, 0x3A), Color.rgb(0x2A, 0x7B, 0x76), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 190 }
             c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, gp)
             y += 14f
             // The party, the currency the estimate is in, and the period: the three things that say what this document is.

@@ -375,8 +375,8 @@ fun MainScaffold(
                     onClick = onNewTx, shape = fabShape,
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = t.onNavy),
                     elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                    modifier = Modifier.height(44.dp).shadow(8.dp, fabShape, ambientColor = Color(0x556B17CD), spotColor = Color(0x666B17CD))
-                        .background(androidx.compose.ui.graphics.Brush.horizontalGradient(if (t.isDark) listOf(Color(0xFFC3A8FF), Color(0xFF9DB6FF)) else listOf(Color(0xFF7A2BE0), Color(0xFF4F25CF))), fabShape)
+                    modifier = Modifier.height(44.dp).shadow(8.dp, fabShape, ambientColor = Color(0x381F6662), spotColor = Color(0x4A1F6662))
+                        .background(androidx.compose.ui.graphics.Brush.horizontalGradient(if (t.isDark) listOf(Color(0xFF7BC4BC), Color(0xFF5FA8A1)) else listOf(Color(0xFF1F6662), Color(0xFF2A7B76))), fabShape)
                         .testTag("new_tx"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
                 ) { Text(S.newTx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold) }
                 }
@@ -599,9 +599,9 @@ fun HomeScreen(
                     // currency, so the common one-currency book reads exactly as it does today.
                     val showBarLabel = netLines != null && (netLines.size > 1 || netShown.none { it.first == c0 })
                     val netGrad = if (t.isDark) {
-                        listOf(Color(0xFF2E3B7A), Color(0xFF3F4694), Color(0xFF245F74))
+                        listOf(Color(0xFF1C2F3B), Color(0xFF213C47), Color(0xFF1C3642))
                     } else {
-                        listOf(Color(0xFF271562), Color(0xFF3C2194), Color(0xFF1E3F8F))
+                        listOf(Color(0xFF18303D), Color(0xFF1E434E), Color(0xFF1B3B4B))
                     }
                     val netMuted = t.text.copy(alpha = 0.82f)
                     CollapsibleCard(

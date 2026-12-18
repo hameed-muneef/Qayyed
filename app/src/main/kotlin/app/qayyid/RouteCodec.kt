@@ -47,7 +47,11 @@ object RouteCodec {
         is Route.Details -> "Details|" + esc(r.entryId)
         is Route.Allocate -> "Allocate|" + esc(r.paymentId)
         is Route.License -> "License|" + esc(r.note.orEmpty())
-        is Route.AddCash -> "AddCash|" + r.kind.name
+        is Route.AddCash -> if (r.initialCategory == null && r.initialCurrency == null) {
+            "AddCash|" + r.kind.name
+        } else {
+            "AddCash|" + r.kind.name + "|" + esc(r.initialCategory.orEmpty()) + "|" + esc(r.initialCurrency.orEmpty())
+        }
     }
 
     private fun parse(l: String): Route? {
@@ -80,7 +84,9 @@ object RouteCodec {
             "Details" -> f.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let { Route.Details(it) }
             "Allocate" -> f.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let { Route.Allocate(it) }
             "License" -> Route.License(f.getOrNull(1)?.ifEmpty { null })
-            "AddCash" -> CashKind.entries.firstOrNull { it.name == f.getOrNull(1) }?.let { Route.AddCash(it) }
+            "AddCash" -> CashKind.entries.firstOrNull { it.name == f.getOrNull(1) }?.let {
+                Route.AddCash(it, f.getOrNull(2)?.ifEmpty { null }, f.getOrNull(3)?.ifEmpty { null })
+            }
             else -> null // a screen a newer build knows: dropped, not a crash
         }
     }

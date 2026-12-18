@@ -133,11 +133,11 @@ private fun rememberCashTokens(): CashTokens {
                 text = Color(0xFFEAF0FA),
                 text2 = Color(0xFFA7B6D0),
                 text3 = Color(0xFF8B9BB8),
-                accent = Color(0xFF95A4FA),
-                accentFill = Color(0xFF515ED8),
+                accent = Color(0xFF7BC4BC),
+                accentFill = Color(0xFF26706B),
                 accentOn = Color(0xFFF8FAFC),
-                accentTint = Color(0x2495A4FA),
-                accentBorder = Color(0x4D95A4FA),
+                accentTint = Color(0x247BC4BC),
+                accentBorder = Color(0x4D7BC4BC),
                 inc = Color(0xFF63C2A3),
                 incTint = Color(0x1F63C2A3),
                 incBorder = Color(0x4063C2A3),
@@ -149,28 +149,28 @@ private fun rememberCashTokens(): CashTokens {
             )
         } else {
             CashTokens(
-                bg = Color(0xFFF6F8F3),
-                bgEnd = Color(0xFFEDF2EA),
-                surface = Color(0xFFEAF4EC),
-                surface2 = Color(0xFFF3F9F4),
-                recessed = Color(0xFFDCE9DF),
+                bg = Color(0xFFF4F6F5),
+                bgEnd = Color(0xFFEAF0EE),
+                surface = Color(0xFFFFFFFF),
+                surface2 = Color(0xFFF6FAF8),
+                recessed = Color(0xFFE7EFEA),
                 border = Color(0x1F16223E),
-                text = Color(0xFF141D33),
-                text2 = Color(0xFF46536E),
-                text3 = Color(0xFF5C6A85),
-                accent = Color(0xFF3A7684),
-                accentFill = Color(0xFF3A7684),
+                text = Color(0xFF142028),
+                text2 = Color(0xFF4B5C68),
+                text3 = Color(0xFF60717D),
+                accent = Color(0xFF2A7B76),
+                accentFill = Color(0xFF2A7B76),
                 accentOn = Color(0xFFF8FAFC),
-                accentTint = Color(0xFFE6F1F3),
-                accentBorder = Color(0x3D3A7684),
-                inc = Color(0xFF2F7A5F),
-                incTint = Color(0xFFEAF5EF),
-                incBorder = Color(0x382F7A5F),
-                incBar = Color(0xFF2F8A68),
-                exp = Color(0xFFA85A4E),
-                expTint = Color(0xFFFCF1EC),
-                expBorder = Color(0x38A85A4E),
-                expBar = Color(0xFFBE6A5C),
+                accentTint = Color(0xFFE4F3EE),
+                accentBorder = Color(0x3D2A7B76),
+                inc = Color(0xFF1E6E5C),
+                incTint = Color(0xFFE4F3EE),
+                incBorder = Color(0x381E6E5C),
+                incBar = Color(0xFF2A7B76),
+                exp = Color(0xFFA84642),
+                expTint = Color(0xFFFAECEB),
+                expBorder = Color(0x38A84642),
+                expBar = Color(0xFFB85450),
             )
         }
     }
@@ -1544,13 +1544,13 @@ fun CashbookScreen(
         }
     }
 
-    // Home-matched curated jewel gradients
-    val royalGrad = if (t.isDark) listOf(Color(0xFF2E3B7A), Color(0xFF3F4694), Color(0xFF245F74)) else listOf(Color(0xFF271562), Color(0xFF3C2194), Color(0xFF1E3F8F))
+    // Home-matched curated calm slate & jewel gradients
+    val royalGrad = if (t.isDark) listOf(Color(0xFF1C2F3B), Color(0xFF213C47), Color(0xFF1C3642)) else listOf(Color(0xFF18303D), Color(0xFF1E434E), Color(0xFF1B3B4B))
     val pineGrad = if (t.isDark) listOf(Color(0xFF163A3E), Color(0xFF1B4D4C), Color(0xFF1E4254)) else listOf(Color(0xFF144D46), Color(0xFF1B655C), Color(0xFF1E5266))
     val plumGrad = if (t.isDark) listOf(Color(0xFF462634), Color(0xFF552F3D), Color(0xFF3E2840)) else listOf(Color(0xFF5E2938), Color(0xFF753847), Color(0xFF5A344C))
     val sapphireGrad = if (t.isDark) listOf(Color(0xFF1C3258), Color(0xFF254170), Color(0xFF22355C)) else listOf(Color(0xFF1B396B), Color(0xFF27518E), Color(0xFF2B457D))
     val lagoonGrad = if (t.isDark) listOf(Color(0xFF143342), Color(0xFF1C4654), Color(0xFF193E48)) else listOf(Color(0xFF153E4E), Color(0xFF1F5A67), Color(0xFF1B4B53))
-    val amethystGrad = if (t.isDark) listOf(Color(0xFF2F2654), Color(0xFF3D316B), Color(0xFF2D2C5A)) else listOf(Color(0xFF3E296E), Color(0xFF53388A), Color(0xFF3B3578))
+    val amethystGrad = if (t.isDark) listOf(Color(0xFF1E323C), Color(0xFF26404D), Color(0xFF1C3540)) else listOf(Color(0xFF243B47), Color(0xFF2F4E5E), Color(0xFF23424F))
 
     val cashTiles = listOf(
         // 1. Balance Overview Tile
@@ -2209,9 +2209,9 @@ fun CashbookScreen(
                 sheetGlyphBg = c.accentTint,
                 sheetGlyphColor = c.accent,
                 summaryText = "PDF · Excel",
-                summaryColor = Color(0xFFD4C4FF),
+                summaryColor = Color(0xFFA6DDD6),
                 heroGradient = amethystGrad,
-                borderColor = Color(0x42D4C4FF),
+                borderColor = Color(0x42A6DDD6),
                 expanded = openExport,
                 onToggle = {
                     openExport = !openExport
@@ -2254,7 +2254,7 @@ fun CashbookScreen(
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text("الصافي", color = c.text3, fontSize = 10.5.sp)
-                                        Text(netText(sec.netMinor, activeExportCur), color = if (sec.netMinor >= 0) c.text else c.exp, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                        Text(netText(sec.netMinor, activeExportCur), color = if (sec.netMinor >= 0) c.text else c.exp, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Rtl))
                                     }
                                 }
                             }
@@ -2264,7 +2264,7 @@ fun CashbookScreen(
                                     Surface(shape = RoundedCornerShape(9.dp), color = c.surface, border = BorderStroke(1.dp, c.border)) {
                                         Row(Modifier.padding(horizontal = 9.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(S.currencyShort(curCode), color = c.text2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                            Text(netText(sec.netMinor, curCode), color = if (sec.netMinor >= 0) c.inc else c.exp, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                            Text(netText(sec.netMinor, curCode), color = if (sec.netMinor >= 0) c.inc else c.exp, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Rtl))
                                         }
                                     }
                                 }
@@ -2546,6 +2546,8 @@ fun AddCashEntryScreen(
     // entry exists, so the restored form is closed instead of saving the same amount again.
     wasSaved: (String) -> Boolean = { false },
     forgetSave: (String) -> Unit = {},
+    initialCategory: String? = null,
+    initialCurrency: String? = null,
 ) {
     val c = rememberCashTokens()
     // The kind decides which side of the book the movement lands on, so it is part of the draft and survives a recreate.
@@ -2573,7 +2575,11 @@ fun AddCashEntryScreen(
     // the merchant's figure in a currency he did not choose. Both are part of the draft.
     // The default selection is what it always was - the head of CurrencyOrder's order among the accepted set - not simply the first row of a
     // list that now leads with the display currency.
-    var cur by rememberSaveable(curs) { mutableStateOf(app.qayyid.domain.CurrencyOrder.of(curs).first()) }
+    var cur by rememberSaveable(curs, initialCurrency) {
+        mutableStateOf(
+            initialCurrency?.takeIf { it in curs } ?: app.qayyid.domain.CurrencyOrder.of(curs).first()
+        )
+    }
     // The typed amount survives a recreate (font size, dark mode, system language).
     var text by rememberSaveable { mutableStateOf("") }
     // Where the caret sits in the grouped text, saved with the text so a recreation does not send it back to zero (where the
@@ -2625,8 +2631,10 @@ fun AddCashEntryScreen(
     val categories = cash.categoriesFor(kind)
     // The chosen category is part of the draft too: a restored amount must never be saved under a category the merchant
     // did not pick.
-    var selectedCat by rememberSaveable(kind, categories) {
-        mutableStateOf(categories.firstOrNull() ?: "")
+    var selectedCat by rememberSaveable(kind, categories, initialCategory) {
+        mutableStateOf(
+            initialCategory?.takeIf { it in categories } ?: (categories.firstOrNull() ?: "")
+        )
     }
     // A category the book no longer has: on an empty form the first one is a fine start, but on a restored draft the
     // merchant's pick is gone and substituting another would save his amount under a category he never chose. Clear it and

@@ -135,8 +135,8 @@ fun TopBar(
     // Nothing is shrunk: the title keeps the size the merchant chose and gets the width instead.
     val bigFontBar = hideChromeAtLargeText && androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
     val logoShape = RoundedCornerShape(11.dp)
-    val logoBg = if (t.isDark) Color(0x26C4A5FF) else Color(0xFFF2EEFF)
-    val logoBorder = if (t.isDark) Color(0x47C4A5FF) else Color(0x55FFFFFF)
+    val logoBg = if (t.isDark) Color(0x267BC4BC) else Color(0xFFEBF4F2)
+    val logoBorder = if (t.isDark) Color(0x477BC4BC) else Color(0x55FFFFFF)
     @Composable
     fun SettingsActionButton() {
         val btnShape = RoundedCornerShape(12.dp)
@@ -335,9 +335,9 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
 fun EmptyState(text: String, actionText: String?, actionTag: String, onAction: () -> Unit) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        // A soft violet disc behind the glyph, the same wash as the home hero card.
+        // A soft mint-slate disc behind the glyph, matching the calm home palette.
         Box(Modifier.size(96.dp).background(androidx.compose.ui.graphics.Brush.linearGradient(
-            if (t.isDark) listOf(Color(0xFF0C2B66), Color(0xFF0E5A66)) else listOf(Color(0xFFEBE3FC), Color(0xFFDDE8FE))), androidx.compose.foundation.shape.CircleShape),
+            if (t.isDark) listOf(Color(0xFF1C2F3B), Color(0xFF1F4248)) else listOf(Color(0xFFE4F2EE), Color(0xFFE3EEF2))), androidx.compose.foundation.shape.CircleShape),
             contentAlignment = Alignment.Center) { Text("📒", fontSize = 44.sp) }
         Spacer(Modifier.height(16.dp))
         Text(text, color = t.textSecondary, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)

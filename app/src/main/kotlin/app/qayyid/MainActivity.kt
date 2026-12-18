@@ -146,7 +146,7 @@ sealed interface Route {
     data class Allocate(val paymentId: String) : Route
     data class License(val note: String? = null) : Route
     data object Cashbook : Route
-    data class AddCash(val kind: CashKind) : Route
+    data class AddCash(val kind: CashKind, val initialCategory: String? = null, val initialCurrency: String? = null) : Route
     /**
      * The search destination. The business bar carries it as a tab; the personal bar does not, so the personal book reaches the same
      * screen from «المزيد» - one destination, one result list, both books.
@@ -1071,6 +1071,8 @@ fun QayyidRoot(
             onBack = { pop() },
             wasSaved = { k -> app.prefs.saveLanded(k) },
             forgetSave = { k -> app.prefs.forgetSaveLanded(k) },
+            initialCategory = r.initialCategory,
+            initialCurrency = r.initialCurrency,
         )
         Route.Search -> SearchScreen(sn,
             onOpenParty = { id, side -> push(Route.Party(id, side)) },
@@ -1147,6 +1149,8 @@ fun QayyidRoot(
                     }
                 },
                 onBack = { pop() },
+                bookName = sn.business?.name ?: S.appName,
+                onQuickExpense = { cat, cur -> push(Route.AddCash(CashKind.EXPENSE, cat, cur)) },
             )
         }
         Route.SharedBox -> SharedBoxScreen(sn, s, onChanged = { io({ Unit }) { _, fresh -> snap = fresh } }, onBack = { pop() })

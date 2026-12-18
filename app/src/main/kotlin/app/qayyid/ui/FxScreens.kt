@@ -98,44 +98,44 @@ fun EstimateCard(
         .map { c -> c to (rec.filter { it.first == c }.sumOf { it.second } - pay.filter { it.first == c }.sumOf { it.second }) }
     val rowBgs = if (t.isDark) {
         listOf(
-            Color(0xFF34D399).copy(alpha = 0.09f),
-            Color(0xFFF48A7A).copy(alpha = 0.11f),
-            Color(0xFFA78BFA).copy(alpha = 0.12f)
+            Color(0xFF6EC5B0).copy(alpha = 0.09f),
+            Color(0xFFE3948F).copy(alpha = 0.11f),
+            Color(0xFF7BC4BC).copy(alpha = 0.11f)
         )
     } else {
-        listOf(Color(0xFFEFFAF5), Color(0xFFFEF2F2), Color(0xFFF4F0FE))
+        listOf(Color(0xFFEBF6F2), Color(0xFFFCF1F0), Color(0xFFEDF4F3))
     }
     val rowBorders = if (t.isDark) {
         listOf(
-            Color(0xFF34D399).copy(alpha = 0.22f),
-            Color(0xFFF48A7A).copy(alpha = 0.24f),
-            Color(0xFFA78BFA).copy(alpha = 0.26f)
+            Color(0xFF6EC5B0).copy(alpha = 0.22f),
+            Color(0xFFE3948F).copy(alpha = 0.24f),
+            Color(0xFF7BC4BC).copy(alpha = 0.24f)
         )
     } else {
         listOf(
-            Color(0xFF1F8A68).copy(alpha = 0.22f),
-            Color(0xFFC1382A).copy(alpha = 0.22f),
-            Color(0xFF6B17CD).copy(alpha = 0.20f)
+            Color(0xFF1E6E5C).copy(alpha = 0.22f),
+            Color(0xFFA84642).copy(alpha = 0.22f),
+            Color(0xFF1F6662).copy(alpha = 0.22f)
         )
     }
     val dotColors = if (t.isDark) {
-        listOf(Color(0xFF4FD1BF), Color(0xFFF48A7A), Color(0xFFB692FF))
+        listOf(Color(0xFF6EC5B0), Color(0xFFE3948F), Color(0xFF8ED3CB))
     } else {
-        listOf(Color(0xFF1F8A68), Color(0xFFC93A2B), Color(0xFF6B17CD))
+        listOf(Color(0xFF1E6E5C), Color(0xFFA84642), Color(0xFF1F6662))
     }
     val valColors = if (t.isDark) {
-        listOf(Color(0xFF6EE7B7), Color(0xFFFCA5A5), Color(0xFFD8C7FF))
+        listOf(Color(0xFF8DE8DA), Color(0xFFF3B3AD), Color(0xFFB5E3DD))
     } else {
-        listOf(Color(0xFF136B50), Color(0xFFB5382A), Color(0xFF4914A3))
+        listOf(Color(0xFF175C4D), Color(0xFF9C3E3A), Color(0xFF1B5754))
     }
     var localExpanded by remember { mutableStateOf(false) }
     val isExpanded = expanded ?: localExpanded
     val toggleFn = onToggle ?: { localExpanded = !localExpanded }
     val netEst = if (sessionBase != null) r.totalMinor - p.totalMinor else 0L
     val amethystGrad = if (t.isDark) {
-        listOf(Color(0xFF2F2654), Color(0xFF3D316B), Color(0xFF2D2C5A))
+        listOf(Color(0xFF1E323C), Color(0xFF26404D), Color(0xFF1C3540))
     } else {
-        listOf(Color(0xFF3E296E), Color(0xFF53388A), Color(0xFF3B3578))
+        listOf(Color(0xFF243B47), Color(0xFF2F4E5E), Color(0xFF23424F))
     }
     CollapsibleCard(
         title = S.estTotal,
@@ -149,7 +149,7 @@ fun EstimateCard(
         // the same thing the same way, and two screens showing the same balance in two shapes is how a merchant misreads one.
         summaryText = if (sessionBase != null) rowWithWord(netRowWord(netEst), formatMinor(app.qayyid.export.Unsigned.magnitude(netEst), base)) + " " + S.currencyShort(base)
         else perCurrency.joinToString(" · ") { rowWithWord(netRowWord(it.second), formatMinor(app.qayyid.export.Unsigned.magnitude(it.second), it.first)) + " " + S.currencyShort(it.first) },
-        summaryColor = if (netEst < 0L) Color(0xFFF3B3AD) else Color(0xFFD4C4FF),
+        summaryColor = if (netEst < 0L) Color(0xFFF3B3AD) else Color(0xFF9CD8D0),
         // The converted figure leaves out every currency with no typed rate, and that warning used to live only inside the
         // open card: the collapsed number was a net that quietly excluded money. The same sentence, on the collapsed card.
         summaryNote = notesText(
@@ -157,7 +157,7 @@ fun EstimateCard(
             tooLargeNote(tooLarge),
         ),
         heroGradient = amethystGrad,
-        borderColor = Color(0x42D4C4FF),
+        borderColor = Color(0x429CD8D0),
         expanded = isExpanded,
         onToggle = toggleFn,
         topAligned = true,

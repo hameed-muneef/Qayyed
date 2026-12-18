@@ -60,14 +60,14 @@ fun HeroCard(modifier: Modifier = Modifier, positive: Boolean = false, content: 
     val colors = when {
         positive && t.isDark -> listOf(Color(0xFF214A59), Color(0xFF20615D))
         positive -> listOf(Color(0xFFE3F4EA), Color(0xFFDDEFF6))
-        t.isDark -> listOf(Color(0xFF293B6B), Color(0xFF235869))
-        else -> listOf(Color(0xFFEBE3FC), Color(0xFFDDE8FE))
+        t.isDark -> listOf(Color(0xFF1C2F3B), Color(0xFF213C47))
+        else -> listOf(Color(0xFFE6F1EF), Color(0xFFE4EEF3))
     }
     Column(
         modifier.fillMaxWidth()
-            .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x206B17CD), spotColor = Color(0x286B17CD)))
+            .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x141C2D3A), spotColor = Color(0x1E1C2D3A)))
             .background(Brush.linearGradient(colors), shape)
-            .border(1.dp, if (t.isDark) Color(0x475EEAD4) else Color(0xFFE2DAF6), shape)
+            .border(1.dp, if (t.isDark) Color(0x477BC4BC) else Color(0xFFCFE0DD), shape)
             .padding(horizontal = 20.dp, vertical = 18.dp),
         content = content,
     )
@@ -189,7 +189,7 @@ fun SquareActionTile(
                     .border(1.dp, resolvedBorder, shape)
             } else {
                 Modifier
-                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
+                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x101C2D3A), spotColor = Color(0x161C2D3A)))
                     .clip(shape)
                     .then(
                         if (tint != null) Modifier.background(Brush.verticalGradient(listOf(quietCardColor(), quietCardColor())), shape)
@@ -317,19 +317,19 @@ fun CollapsibleCard(
         .then(
             if (isHero) {
                 Modifier
-                    .shadow(if (t.isDark) 8.dp else 10.dp, shape, ambientColor = Color(0x33271562), spotColor = Color(0x44271562))
+                    .shadow(if (t.isDark) 8.dp else 10.dp, shape, ambientColor = Color(0x28182C38), spotColor = Color(0x36182C38))
                     .clip(shape)
                     .background(Brush.linearGradient(heroGradient!!), shape)
                     .border(1.dp, resolvedBorder, shape)
             } else if (tint != null) {
                 Modifier
-                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
+                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x101C2D3A), spotColor = Color(0x161C2D3A)))
                     .clip(shape)
                     .background(Brush.verticalGradient(listOf(quietCardColor(), quietCardColor())), shape)
                     .border(if (expanded) 1.5.dp else 1.dp, resolvedBorder, shape)
             } else {
                 Modifier
-                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
+                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x101C2D3A), spotColor = Color(0x161C2D3A)))
                     .clip(shape)
                     .background(quietCardColor(), shape)
                     .border(if (expanded) 1.5.dp else 1.dp, resolvedBorder, shape)
