@@ -1522,6 +1522,9 @@ class BudgetsWalkTest {
         // The answer comes back from the store on another thread and then to the sheet: waiting for the sentence is the difference
         // between asking whether he was told and asking whether the write had finished when the case looked (run 50529809853).
         waitTag("budget_save_failed")
+        // The sentence is at the foot of a sheet that scrolls, so a node that exists is not a node on the glass - the same offscreen
+        // failure the edit case already scrolled out of (run 50529809853), and the add case would read as the guard not firing.
+        runCatching { rule.scrollToTag("budget_save_failed", "budgets") }
         settle()
         rule.expectTagShown("budget_save_failed", "a save over a file that became unreadable was not refused")
         val after = file.readBytes()
