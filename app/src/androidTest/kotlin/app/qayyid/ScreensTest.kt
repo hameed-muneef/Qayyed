@@ -4694,6 +4694,11 @@ class ScreensTest {
      */
     private fun unlockPad(): ActivityScenario<MainActivity> {
         val sc = ActivityScenario.launch(MainActivity::class.java)
+        // The app can come up on the welcome screen instead of the lock, and waiting the full budget on a PIN that will never appear says
+        // nothing about why. Named here so the failure is the state, not a timeout (run 50529140165, the unreadable-cashbook case).
+        check(runCatching { waitTag("start", 8_000) }.isFailure) {
+            "the app came up on the welcome screen instead of the lock screen, so this case never reached the book it is about"
+        }
         var attempt = 1
         while (true) {
             waitTag("pin_title")
@@ -5329,6 +5334,10 @@ class ScreensTest {
         val path = ctx.getDatabasePath(app.qayyid.database.DbSlot.PERSONAL.db).path
         listOf("", "-wal", "-shm", "-journal").forEach { suffix -> File(path + suffix).delete() }
         File(ctx.noBackupFilesDir, app.qayyid.database.DbSlot.PERSONAL.keyFile).delete()
+        // The cashbook goes with the book: it is encrypted with the key that was just deleted, so a recreated Personal book would open its
+        // predecessor's file with a new key, fail, and report a cashbook that cannot be read. That is how the quiet case found a failed
+        // read it never caused (run 50529140165).
+        listOf("", ".bak", ".tmp", ".corrupt").forEach { File(ctx.noBackupFilesDir, "cashbook.personal.enc" + it).delete() }
     }
 
     /**
@@ -6757,15 +6766,11 @@ class ScreensTest {
                 }
             }
             check(out) { "the month tile never left Home's list, so nothing was disposed and this case would prove nothing" }
-            var backToTile = false
-            repeat(10) {
-                if (!backToTile) {
-                    rule.swipeOnRoot(up = false, step = "home scrolled back to the month tile")
-                    settle()
-                    backToTile = runCatching { rule.onAllNodesWithTag("home_month").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
-                }
+            // Back the way the rest of the suite moves a lazy list, not by blind swipes: two swipes up can travel further than the list is
+            // long, and the swipe-down sweep then never lands on the tile again (run 50529140165, "Home did not come back to the month tile").
+            check(rule.preciseScrollTo("home_month", "Home did not come back to the month tile")) {
+                "Home did not come back to the month tile, so the period could not be read after the block left the list"
             }
-            check(backToTile) { "Home did not come back to the month tile" }
             click("home_month"); waitTag("stats_period_month"); settle()
             check(rule.onAllNodes(yearChip and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().isNotEmpty()) {
                 "the block came back on a different period: «سنة» is no longer the picked chip, so closing it silently changed it"

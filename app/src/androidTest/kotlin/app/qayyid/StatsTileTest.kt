@@ -46,6 +46,9 @@ class StatsTileTest {
         val path = ctx.getDatabasePath(app.qayyid.database.DbSlot.PERSONAL.db).path
         listOf("", "-wal", "-shm", "-journal").forEach { File(path + it).delete() }
         File(ctx.noBackupFilesDir, app.qayyid.database.DbSlot.PERSONAL.keyFile).delete()
+        // Its cashbook is encrypted with that key, so it goes too: a recreated book would otherwise open the old file with a new key, fail,
+        // and report a cashbook that cannot be read to every case after this one.
+        listOf("", ".bak", ".tmp", ".corrupt").forEach { File(ctx.noBackupFilesDir, "cashbook.personal.enc" + it).delete() }
     }
 
     @After fun cleanup() {
