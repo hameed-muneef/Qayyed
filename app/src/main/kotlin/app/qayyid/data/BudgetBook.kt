@@ -25,6 +25,9 @@ class BudgetBook(
 
     fun save(budgets: List<Budgets.Budget>): Boolean = store.save(budgets)
 
+    /** Whether the file can be read right now: the question a write has to ask before it replaces it. */
+    fun readable(): Boolean = store.loadOrNull() != null
+
     /** The file itself, for the two places that move it whole: a backup that carries it, and a restore that replaces it. */
     fun budgetStore(): BudgetStore = store
 

@@ -1459,4 +1459,223 @@ class BudgetsWalkTest {
         rule.expectTextContains("stats_subtitle", app.qayyid.S.periodThisMonth, "pressing شهر did not bring the block back to this month")
     }
 
+    /**
+     * An unreadable budgets file is an error, not an empty book.
+     *
+     * The file is there and cannot be read: the screen has to say so, must not offer «ميزانية جديدة» over it, must not draw the empty
+     * state that belongs to a book with no budgets, and must leave the file exactly as it found it - a save from that screen would replace
+     * every budget he has (audit, 19 Dec 2026).
+     */
+    @Test fun anUnreadableBudgetsFileIsAnErrorAndIsNeverOverwritten() {
+        deviceShape("unreadable")
+        freshShopBook()
+        val qApp = ctx as QayyidApp
+        val file = java.io.File(qApp.noBackupFilesDir, qApp.mode().budgetStem + ".enc")
+        file.parentFile?.mkdirs()
+        // Not the format the store writes, so unwrap and decode both fail: the file exists and cannot be read.
+        file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01, 0x02, 0x03))
+        val before = file.readBytes()
+        relaunch()
+        walkToBudgets()
+        settle()
+        rule.expectTagShown("budgets_unreadable", "an unreadable budgets file was not reported on the Budgets screen")
+        check(!hasSafe("budget_new")) { "the screen offered «ميزانية جديدة» over a budgets file it could not read" }
+        check(!hasSafe("budgets_empty")) { "an unreadable file was drawn as an empty book" }
+        val after = file.readBytes()
+        check(before.contentEquals(after)) {
+            "the budgets file changed after the screen was opened over it: " + before.size + " -> " + after.size + " bytes"
+        }
+    }
+
+    /**
+     * The write re-reads the file at the moment of writing.
+     *
+     * The screen opens on a readable book and offers «ميزانية جديدة»; the file is then corrupted underneath it. The save must refuse, say
+     * it failed, and leave the file byte-identical. The seam test proves the function; this proves the screen calls it, which is the
+     * difference between a guard and a guard that can be walked around (audit, 19 Dec 2026).
+     */
+    @Test fun aWriteRefusesWhenTheFileBecameUnreadableAfterTheScreenOpened() {
+        deviceShape("unreadablewrite")
+        freshShopBook()
+        val qApp = ctx as QayyidApp
+        val file = java.io.File(qApp.noBackupFilesDir, qApp.mode().budgetStem + ".enc")
+        relaunch()
+        walkToBudgets()
+        settle()
+        rule.expectTagExists("budget_new", "a readable empty book does not offer «ميزانية جديدة»")
+        // The file becomes unreadable while the screen is open and still holding its empty baseline.
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01))
+        val before = file.readBytes()
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        // A budget with a name and no line cannot be saved on this branch or on main: saveReason's `lines.isEmpty() && !stagedComplete`
+        // (BudgetsScreen.kt:765) leaves the button disabled and the reason «أضف البند أولاً» under it, so the tap never reaches the guard
+        // and the case would be asserting on a write it never attempted (main's question, 19 Dec 2026). A complete staged line is what
+        // makes Save live; saving by name alone is a separate behaviour, fixed by 4cb30af8 on feature/morning-fixes and not in main yet.
+        clearAndType("budget_line_category", "إيجار")
+        clearAndType("budget_line_amount", "5000")
+        settle()
+        rule.expectTagGone("budget_save_reason", "the save is still gated with a name and a complete line, so nothing here can reach the guard")
+        click("budget_save")
+        // The answer comes back from the store on another thread and then to the sheet: waiting for the sentence is the difference
+        // between asking whether he was told and asking whether the write had finished when the case looked (run 50529809853).
+        waitTag("budget_save_failed")
+        // The sentence is at the foot of a sheet that scrolls, so a node that exists is not a node on the glass - the same offscreen
+        // failure the edit case already scrolled out of (run 50529809853), and the add case would read as the guard not firing.
+        runCatching { rule.scrollToTag("budget_save_failed", "budgets") }
+        settle()
+        rule.expectTagShown("budget_save_failed", "a save over a file that became unreadable was not refused")
+        val after = file.readBytes()
+        check(before.contentEquals(after)) {
+            "the budgets file was written over after it became unreadable: " + before.size + " -> " + after.size + " bytes"
+        }
+    }
+
+    /**
+     * The edit path re-reads the file too, not only the add.
+     *
+     * Same shape as the add case and the same bite: the screen opened on a readable book holding a budget, the file is corrupted under
+     * it, and the save must refuse, say it failed, and leave the file byte-identical. On the code before the guard this case writes the
+     * edited list over the file it could not read, which is the loss the whole guard exists to stop (audit, 19 Dec 2026).
+     */
+    @Test fun anEditRefusesWhenTheFileBecameUnreadableAfterTheScreenOpened() {
+        deviceShape("unreadableedit")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the budget this case edits is not on screen after the save")
+        val qApp = ctx as QayyidApp
+        val file = java.io.File(qApp.noBackupFilesDir, qApp.mode().budgetStem + ".enc")
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01))
+        val before = file.readBytes()
+        click("budget_edit_" + id)
+        waitTag("budget_name")
+        clearAndType("budget_name", budgetName + " ٢")
+        click("budget_save")
+        waitTag("budget_save_failed")
+        // The sentence is drawn at the foot of a sheet that scrolls, so a node that exists is not a node on the glass: the zero bounds in
+        // run 50529809853 were this row off-screen, not a refusal that did not happen.
+        runCatching { rule.scrollToTag("budget_save_failed", "budgets") }
+        settle()
+        rule.expectTagShown("budget_save_failed", "an edit over a file that became unreadable was not refused")
+        // The sentence, not the tag: budget_save_failed is drawn for both failures, so the tag alone cannot say which one he was told.
+        rule.expectTextContains("budget_save_failed", app.qayyid.S.budgetsUnreadableSave, "an unreadable save must say the file could not be read and nothing was written")
+        val after = file.readBytes()
+        check(before.contentEquals(after)) {
+            "the budgets file was written over by an edit after it became unreadable: " + before.size + " -> " + after.size + " bytes"
+        }
+    }
+
+    /**
+     * The delete path re-reads the file too, and a refused delete leaves the budget where it was.
+     *
+     * A budget holds no money of its own, so the loss here is the budget itself: the delete writes the whole remaining list, and over an
+     * unreadable file that write replaces everything. The refusal is said in a toast, which has no node to read, so this case asserts
+     * what can be read - the card is still there and the file is byte-identical - and the sentence itself is checked by eye in
+     * Strings.kt (budgetsUnreadableDelete) rather than claimed here (audit, 19 Dec 2026).
+     */
+    @Test fun aDeleteRefusesWhenTheFileBecameUnreadableAfterTheScreenOpened() {
+        deviceShape("unreadabledelete")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the budget this case deletes is not on screen after the save")
+        val qApp = ctx as QayyidApp
+        val file = java.io.File(qApp.noBackupFilesDir, qApp.mode().budgetStem + ".enc")
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01))
+        val before = file.readBytes()
+        click("budget_delete_" + id)
+        waitTag("budget_delete_confirm")
+        click("budget_delete_confirm")
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the delete removed the budget from the screen over a file it could not read, so the screen now disagrees with the file")
+        val after = file.readBytes()
+        check(before.contentEquals(after)) {
+            "the budgets file was written over by a delete after it became unreadable: " + before.size + " -> " + after.size + " bytes"
+        }
+    }
+
+    /**
+     * A delete says which failure it was, and only removes the budget when the write really happened.
+     *
+     * Three outcomes, one case: the file cannot be read, the file reads and the write does not happen, and the write works. The first two
+     * leave the card on the screen and the file byte-identical; the third takes the card away. Before the three-way outcome both failures
+     * said the same sentence, so he could not tell a corrupt file from a write that simply did not happen - one is worth retrying and the
+     * other never will be (audit, 19 Dec 2026).
+     */
+    @Test fun aDeleteSaysWhichFailureItWasAndOnlyRemovesTheBudgetWhenItWorked() {
+        deviceShape("deleteoutcomes")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the budget this case deletes is not on screen after the save")
+        val qApp = ctx as QayyidApp
+        val mode = qApp.mode()
+        val book = app.qayyid.data.BudgetBook.of(qApp, mode)
+        val file = java.io.File(qApp.noBackupFilesDir, mode.budgetStem + ".enc")
+
+        // What the store holds, read while the file is still readable: step 2 needs the real list to write back, and a list read after
+        // the corruption below is empty by definition (run 50529809853).
+        val stored = book.load() ?: emptyList()
+        check(stored.isNotEmpty()) { "the app's own store does not hold the budget this case just made, so the next step would prove nothing" }
+
+        // 1. The file cannot be read: nothing is written and the card stays.
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01))
+        val beforeUnreadable = file.readBytes()
+        click("budget_delete_" + id)
+        waitTag("budget_delete_confirm")
+        click("budget_delete_confirm")
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the delete removed the budget over a file it could not read, so the screen and the file disagree")
+        check(beforeUnreadable.contentEquals(file.readBytes())) {
+            "the delete wrote over a file it could not read: " + beforeUnreadable.size + " -> " + file.length() + " bytes"
+        }
+
+        // 2. The file reads and the write does not happen: a directory at the temp path makes the write fail, every time.
+        check(book.save(stored)) { "the readable file could not be written back, so the write-failure step would prove nothing" }
+        val beforeFailedWrite = file.readBytes()
+        // The failure is produced where it is meant to happen: the store writes "<stem>.enc.part" and renames it over the real file, so a
+        // DIRECTORY sitting at that exact path makes the write fail every time, on every device, at that line - no chmod window over a
+        // directory every other app write shares, and no way for an unrelated failure to pass as this one (audit, 19 Dec 2026).
+        val partPath = java.io.File(qApp.noBackupFilesDir, mode.budgetStem + ".enc.part")
+        partPath.delete()
+        check(partPath.mkdir()) { "the write-failure fixture could not put a directory where the store writes its temp file" }
+        try {
+            click("budget_delete_" + id)
+            waitTag("budget_delete_confirm")
+            click("budget_delete_confirm")
+            settle()
+            rule.expectTagExists("budget_card_" + id, "a delete whose write did not happen removed the budget from the screen")
+            check(beforeFailedWrite.contentEquals(file.readBytes())) {
+                "a delete whose write did not happen changed the file: " + beforeFailedWrite.size + " -> " + file.length() + " bytes"
+            }
+        } finally {
+            partPath.delete()
+        }
+
+        // 3. The write works: the budget goes, and the file no longer holds it.
+        click("budget_delete_" + id)
+        waitTag("budget_delete_confirm")
+        click("budget_delete_confirm")
+        rule.waitUntil(20_000) { !has("budget_card_" + id) }
+        settle()
+        val afterDelete = book.load() ?: emptyList()
+        check(afterDelete.none { it.id == id }) { "the delete said it worked and the file still holds the budget" }
+    }
+
+
 }
