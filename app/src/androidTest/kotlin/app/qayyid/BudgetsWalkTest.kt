@@ -1373,6 +1373,18 @@ class BudgetsWalkTest {
         rule.expectTextContains("budget_name", budgetName, "the people view opened a dialog that is not the saved budget")
         // And the add row is there, which is the thing he could not reach.
         rule.expectTagShown("budget_line_add", "the editor opened from the people view has no add-line control")
+        // The door opening is not the room working: add a line through it, save, and the line must be in the book afterwards. A route
+        // that opens a dialog which cannot save is the same dead end one step further in (audit, 19 Dec 2026).
+        val addedCat = "إيجار"
+        clearAndType("budget_line_category", addedCat)
+        clearAndType("budget_line_amount", major(7_000L, currency))
+        clearAndType("budget_line_who", "")
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        settle()
+        rule.waitUntil(20_000) { runCatching { !hasSafe("budget_name") }.getOrDefault(false) }
+        rule.expectTextShown(addedCat, "a line added through the people view was not saved into the book")
 
         // Second pass at font scale 2.0. A control below the fold is a control he cannot find, and "reachable by scrolling" is the kind of
         // claim that stays true until someone puts a fixed-height box in the wrong place. So: the shortcut beside «البنود» must be on the
