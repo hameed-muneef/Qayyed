@@ -1575,4 +1575,35 @@ class BudgetsWalkTest {
         check(!hasSafe("budget_add_line_row_1")) { "the duplicate category was written as a second line anyway" }
     }
 
+    /**
+     * The same line through the editor instead of the card's step: is the card re-reading after a save at all?
+     *
+     * Run 50516473093 failed the step case at BudgetsWalkTest.kt:1502 - a line added through the card's «إضافة بند» step was not on the card
+     * after the step closed. That leaves two very different causes: the step's write does not land where the card reads, or the card does not
+     * re-read after any save. This case answers it by adding the line the other way, through the editor the card already had, and asserting
+     * the card shows it. If this passes and the step case fails, the fault is in the step's write; if both fail, the card is the fault and
+     * that is a bigger defect than the step (main's question, 19 Dec 2026).
+     */
+    @Test fun aLineAddedThroughTheEditorIsOnTheCardAfterTheSave() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudgetIn(currency, emptyList())
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the budget this case edits is not on screen after the save")
+        click("budget_edit_" + id)
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", major(5_000L, currency))
+        clearAndType("budget_line_who", "")
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        settle()
+        rule.expectTagShown("budget_line_" + id + "_" + catA, "a line added through the editor is not on the card either, so the card is not re-reading after a save")
+    }
+
+
 }
