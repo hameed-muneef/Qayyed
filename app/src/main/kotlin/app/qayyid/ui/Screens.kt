@@ -823,14 +823,23 @@ modifier = mod.testTag("card_payable"),
                     )
                 }
                 val collMore = if (collOne != null) 0 else collAll.size - collShown.size
+                // Which period the statistics block shows. Month is the owner's default (19 Dec 2026).
+                val statsPeriod = remember { mutableStateOf(app.qayyid.data.HomeStatsPeriod.MONTH) }
                 val sapphireGrad = if (t.isDark) {
                     listOf(Color(0xFF1C3258), Color(0xFF254170), Color(0xFF22355C))
                 } else {
                     listOf(Color(0xFF1B396B), Color(0xFF27518E), Color(0xFF2B457D))
                 }
                 CollapsibleCard(
-                    title = "ملخص هذا الشهر",
-                    subtitle = "${S.collectedMonth} · ${if (personal) P.purchasesMonth else S.purchasesMonth}",
+                    // His title for the personal book's block, with the period under it; the shop keeps its own title and its own words.
+                    title = if (personal) P.statisticsTitle else S.homeMonthTitle,
+                    subtitle = if (personal) {
+                        when (statsPeriod.value) {
+                            app.qayyid.data.HomeStatsPeriod.WEEK -> P.periodThisWeek
+                            app.qayyid.data.HomeStatsPeriod.MONTH -> S.periodThisMonth
+                            app.qayyid.data.HomeStatsPeriod.YEAR -> P.periodThisYear
+                        }
+                    } else "${S.collectedMonth} · ${S.purchasesMonth}",
                     glyph = "✓",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -854,9 +863,64 @@ modifier = mod.testTag("card_payable"),
                     onToggle = { openMonth = !openMonth },
                     modifier = mod,
                 ) {
-                    Pair2(stack) { m ->
-                        SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, m, glyph = "✓", lineTag = { "stat_collected_$it" })
-                        SummaryCard(if (personal) P.purchasesMonth else S.purchasesMonth, buy, t.lav, t.lavTint, m, glyph = "▣", lineTag = { "stat_purchases_$it" })
+                    if (personal) {
+                        // The four figures, per currency, in his words and with no conversion: each currency summed in itself, the display
+                        // currency's group first, and no currency chrome at all when the book holds one.
+                        val statsCash = remember(snap, cashSnap) { app.qayyid.data.CashbookAggregator.unifiedItems(snap, cashSnap) }
+                        val range = remember(statsPeriod.value, today) { app.qayyid.data.homeStatsRange(statsPeriod.value, today) }
+                        val groups = remember(statsCash, rec, payOpen, range, curs, oneBase) {
+                            app.qayyid.data.homeStatsGroups(
+                                statsCash, rec.toMap(), payOpen.toMap(), curs, oneBase, range.first, range.second,
+                            )
+                        }
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (p in listOf(
+                                    app.qayyid.data.HomeStatsPeriod.WEEK to P.statsWeek,
+                                    app.qayyid.data.HomeStatsPeriod.MONTH to P.statsMonth,
+                                    app.qayyid.data.HomeStatsPeriod.YEAR to P.statsYear,
+                                )) {
+                                    FilterChip(
+                                        selected = statsPeriod.value == p.first,
+                                        onClick = { statsPeriod.value = p.first },
+                                        label = { Text(p.second, fontSize = 11.5.sp, maxLines = 1) },
+                                        modifier = Modifier.testTag("stats_period_" + p.first.name.lowercase()),
+                                    )
+                                }
+                            }
+                            groups.forEach { g ->
+                                if (groups.size > 1) Text(
+                                    S.currencyName(g.currency),
+                                    color = t.textSecondary,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier.testTag("stats_currency_" + g.currency),
+                                )
+                                Column(Modifier.fillMaxWidth().testTag("stats_group_" + g.currency), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    for (row in listOf(
+                                        Triple(P.statsCashOut, g.cashOutMinor, "cash_out"),
+                                        Triple(P.statsCashIn, g.cashInMinor, "cash_in"),
+                                        Triple(P.statsDebtMine, g.debtMineMinor, "debt_mine"),
+                                        Triple(P.statsDebtOnMe, g.debtOnMeMinor, "debt_on_me"),
+                                    )) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(row.first, color = t.textSecondary, fontSize = 12.sp)
+                                            Text(
+                                                formatMoney(row.second, g.currency),
+                                                color = t.text,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.testTag("stats_" + row.third + "_" + g.currency),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Pair2(stack) { m ->
+                            SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, m, glyph = "✓", lineTag = { "stat_collected_$it" })
+                            SummaryCard(S.purchasesMonth, buy, t.lav, t.lavTint, m, glyph = "▣", lineTag = { "stat_purchases_$it" })
+                        }
                     }
                 }
             })
