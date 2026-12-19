@@ -293,6 +293,12 @@ fun CollapsibleCard(
     sheetGlyphBg: Color? = null,
     sheetGlyphColor: Color? = null,
     headerTag: String? = null,
+    /**
+     * The base for the open card's own header tags. A constant tag here would identify "a sheet header" rather than which card's
+     * header, and the collapsed face behind the sheet already draws the same title, so a case reading it by text counts two nodes
+     * (run 50476269993). Each caller that wants its header read from a test passes its own base.
+     */
+    sheetTagBase: String? = null,
     @Suppress("UNUSED_PARAMETER") squareWhenCollapsed: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -536,7 +542,7 @@ fun CollapsibleCard(
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = if (imeOpen) 1 else 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("page_title"),
+                            modifier = Modifier.testTag((sheetTagBase ?: "page") + "_title"),
                         )
                         if (!subtitle.isNullOrBlank() && !imeOpen) {
                             Text(
@@ -546,7 +552,7 @@ fun CollapsibleCard(
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("page_subtitle"),
+                                modifier = Modifier.testTag((sheetTagBase ?: "page") + "_subtitle"),
                             )
                         }
                     }

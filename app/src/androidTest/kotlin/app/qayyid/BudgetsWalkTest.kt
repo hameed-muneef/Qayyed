@@ -1396,8 +1396,7 @@ class BudgetsWalkTest {
         // Second pass at font scale 2.0. A control below the fold is a control he cannot find, and "reachable by scrolling" is the kind of
         // claim that stays true until someone puts a fixed-height box in the wrong place. So: the shortcut beside «البنود» must be on the
         // glass at 2.0, and pressing it must put the add row's own field on the glass.
-        click("budget_cancel")
-        settle()
+        // No cancel here: the save at the line above closed the dialog, and the wait after it proves the dialog is gone.
         setScreen(fontScale = 2.0f)
         relaunchAndReachTheScreen()
         settle()
@@ -1431,8 +1430,8 @@ class BudgetsWalkTest {
         settle()
         // The open card draws its own header, and the collapsed face behind it draws the same words: the title and the period line are
         // read on the sheet's header (page_title / page_subtitle), not counted by text.
-        rule.expectTextContains("page_title", app.qayyid.P.statisticsTitle, "the Home statistics block is not titled with his word")
-        rule.expectTextContains("page_subtitle", app.qayyid.S.periodThisMonth, "the block does not say which period it is showing")
+        rule.expectTextContains("stats_title", app.qayyid.P.statisticsTitle, "the Home statistics block is not titled with his word")
+        rule.expectTextContains("stats_subtitle", app.qayyid.S.periodThisMonth, "the block does not say which period it is showing")
         // The four figures, in his words, for the book's own currency. The sheet's body scrolls, so each one is brought into view first.
         for (tag in listOf("stats_cash_out_", "stats_cash_in_", "stats_debt_mine_", "stats_debt_on_me_")) {
             rule.scrollToTag(tag + currency, "the block is missing " + tag + " for " + currency)
@@ -1442,14 +1441,14 @@ class BudgetsWalkTest {
         rule.scrollToTag("stats_period_week", "the selector has no أسبوع chip")
         click("stats_period_week")
         settle()
-        rule.expectTextContains("page_subtitle", app.qayyid.P.periodThisWeek, "pressing أسبوع did not move the period line to this week")
+        rule.expectTextContains("stats_subtitle", app.qayyid.P.periodThisWeek, "pressing أسبوع did not move the period line to this week")
         click("stats_period_year")
         settle()
-        rule.expectTextContains("page_subtitle", app.qayyid.P.periodThisYear, "pressing سنة did not move the period line to this year")
+        rule.expectTextContains("stats_subtitle", app.qayyid.P.periodThisYear, "pressing سنة did not move the period line to this year")
         // And back to the default, so the case leaves the block where he expects to find it.
         click("stats_period_month")
         settle()
-        rule.expectTextContains("page_subtitle", app.qayyid.S.periodThisMonth, "pressing شهر did not bring the block back to this month")
+        rule.expectTextContains("stats_subtitle", app.qayyid.S.periodThisMonth, "pressing شهر did not bring the block back to this month")
     }
 
 }

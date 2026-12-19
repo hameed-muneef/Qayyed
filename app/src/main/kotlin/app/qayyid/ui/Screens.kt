@@ -864,6 +864,7 @@ modifier = mod.testTag("card_payable"),
                     // The tile's key was never a tag, so the statistics block had no way onto the glass from a test - the case waited 30
                     // seconds for a tag that did not exist (run 50469225130). Named the way its neighbour home_budgets is named.
                     modifier = mod.testTag("home_month"),
+                    sheetTagBase = "stats",
                 ) {
                     if (personal) {
                         // The four figures, per currency, in his words and with no conversion: each currency summed in itself, the display
