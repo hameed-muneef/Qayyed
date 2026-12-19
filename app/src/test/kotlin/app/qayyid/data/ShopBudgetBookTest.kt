@@ -95,4 +95,29 @@ class ShopBudgetBookTest {
         assertEquals(0, shop.progresses(today).size)
         assertEquals(0, shop.due(today, emptyMap()).size)
     }
+    /**
+     * Two stored lines on one category raise one warning, not two.
+     *
+     * The due list reads the same merged lines the card and the statement read. Before that, two lines of 10,000 on «طعام» with 16,000
+     * spent each measured the whole 16,000 against their own 10,000 and each raised a warning for the same spending (19 Dec 2026).
+     */
+    @Test fun twoStoredLinesOnOneCategoryRaiseOneWarning() {
+        val shop = BudgetBook(Mode.BUSINESS, BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem)) {
+            listOf(row("e1", 16_000L, "2026-12-05", "طعام"))
+        }
+        assertTrue(
+            shop.save(
+                listOf(
+                    Budgets.Budget(
+                        "s1", "ميزانية الدكان", "YER", december,
+                        listOf(Budgets.Line("طعام", 10_000L, "أمينة"), Budgets.Line("طعام", 10_000L, "سالم")),
+                    )
+                )
+            )
+        )
+        val due = shop.due(today, emptyMap())
+        assertEquals("two stored lines on one category raised " + due.size + " warnings", 1, due.size)
+        assertEquals(16_000L, due.single().spentMinor)
+    }
+
 }

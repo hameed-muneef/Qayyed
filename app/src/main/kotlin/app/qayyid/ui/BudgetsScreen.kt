@@ -1019,7 +1019,7 @@ private fun BudgetExportDialog(
                                 Text(formatMoney(model.budgetedMinor, b.currency), color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(S.budgetColRemaining, color = t.textSecondary, fontSize = 10.sp)
+                                Text(S.budgetColRemainingLines, color = t.textSecondary, fontSize = 10.sp)
                                 Text(
                                     if (model.totalRemainingLinesMinor > 0L) formatMoney(model.totalRemainingLinesMinor, b.currency) else "—",
                                     color = if (model.totalRemainingLinesMinor > 0L) t.teal else t.textSecondary,
@@ -1029,7 +1029,7 @@ private fun BudgetExportDialog(
                                 )
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(S.budgetColOver, color = t.textSecondary, fontSize = 10.sp)
+                                Text(S.budgetColOverLines, color = t.textSecondary, fontSize = 10.sp)
                                 Text(
                                     if (model.totalOverLinesMinor > 0L) formatMoney(model.totalOverLinesMinor, b.currency) else "—",
                                     color = if (model.totalOverLinesMinor > 0L) t.rust else t.textSecondary,

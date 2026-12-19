@@ -129,5 +129,32 @@ object Budgets {
      * is counted that the cashbook did not record.
      */
     fun progress(budget: Budget, today: String, spentOf: (category: String) -> Long): Progress =
-        Progress(budget, budget.lines.map { LineProgress(it, spentOf(it.category).coerceAtLeast(0L)) }, elapsedPermille(budget.period, today))
+        Progress(budget, mergedLines(budget).map { LineProgress(it, spentOf(it.category).coerceAtLeast(0L)) }, elapsedPermille(budget.period, today))
+
+    /**
+     * The budget's lines with one line per category, because that is the only shape in which "spent" can be told once.
+     *
+     * [spentOf] answers per category, so two lines naming one category are each handed the whole category's spend. Summed, that
+     * counted the same money twice: two lines of 10,000 on «بقالة» with 5,000 spent read 10,000 spent and 10,000 left, on the card and
+     * in the statement alike (19 Dec 2026). The dialog refuses a second line on one category, so this is the shape a restored backup
+     * or an older file arrives in - not a state the screen can create. Merging here rather than in each reader means the card, the
+     * per-person list, the warning and the exported statement cannot drift from one another: they all read [Progress.lines].
+     *
+     * The budgeted amounts add up, because both are real money he set aside. The responsible name is the names the lines carry when
+     * they agree, so the card still credits the person it named.
+     */
+    fun mergedLines(budget: Budget): List<Line> {
+        val byCategory = LinkedHashMap<String, MutableList<Line>>()
+        for (l in budget.lines) byCategory.getOrPut(l.category) { ArrayList() }.add(l)
+        return byCategory.map { (_, lines) ->
+            if (lines.size == 1) lines[0]
+            else lines[0].copy(
+                budgetedMinor = lines.sumOf { it.budgetedMinor },
+                responsible = lines.map { it.responsible.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" · "),
+                // A party link on any of the merged lines survives the merge: taking only the first line's dropped it whenever the first
+                // one happened to have none, which is a silent loss of a link nobody could see afterwards (19 Dec 2026).
+                partyId = lines.mapNotNull { it.partyId?.trim()?.ifEmpty { null } }.firstOrNull(),
+            )
+        }
+    }
 }

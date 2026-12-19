@@ -46,7 +46,9 @@ class BudgetBook(
         val budgets = load() ?: return emptyList()
         val items = items()
         val out = ArrayList<Due>()
-        for (b in budgets) for (line in b.lines) {
+        // The merged lines, the same ones the card and the statement read: two stored lines on one category would otherwise raise
+        // two warnings for the same spending, each against its own half of the budget (19 Dec 2026).
+        for (b in budgets) for (line in Budgets.mergedLines(b)) {
             val spent = spentInCategory(items, b.currency, b.period, line.category)
             val key = BudgetWarnings.key(b.id, line.category, b.period)
             val level = BudgetWarnings.due(b.id, line.category, b.period, spent, line.budgetedMinor, warned[key]) ?: continue
