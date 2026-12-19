@@ -131,4 +131,17 @@ class BudgetStoreRoundTripTest {
         assertTrue("the temp file was never written, so this case did not exercise a failed rename", planted.length() > 1L)
         assertEquals(listOf("ميزانية الدكان"), BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem).load().map { it.name })
     }
+    /**
+     * A category or a name that arrives with a space around it is the same words as one typed cleanly, so the load trims it: otherwise
+     * «بضاعة » opens a second line for a category the budget already has, and a person appears twice in the by-person view under two
+     * spellings of one name (19 Dec 2026).
+     */
+    @Test fun aCategoryAndANameAreReadBackTrimmed() {
+        val store = BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem)
+        assertTrue(store.save(listOf(Budgets.Budget("b1", "ميزانية", "YER", december, listOf(Budgets.Line("  بضاعة  ", 100000L, "  حامد "))))))
+        val read = BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem).load().single()
+        assertEquals("بضاعة", read.lines.single().category)
+        assertEquals("حامد", read.lines.single().responsible)
+    }
+
 }
