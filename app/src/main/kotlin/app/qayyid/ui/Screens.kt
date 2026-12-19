@@ -463,6 +463,14 @@ fun SoonScreen(title: String) {
 @Composable
 fun HomeScreen(
     snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, onAddFirst: () -> Unit, onEntry: (String) -> Unit,
+    /**
+     * The day this screen calls today, passed in as a value.
+     *
+     * Production takes the default. A case that has to name a date that is not today composes the screen with its own - a value, not
+     * shared state, so nothing leaks into another case, another thread or a stored row: the app's own clock is untouched, and the
+     * cashbook write guards and the stored-date defaults keep reading the real one (audit, 19 Dec 2026).
+     */
+    today: java.time.LocalDate = app.qayyid.data.LocalClock.today(),
     onBackup: () -> Unit = {},
     cashbookEnabled: Boolean = true,
     cashMode: Mode,
@@ -504,7 +512,6 @@ fun HomeScreen(
             return@Column
         }
         banner?.invoke()
-        val today = app.qayyid.data.LocalClock.today()
         val monthStart = today.withDayOfMonth(1).toString()
         val prefs = (ctx.applicationContext as? app.qayyid.QayyidApp)?.prefs
         // The backups say nothing on Home until they go wrong, and then they say it here: the merchant who never opens
