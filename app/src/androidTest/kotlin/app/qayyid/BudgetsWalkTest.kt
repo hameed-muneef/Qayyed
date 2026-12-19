@@ -1503,6 +1503,18 @@ class BudgetsWalkTest {
         rule.expectTagShown("budget_add_line_row_0", "adding the second line lost the first one")
         click("budget_add_line_close")
         settle()
+        // What the FILE holds, before what the card draws. A line that was never written and a card that did not redraw look identical
+        // on the glass, and the run that first showed this could not tell them apart (run 50535654284, where all three saves reported
+        // fresh=true and the row still never appeared). The dump goes to the device as well, so the artifact carries the answer either way.
+        val qApp = ctx as QayyidApp
+        val mode = qApp.mode()
+        val store = app.qayyid.data.BudgetStore(qApp, mode, app.qayyid.database.AndroidKeyWrapper("qayyid_budget_wrap"))
+        val storedNow = store.load()
+        saveFile("budgets_after_step.txt", storedNow.map { b -> b.id + " lines=" + b.lines.map { it.category + ":" + it.budgetedMinor } }.joinToString("\n").toByteArray())
+        check(storedNow.firstOrNull { it.id == id }?.lines?.size == 2) {
+            "the step's two lines are not in the file the card reads, so the card had nothing to draw: " +
+                storedNow.firstOrNull { it.id == id }?.lines
+        }
         // The card is drawn from the list the save's answer sets, not from the step's own rows, so the row on the card is the answer's
         // evidence and asking for it before the answer comes back is asking too early (run 50529965878).
         waitTag("budget_line_" + id + "_" + first)
@@ -1618,6 +1630,16 @@ class BudgetsWalkTest {
         // (budget_line_saved is only the local draft and proves nothing about the file). Then the card, scrolled to - a row below the fold
         // is not composed, and "zero nodes" would then mean not composed rather than not written (audit, 19 Dec 2026).
         rule.expectTagShown(savedBannerTag, "the editor closed without the save answering that it worked")
+        // The file first, for the reason the step case says: written and not drawn are two different defects, and the screen cannot
+        // tell them apart (run 50535654284).
+        val qApp = ctx as QayyidApp
+        val mode = qApp.mode()
+        val storedNow = app.qayyid.data.BudgetStore(qApp, mode, app.qayyid.database.AndroidKeyWrapper("qayyid_budget_wrap")).load()
+        saveFile("budgets_after_editor.txt", storedNow.map { b -> b.id + " lines=" + b.lines.map { it.category + ":" + it.budgetedMinor } }.joinToString("\n").toByteArray())
+        check(storedNow.firstOrNull { it.id == id }?.lines?.any { it.category == catA } == true) {
+            "the line the editor saved is not in the file the card reads, so the card had nothing to draw: " +
+                storedNow.firstOrNull { it.id == id }?.lines
+        }
         // The banner is not this save's own witness: the previous save's banner is still up while its delay runs, so a banner on screen
         // does not say this save has answered. The card's row is the witness, and it is drawn from the list that answer sets - so wait
         // for it, scrolled to (run 50529965878).
