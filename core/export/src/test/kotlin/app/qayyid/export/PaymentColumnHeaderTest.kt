@@ -46,7 +46,29 @@ class PaymentColumnHeaderTest {
         assertTrue(sheet.contains("دفع لي"), "the row's own word is gone, not just the header")
     }
 
-    @Test fun theCsvHeadsTheSameColumnWithTheSameWord() {
+    /**
+     * The debt column beside the payment column follows the same rule: a header names the column, and the row's own direction is in the
+     * word column. It was headed «دين عنده» / «دين له عندي» in the PDF and the XLSX while the payment column beside it had gone neutral
+     * (audit, 19 Dec 2026).
+     */
+    @Test fun theDebtColumnIsHeadedWithTheColumnWordToo() {
+        val sheet = sheetOf(
+            XlsxStatement.build(
+                null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.ROW_BALANCE_COLUMN, rows, 2_000L,
+                debtLabel = "دين عنده", paymentLabel = "دفع لي",
+            )
+        )
+        val header = Regex("<row [^>]*>.*?</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheet).map { it.value }.single { it.contains("التاريخ") }
+        assertTrue(header.contains(">" + Unsigned.DEBT_COLUMN + "<"), "the debt column is not headed with the column's own word")
+        assertFalse(header.contains("دين عنده"), "the debt column is headed with a row phrase again")
+    }
+
+    /**
+     * The two words themselves, which is what this case can see: the column header and the act are different words. It does not read a
+     * CSV - the CSV header is asserted in StatementCsvTest, which builds one - and the name says so rather than promising a check it
+     * does not make (audit, 19 Dec 2026).
+     */
+    @Test fun theColumnWordAndTheActWordAreDifferentWords() {
         assertTrue(Unsigned.PAYMENT_COLUMN.isNotEmpty())
         assertTrue(Unsigned.PAYMENT_COLUMN != Unsigned.PAYMENT_WORD, "the column word and the act word are the same again")
     }

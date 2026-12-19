@@ -815,7 +815,10 @@ private fun BudgetDialog(
                         )
                         TextButton(onClick = {
                             category = l.category
-                            amount = app.qayyid.domain.amountText(l.budgetedMinor, currency, grouped = false)
+                            // Grouped like a typed amount: a saved line arriving as 60000 while the field groups what he types is the same figure
+                            // written two ways on one screen (audit, 19 Dec 2026).
+                            amount = app.qayyid.domain.amountText(l.budgetedMinor, currency)
+                            amountSel = TextRange(amount.length)
                             who = l.responsible
                             editingLine = index
                             lineAdded = false
