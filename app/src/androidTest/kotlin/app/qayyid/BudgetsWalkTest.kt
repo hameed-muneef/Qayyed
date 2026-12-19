@@ -1516,7 +1516,11 @@ class BudgetsWalkTest {
                 storedNow.firstOrNull { it.id == id }?.lines
         }
         // The card is drawn from the list the save's answer sets, not from the step's own rows, so the row on the card is the answer's
-        // evidence and asking for it before the answer comes back is asking too early (run 50529965878).
+        // evidence and asking for it before the answer comes back is asking too early (run 50529965878). The card is scrolled to first:
+        // the cards are LazyColumn items (BudgetsScreen.kt:222, items(budgets, key = it.id)), so a card below the fold is not composed at
+        // all, and its rows cannot be found until it is - a scroll to the row itself has nothing to match on.
+        waitTag("budget_card_" + id)
+        settle()
         waitTag("budget_line_" + id + "_" + first)
         settle()
         rule.expectTagShown("budget_line_" + id + "_" + first, "the first line is not on the card after the step closed")
@@ -1643,6 +1647,8 @@ class BudgetsWalkTest {
         // The banner is not this save's own witness: the previous save's banner is still up while its delay runs, so a banner on screen
         // does not say this save has answered. The card's row is the witness, and it is drawn from the list that answer sets - so wait
         // for it, scrolled to (run 50529965878).
+        waitTag("budget_card_" + id)
+        settle()
         waitTag("budget_line_" + id + "_" + catA)
         settle()
         rule.expectTagShown("budget_line_" + id + "_" + catA, "a line added through the editor is not on the card either, so the card is not re-reading after a save")
