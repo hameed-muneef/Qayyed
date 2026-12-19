@@ -629,6 +629,9 @@ object S {
     const val reminderBlockedApp = "الإشعارات مغلقة لهذا التطبيق، فلن يظهر تذكير التحصيل. شغّلها من إعدادات إشعارات التطبيق."
     const val reminderBlockedChannel = "إشعارات التحصيل مكتومة لهذا التطبيق، فلن يظهر التذكير. أعد تشغيلها من إعدادات إشعارات التطبيق." 
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
+    // Composed by the agent (19 Dec 2026) and reported to him for rewording: the budgets file exists and could not be opened, so the
+    // screen says that instead of drawing an empty book over it. Nothing is written while it is shown.
+    const val budgetsUnreadable = "تعذرت قراءة الميزانيات. الملف موجود لكن لم نتمكن من فتحه، ولم يتغير شيء فيه."
     /** Composed by the agent, for Hameed to reword: the cashbook movement was NOT deleted, because its log row could not be written. */
     const val errCashLogNotWritten = "لم يُحذف شيء: تعذّر تسجيل الحركة في سجل التعديلات. حاول مرة أخرى."
     const val errAmount = "اكتب مبلغًا أكبر من صفر"

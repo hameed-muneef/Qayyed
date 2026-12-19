@@ -119,6 +119,11 @@ fun BudgetsScreen(
     /** Replace a saved budget in place. Same fields, same save path; the id is what makes it an edit rather than a second budget. */
     onEdit: (id: String, name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Boolean) -> Unit) -> Unit,
     onDelete: (id: String) -> Unit,
+    /**
+     * True when the budgets file is there and could not be read. It is not an empty book: the screen says so and offers no way to write,
+     * because a save would replace the file it could not read (audit, 19 Dec 2026).
+     */
+    unreadable: Boolean = false,
     onBack: () -> Unit,
     bookName: String = S.appName,
     onQuickExpense: ((category: String?, currency: String) -> Unit)? = null,
@@ -177,7 +182,18 @@ fun BudgetsScreen(
                 savedLine = null
             }
         }
-        if (budgets.isEmpty()) {
+        if (unreadable) {
+            // The file is there and could not be read. Said plainly, and nothing here writes: the empty state below belongs to a book that
+            // genuinely has no budgets, and drawing it here would offer «ميزانية جديدة» over a file that already holds his budgets.
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    S.budgetsUnreadable,
+                    color = LocalTokens.current.rust,
+                    fontSize = 14.sp,
+                    modifier = Modifier.testTag("budgets_unreadable"),
+                )
+            }
+        } else if (budgets.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(S.budgetsEmpty, fontSize = 14.sp, modifier = Modifier.testTag("budgets_empty"))
             }
@@ -213,7 +229,8 @@ fun BudgetsScreen(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 16.dp)) {
+        // No New Budget while the file could not be read: that button is the write that would replace it.
+        if (!unreadable) Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 16.dp)) {
             BigButton(S.budgetNew, "budget_new", Modifier.fillMaxWidth()) { adding = true }
         }
     }

@@ -1459,4 +1459,32 @@ class BudgetsWalkTest {
         rule.expectTextContains("stats_subtitle", app.qayyid.S.periodThisMonth, "pressing شهر did not bring the block back to this month")
     }
 
+    /**
+     * An unreadable budgets file is an error, not an empty book.
+     *
+     * The file is there and cannot be read: the screen has to say so, must not offer «ميزانية جديدة» over it, must not draw the empty
+     * state that belongs to a book with no budgets, and must leave the file exactly as it found it - a save from that screen would replace
+     * every budget he has (audit, 19 Dec 2026).
+     */
+    @Test fun anUnreadableBudgetsFileIsAnErrorAndIsNeverOverwritten() {
+        deviceShape("unreadable")
+        freshShopBook()
+        val qApp = ctx as QayyidApp
+        val file = java.io.File(qApp.noBackupFilesDir, qApp.mode().budgetStem + ".enc")
+        file.parentFile?.mkdirs()
+        // Not the format the store writes, so unwrap and decode both fail: the file exists and cannot be read.
+        file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01, 0x02, 0x03))
+        val before = file.readBytes()
+        relaunch()
+        walkToBudgets()
+        settle()
+        rule.expectTagShown("budgets_unreadable", "an unreadable budgets file was not reported on the Budgets screen")
+        check(!hasSafe("budget_new")) { "the screen offered «ميزانية جديدة» over a budgets file it could not read" }
+        check(!hasSafe("budgets_empty")) { "an unreadable file was drawn as an empty book" }
+        val after = file.readBytes()
+        check(before.contentEquals(after)) {
+            "the budgets file changed after the screen was opened over it: " + before.size + " -> " + after.size + " bytes"
+        }
+    }
+
 }

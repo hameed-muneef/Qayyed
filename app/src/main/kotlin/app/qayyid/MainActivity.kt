@@ -1109,6 +1109,9 @@ fun QayyidRoot(
             // Null means the file is there and could not be read, which is a defect and not an empty book: it is recorded rather than
             // drawn as "no budgets yet", so a budget that vanishes on reopen leaves a line behind instead of a clean-looking screen.
             val loadedBudgets = remember(budgetBook) { budgetBook.load() }
+            // Read once: null is "the file is there and could not be read", and every write below refuses while it is true, because the
+            // empty list is a baseline for a book with no budgets and not a description of a file nobody could open (audit, 19 Dec 2026).
+            val budgetsUnreadable = loadedBudgets == null
             var budgets by remember { mutableStateOf(loadedBudgets ?: emptyList()) }
             LaunchedEffect(loadedBudgets) {
                 if (loadedBudgets == null) app.prefs.recordStartupFailure("budgets file unreadable")
@@ -1124,20 +1127,26 @@ fun QayyidRoot(
                 // the offered list, so a code outside it (a restore, an import) still appears and a budget already written in it stays editable.
                 currencies = Currencies.offeredFor(sn.displayBase),
                 items = cashItems,
+                unreadable = budgetsUnreadable,
                 onAdd = { name, cur, period, lines, done ->
+                    if (budgetsUnreadable) { done(false) } else {
                     val b = Budgets.Budget(java.util.UUID.randomUUID().toString(), name, cur, period, lines)
                     val next = budgets + b
                     // The screen waits for this answer: it closes the sheet and confirms only when ok is true, and keeps the sheet open
                     // with the reason when it is false. Nothing here claims a save before the file says so.
                     io({ budgetBook.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next; done(ok) }
+                    }
                 },
                 // An edit replaces the entry with the same id: the store writes the whole list, so nothing else about the budget moves.
                 onEdit = { id, name, cur, period, lines, done ->
+                    if (budgetsUnreadable) { done(false) } else {
                     val next = budgets.map { b -> if (b.id == id) b.copy(name = name, currency = cur, period = period, lines = lines) else b }
                     io({ budgetBook.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next; done(ok) }
+                    }
                 },
                 // A budget holds no entries of its own - it is a lens over the cashbook - so removing one never touches money.
                 onDelete = { id ->
+                    if (budgetsUnreadable) toast(S.budgetsUnreadable) else {
                     val next = budgets.filterNot { it.id == id }
                     io({ budgetBook.save(next) }, label = "budgetDelete") { ok, _ ->
                         if (ok) {
@@ -1146,6 +1155,7 @@ fun QayyidRoot(
                             // restored from a backup cannot carry an id that has already said its piece (17 Dec 2026).
                             runCatching { BudgetWarningMemory(app, bookMode).forgetBudget(id) }
                         } else toast(S.errGeneric)
+                    }
                     }
                 },
                 onBack = { pop() },
