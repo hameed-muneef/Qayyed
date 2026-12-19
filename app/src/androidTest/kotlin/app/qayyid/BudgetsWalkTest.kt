@@ -1487,4 +1487,36 @@ class BudgetsWalkTest {
         }
     }
 
+    /**
+     * The write re-reads the file at the moment of writing.
+     *
+     * The screen opens on a readable book and offers «ميزانية جديدة»; the file is then corrupted underneath it. The save must refuse, say
+     * it failed, and leave the file byte-identical. The seam test proves the function; this proves the screen calls it, which is the
+     * difference between a guard and a guard that can be walked around (audit, 19 Dec 2026).
+     */
+    @Test fun aWriteRefusesWhenTheFileBecameUnreadableAfterTheScreenOpened() {
+        deviceShape("unreadablewrite")
+        freshShopBook()
+        val qApp = ctx as QayyidApp
+        val file = java.io.File(qApp.noBackupFilesDir, qApp.mode().budgetStem + ".enc")
+        relaunch()
+        walkToBudgets()
+        settle()
+        rule.expectTagExists("budget_new", "a readable empty book does not offer «ميزانية جديدة»")
+        // The file becomes unreadable while the screen is open and still holding its empty baseline.
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01))
+        val before = file.readBytes()
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        click("budget_save")
+        settle()
+        rule.expectTagShown("budget_save_failed", "a save over a file that became unreadable was not refused")
+        val after = file.readBytes()
+        check(before.contentEquals(after)) {
+            "the budgets file was written over after it became unreadable: " + before.size + " -> " + after.size + " bytes"
+        }
+    }
+
 }

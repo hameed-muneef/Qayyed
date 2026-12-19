@@ -1165,7 +1165,7 @@ fun QayyidRoot(
                             // The warnings this budget already spoke are forgotten with it, so the file cannot grow for ever and a book
                             // restored from a backup cannot carry an id that has already said its piece (17 Dec 2026).
                             runCatching { BudgetWarningMemory(app, bookMode).forgetBudget(id) }
-                        } else toast(S.budgetsUnreadable)
+                        } else toast(S.budgetsUnreadableDelete)
                     }
                 },
                 onBack = { pop() },
