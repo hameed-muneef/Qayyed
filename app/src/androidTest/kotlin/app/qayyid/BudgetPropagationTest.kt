@@ -29,7 +29,12 @@ class BudgetPropagationTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
     private val today: String get() = LocalClock.today().toString()
     private val period: Budgets.Period get() = Budgets.monthOf(today)
-    /** Whether this run made the shop book, so cleanup can take it away again and leave the device as it found it. */
+    /**
+     * Whether this run made the shop book, so cleanup can take it away again. The cleanup restores the books this case
+     * created, the two budget files and the notifications - not everything: a book that already existed keeps the currency
+     * seedCurrency switched on and the cashbook entries these cases wrote, because the app refuses to switch off a currency
+     * that holds records and a cancelled entry still counts as one. Said here rather than claimed as a clean device.
+     */
     private var madeBusiness = false
     /** The personal book, when this case had to make it: removed again so the device is left as it was found. */
     private var madePersonal = false

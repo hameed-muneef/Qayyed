@@ -1298,6 +1298,14 @@ class BudgetsWalkTest {
         check(lockText.contains(app.qayyid.S.budgetCurrencyLockedAmount)) { "the lock with an amount typed does not say the amount is what locks it: " + lockText }
         check(!lockText.contains(app.qayyid.S.budgetCurrencyLockedLines)) { "the lock with an amount typed tells him to delete lines a new budget does not have: " + lockText }
         shot("amount_locks_currency")
+        // The release, on the screen: clearing the amount gives him the picker back. The decision was held as a boolean and
+        // that was the weaker half - the merchant sees the field return, not the expression. Nothing else holds the lock
+        // here (a fresh budget, no lines, no spending), so the field must come back and the lock line must go.
+        clearAndType("budget_line_amount", "")
+        settle()
+        rule.expectTagShown("budget_cur_field", "the currency field did not come back after the amount was cleared, so the currency stayed locked with nothing holding it")
+        check(!has(currencyLockedTag)) { "the lock line stayed on screen after the amount was cleared" }
+        shot("amount_cleared_unlocks")
         cancelBudgetSheet()
     }
 
