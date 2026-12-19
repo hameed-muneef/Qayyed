@@ -8,7 +8,8 @@ import java.time.LocalDate
  *
  * His structure, exactly: «المصروف» and «المدخولات» for the cash box, then «ديون لي» and «ديون علي» for the debts. And his rule on
  * currencies: no conversion at all - «لو في أكثر من اعمله احصائيات على كل عملة» - so each currency is summed only in itself and gets its
- * own group, the display currency's group first. A merchant with one currency sees one group and no currency chrome.
+ * own group, the display currency's group first; the display currency is always drawn and the others only when they have a figure in the
+ * period. A merchant with one currency sees one group and no currency chrome.
  *
  * All four figures belong to the chosen period (the owner's answer of 19 Dec 2026: «ايوة» - the debts are period-based too):
  * - «المصروف» and «المدخولات» are cash flows over the period;
@@ -44,8 +45,12 @@ fun homeStatsRange(period: HomeStatsPeriod, today: LocalDate): Pair<String, Stri
 
 /**
  * The groups the block draws, in the order it draws them: the display currency first when the book holds it, then the rest in the order
- * the book already uses. A currency with nothing in it in this period is still a group when it has a balance, so a debt in USD does not
- * vanish because nothing was spent in USD this week.
+ * the book already uses.
+ *
+ * The book's own display currency always gets its group, even when all four figures are zero: a quiet week shows his own currency at zero
+ * rather than an empty block. Every other currency gets a group only when one of its four figures is non-zero, so a currency he has
+ * switched on and has not touched this week is not a row of zeros under a currency name. A currency whose only figure is a debt raised in
+ * the period still counts, so a debt in USD does not vanish because nothing was spent in USD.
  */
 fun homeStatsGroups(
     cashItems: List<CashItem>,
@@ -72,6 +77,12 @@ fun homeStatsGroups(
             debtMineMinor = receivable[cur] ?: 0L,
             debtOnMeMinor = payable[cur] ?: 0L,
         )
+    }.filter { g ->
+        // The book's own display currency always keeps its group, zero or not: an empty block under the title reads as broken on a quiet
+        // week, and the merchant should see his own currency at zero rather than nothing (decision of 19 Dec 2026). Every other currency
+        // appears only when one of its four figures is non-zero - the clutter was three unused currencies beside the real one.
+        g.currency == displayCurrency ||
+            g.cashOutMinor != 0L || g.cashInMinor != 0L || g.debtMineMinor != 0L || g.debtOnMeMinor != 0L
     }
 }
 

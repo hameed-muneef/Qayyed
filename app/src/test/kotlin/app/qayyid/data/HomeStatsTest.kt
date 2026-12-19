@@ -79,12 +79,13 @@ class HomeStatsTest {
     }
 
     @Test fun aWeekAMonthAndAYearAreThreeDifferentSetsOfNumbers() {
-        val week = groups(HomeStatsPeriod.WEEK).first { it.currency == "YER" }
         val month = groups(HomeStatsPeriod.MONTH).first { it.currency == "YER" }
         val year = groups(HomeStatsPeriod.YEAR).first { it.currency == "YER" }
-        // 19 Dec 2026 is a Saturday, so this week starts today and holds none of the fixture's rows: the week's figure is zero while the
-        // month's is not, which is the selector changing the number rather than the label.
-        assertEquals(0L, week.cashOutMinor)
+        // 19 Dec 2026 is a Saturday, so this week starts today and holds none of the fixture's rows: the week draws the display currency
+        // alone, at zero, and no other group - the selector changes the numbers, not only the label.
+        val week = groups(HomeStatsPeriod.WEEK)
+        assertEquals("the quiet week did not draw exactly the display currency", listOf("YER"), week.map { it.currency })
+        assertEquals(0L, week[0].cashOutMinor)
         assertEquals(5_000L, month.cashOutMinor)
         // The June expense is in the year and in no month: the year's figure is larger, which is the selector doing its job.
         assertEquals(95_000L, year.cashOutMinor)
@@ -92,16 +93,17 @@ class HomeStatsTest {
     }
 
     /**
-     * The owner's answer of 19 Dec 2026: the debts are period-based too. A debt raised in June belongs to the year and to no month, and a
-     * debt raised this week is in all three - so the two debt figures move with the selector as well.
+     * The owner's answer of 19 Dec 2026: the debts are period-based too. A debt raised in June belongs to the year and to no month, so the
+     * two debt figures move with the selector as well.
      */
     @Test fun theDebtFiguresMoveWithThePeriodToo() {
-        val week = groups(HomeStatsPeriod.WEEK).first { it.currency == "YER" }
         val month = groups(HomeStatsPeriod.MONTH).first { it.currency == "YER" }
         val year = groups(HomeStatsPeriod.YEAR).first { it.currency == "YER" }
-        // Raised this week: 18 Dec is inside the week that began on the 19th? No - the week starts on the 19th, so this week holds no debt
-        // and the month holds the 18 Dec one.
-        assertEquals(0L, week.debtMineMinor)
+        // The week starts on 19 Dec, so it holds none of the fixture's debts; the month holds the 18 Dec one, the year all of them.
+        val week = groups(HomeStatsPeriod.WEEK)
+        assertEquals(listOf("YER"), week.map { it.currency })
+        assertEquals(0L, week[0].debtMineMinor)
+        assertEquals(0L, week[0].debtOnMeMinor)
         assertEquals(150_000L, month.debtMineMinor)
         assertEquals(210_000L, year.debtMineMinor)
         assertEquals(40_000L, month.debtOnMeMinor)
@@ -148,6 +150,37 @@ class HomeStatsTest {
             mapOf("YER" to 25_000L),
             debtsRaisedIn(Snapshot(null, listOf("YER"), emptyList(), raisedAndPaidInside), Side.RECEIVABLE, wFrom, wTo),
         )
+    }
+
+    /**
+     * A currency he has switched on but has not touched in the period is not a group: the block used to draw it as four zeros under a
+     * currency name (audit of d82b3f22, 19 Dec 2026). SAR is in the book's currency list and has no row anywhere.
+     */
+    @Test fun aCurrencyWithNothingInThePeriodIsNotAGroup() {
+        // The month: SAR has no row anywhere, so it is not a group; YER and USD both have figures and both stay.
+        val (from, to) = homeStatsRange(HomeStatsPeriod.MONTH, today)
+        val quiet = Snapshot(null, listOf("YER", "USD", "SAR"), emptyList(), entries)
+        val month = homeStatsGroups(
+            items,
+            debtsRaisedIn(quiet, Side.RECEIVABLE, from, to),
+            debtsRaisedIn(quiet, Side.PAYABLE, from, to),
+            listOf("YER", "USD", "SAR"), "YER", from, to,
+        )
+        assertTrue("SAR has no figure this month but was drawn as a group", month.none { it.currency == "SAR" })
+        assertEquals(listOf("YER", "USD"), month.map { it.currency })
+        // The week, where nothing happened at all: the display currency still keeps its group at zero, and nothing else is drawn.
+        val (wFrom, wTo) = homeStatsRange(HomeStatsPeriod.WEEK, today)
+        val week = homeStatsGroups(
+            items,
+            debtsRaisedIn(quiet, Side.RECEIVABLE, wFrom, wTo),
+            debtsRaisedIn(quiet, Side.PAYABLE, wFrom, wTo),
+            listOf("YER", "USD", "SAR"), "YER", wFrom, wTo,
+        )
+        assertEquals("the quiet week dropped the display currency too", listOf("YER"), week.map { it.currency })
+        assertEquals(0L, week[0].cashOutMinor)
+        assertEquals(0L, week[0].cashInMinor)
+        assertEquals(0L, week[0].debtMineMinor)
+        assertEquals(0L, week[0].debtOnMeMinor)
     }
 
 }
