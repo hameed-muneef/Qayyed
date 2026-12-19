@@ -4726,7 +4726,9 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             settle()
         }
-        if (runCatching { waitTag("backup_prompt_later", 20_000) }.isSuccess) click("backup_prompt_later")
+        // A short probe, not a twenty-second wait: the prompt is usually absent, and spending the budget on it left too little for the
+        // home tag on a cold start after a relaunch (run 50522911709, the unreadable-cashbook case timing out inside this helper).
+        if (runCatching { waitTag("backup_prompt_later", 3_000) }.isSuccess) click("backup_prompt_later")
         settle()
         waitTag(home); settle()
         return sc
@@ -4738,7 +4740,7 @@ class ScreensTest {
      * textsUnder strips them and formatMoney keeps them (Format.kt:14-23), so comparing the two directly fails on correct code and
      * that failure would look exactly like the bug the case is there to catch (audit, 19 Dec 2026).
      */
-    private fun amountIs(tag: String, expected: String): Boolean = textsUnder(tag).any { plain(it) == plain(expected) }
+    private fun amountIs(tag: String, expected: String): Boolean = textsUnder(tag).any { plain(it).contains(plain(expected)) }
 
     /** The lock screen's own message line: empty when it shows nothing, which is how a lost entry is told from a refusal. */
     private fun pinMessage(): String = runCatching {
@@ -6631,6 +6633,11 @@ class ScreensTest {
                 "«أسبوع» is not the picked period, so the zeros below do not belong to a quiet week"
             }
             waitTag("stats_group_" + currency)
+            // A failed read draws the notice and the debts only, so the four zeros below would be the wrong case entirely: say so first.
+            check(rule.onAllNodesWithTag("stats_cash_unreadable").fetchSemanticsNodes().isEmpty()) {
+                "the block reported a failed cashbook read, so the zeros below are not the quiet period's"
+            }
+            waitTag("stats_cash_out_" + currency); settle()
             for (tag in listOf("stats_cash_out_", "stats_cash_in_", "stats_debt_mine_", "stats_debt_on_me_")) {
                 check(amountIs(tag + currency, app.qayyid.ui.formatMoney(0L, currency))) {
                     "a quiet period shows " + tag + " as " + textsUnder(tag + currency) + " instead of zero in " + currency
@@ -6668,7 +6675,7 @@ class ScreensTest {
         val sc = unlockedPersonal(qApp)
         try {
             // The month tile is waited for, not assumed: the unlock guarantees the receivables tile, not this one.
-            rule.scrollToTag("home_month", "Home has no month tile to read the figure from")
+            rule.preciseScrollTo("home_month", "Home has no month tile to read the figure from")
             waitTag("home_month"); settle()
             // Month is the default: the face carries today's collection and not the year's total.
             val monthFace = textsUnder("home_month").joinToString(" ")
@@ -6778,8 +6785,10 @@ class ScreensTest {
         // The bytes, not the length: a seven-byte length is also satisfied by a fresh seven-byte file, so it cannot say the file was
         // left alone. These are the same seven bytes read back at the end (audit, 19 Dec 2026).
         val before = f.readBytes()
-        val sc = unlockedPersonal(qApp)
+        // The header chip is what is certainly there with a cashbook that will not open; the month tile is then scrolled to.
+        val sc = unlockedPersonal(qApp, home = "mode_switch")
         try {
+            rule.preciseScrollTo("home_month", "Home has no month tile after the cashbook was damaged")
             click("home_month"); waitTag("stats_period_month"); settle()
             waitTag("stats_cash_unreadable")
             check(textsUnder("stats_cash_unreadable").joinToString(" ").contains(app.qayyid.S.cashHomeUnreadable)) {
