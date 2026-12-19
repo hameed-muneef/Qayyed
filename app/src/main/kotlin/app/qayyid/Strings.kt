@@ -636,7 +636,7 @@ object S {
     const val budgetsUnreadableDelete = "لم يُحذف شيء: تعذرت قراءة الميزانيات، ولم يُكتب شيء."
     // Composed by the agent (19 Dec 2026), reported for rewording: a save is not a delete, so it gets its own clause, and it says which
     // failure it was so he is not told to retry something that will keep failing.
-    const val budgetsUnreadableSave = "لم تُحفظ الميزانية: تعذرت قراءة الملف، ولم يُكتب شيء."
+    const val budgetsUnreadableSave = "لم تُحفظ الميزانية. تعذرت قراءة الملف، ولم يُكتب شيء."
     // Composed by the agent (19 Dec 2026), reported for rewording: the read worked and the write did not, which is a different thing to
     // tell him than a file he cannot read.
     const val budgetDeleteFailed = "لم يُحذف شيء. بياناتك كما هي. حاول مرة أخرى."
