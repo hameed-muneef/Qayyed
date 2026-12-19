@@ -197,7 +197,18 @@ fun BudgetsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (byPerson) {
-                items(linesByPerson(progresses), key = { "who_" + it.name + "_" + it.currency }) { group ->
+                val groups = linesByPerson(progresses)
+                // A view with nothing in it says so: a blank screen under the two chips reads as broken (his words, 19 Dec 2026). Two
+                // sentences because the two states are different - no budgets at all, or budgets nobody is linked to.
+                if (groups.isEmpty()) item(key = "people_empty") {
+                    Text(
+                        if (budgets.isEmpty()) S.budgetNoneYet else S.budgetNoLinkedBudgets,
+                        color = LocalTokens.current.textSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("budget_people_empty"),
+                    )
+                }
+                items(groups, key = { "who_" + it.name + "_" + it.currency }) { group ->
                     PersonCard(group, onEdit = { editing = it })
                 }
             } else {
@@ -855,43 +866,6 @@ private fun BudgetDialog(
                 // real control below while all it did was scroll, so on a sheet that already fitted it did nothing at all, and in edit mode
                 // it said Add next to a control that said Edit. Two controls with one label on one surface is a lie about which one acts
                 // (owner's audit, 19 Dec 2026). The card's own «إضافة بند» step is where a line is added now.
-                Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                lines.forEachIndexed { index, l ->
-                    // Every saved line can be changed or taken out here, not only added: he asked to edit a line and its amount after
-                    // saving, and a list that only grows is half a feature. Editing loads the line into the fields below; adding while a
-                    // line is loaded replaces that line instead of appending a second one.
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            l.category + " · " + formatMoney(l.budgetedMinor, currency) + (if (l.responsible.isNotBlank()) " · " + l.responsible else ""),
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = {
-                            category = l.category
-                            // Grouped like a typed amount: a saved line arriving as 60000 while the field groups what he types is the same figure
-                            // written two ways on one screen (audit, 19 Dec 2026).
-                            amount = app.qayyid.domain.amountText(l.budgetedMinor, currency)
-                            amountSel = TextRange(amount.length)
-                            who = l.responsible
-                            editingLine = index
-                            lineAdded = false
-                            lineReplaced = false
-                        }, modifier = Modifier.testTag("budget_line_edit_" + l.category)) { Text(S.budgetEditLine, fontSize = 12.sp) }
-                        TextButton(onClick = {
-                            // The index the fields below are editing has to follow the list. Removing a line above the loaded one
-                            // shifts every line after it down, and a stale index then wrote the loaded line over a different
-                            // category's amount with only a confirmation to show for it (audit, 17 Dec 2026). Removing the line being
-                            // edited clears the edit instead.
-                            lines = lines.filterIndexed { i, _ -> i != index }
-                            editingLine = when {
-                                editingLine == null -> null
-                                editingLine == index -> { amount = ""; who = ""; lineAdded = false; lineReplaced = false; null }
-                                editingLine!! > index -> editingLine!! - 1
-                                else -> editingLine
-                            }
-                        }, modifier = Modifier.testTag("budget_line_remove_" + l.category)) { Text(S.budgetRemoveLine, fontSize = 12.sp) }
-                    }
-                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_category"))
                     // The same formatter every other amount field in the app uses (groupedAmountInput): a figure groups with the ASCII
@@ -949,6 +923,47 @@ private fun BudgetDialog(
                     modifier = Modifier.testTag("budget_line_duplicate"),
                 )
                 if (saveFailed) Text(S.budgetSaveFailed, color = LocalTokens.current.rust, fontSize = 12.sp, modifier = Modifier.testTag("budget_save_failed"))
+                // The rows he has already saved come last, under the fields he is typing in: at font scale 2.0 the amount field sat below
+                // the fold behind them and he could not find it (run 50516473093, BudgetsWalkTest.kt:1412). Fields first is the same
+                // order the add-line step was given, so one screen does not teach two habits (audit, 19 Dec 2026).
+                Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                lines.forEachIndexed { index, l ->
+                    // Every saved line can be changed or taken out here, not only added: he asked to edit a line and its amount after
+                    // saving, and a list that only grows is half a feature. Editing loads the line into the fields below; adding while a
+                    // line is loaded replaces that line instead of appending a second one.
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            l.category + " · " + formatMoney(l.budgetedMinor, currency) + (if (l.responsible.isNotBlank()) " · " + l.responsible else ""),
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = {
+                            category = l.category
+                            // Grouped like a typed amount: a saved line arriving as 60000 while the field groups what he types is the same figure
+                            // written two ways on one screen (audit, 19 Dec 2026).
+                            amount = app.qayyid.domain.amountText(l.budgetedMinor, currency)
+                            amountSel = TextRange(amount.length)
+                            who = l.responsible
+                            editingLine = index
+                            lineAdded = false
+                            lineReplaced = false
+                        }, modifier = Modifier.testTag("budget_line_edit_" + l.category)) { Text(S.budgetEditLine, fontSize = 12.sp) }
+                        TextButton(onClick = {
+                            // The index the fields below are editing has to follow the list. Removing a line above the loaded one
+                            // shifts every line after it down, and a stale index then wrote the loaded line over a different
+                            // category's amount with only a confirmation to show for it (audit, 17 Dec 2026). Removing the line being
+                            // edited clears the edit instead.
+                            lines = lines.filterIndexed { i, _ -> i != index }
+                            editingLine = when {
+                                editingLine == null -> null
+                                editingLine == index -> { amount = ""; who = ""; lineAdded = false; lineReplaced = false; null }
+                                editingLine!! > index -> editingLine!! - 1
+                                else -> editingLine
+                            }
+                        }, modifier = Modifier.testTag("budget_line_remove_" + l.category)) { Text(S.budgetRemoveLine, fontSize = 12.sp) }
+                    }
+                }
+
             }
         },
         confirmButton = {

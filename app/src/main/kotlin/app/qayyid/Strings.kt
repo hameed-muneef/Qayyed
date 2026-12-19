@@ -1102,6 +1102,9 @@ object S {
     const val budgetNeedLineCategory = "اكتب تصنيف البند أولًا."
     const val budgetNeedLineAmount = "اكتب مبلغًا للبند أولًا."
     const val budgetLineDuplicate = "هذا التصنيف موجود في الميزانية. عدّل بنده بدل إضافة ثانٍ."
+    // His own words (19 Dec 2026), given for the By Person view when it has nothing to show: a blank screen reads as broken.
+    const val budgetNoLinkedBudgets = "مفيش ميزانيات مربوطة بشخص لسه."
+    const val budgetNoneYet = "مفيش ميزانيات لسه."
     // The currency is locked by a line as well as by spending: a line's amount is stored in the budget's own minor units, so switching the
     // currency would rescale it by the ratio of the two currencies' decimals (audit round 2, 17 Dec 2026).
     const val budgetCurrencyLockedLines = "العملة لا تتغير بعد إضافة بند. احذف البنود ثم غيّرها."
