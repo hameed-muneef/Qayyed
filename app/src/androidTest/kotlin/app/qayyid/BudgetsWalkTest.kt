@@ -1510,6 +1510,14 @@ class BudgetsWalkTest {
         click("budget_new")
         waitTag("budget_name")
         type("budget_name", budgetName)
+        // A budget with a name and no line cannot be saved on this branch or on main: saveReason's `lines.isEmpty() && !stagedComplete`
+        // (BudgetsScreen.kt:765) leaves the button disabled and the reason «أضف البند أولاً» under it, so the tap never reaches the guard
+        // and the case would be asserting on a write it never attempted (main's question, 19 Dec 2026). A complete staged line is what
+        // makes Save live; saving by name alone is a separate behaviour, fixed by 4cb30af8 on feature/morning-fixes and not in main yet.
+        clearAndType("budget_line_category", "إيجار")
+        clearAndType("budget_line_amount", "5000")
+        settle()
+        rule.expectTagGone("budget_save_reason", "the save is still gated with a name and a complete line, so nothing here can reach the guard")
         click("budget_save")
         // The answer comes back from the store on another thread and then to the sheet: waiting for the sentence is the difference
         // between asking whether he was told and asking whether the write had finished when the case looked (run 50529809853).
@@ -1548,6 +1556,9 @@ class BudgetsWalkTest {
         clearAndType("budget_name", budgetName + " ٢")
         click("budget_save")
         waitTag("budget_save_failed")
+        // The sentence is drawn at the foot of a sheet that scrolls, so a node that exists is not a node on the glass: the zero bounds in
+        // run 50529809853 were this row off-screen, not a refusal that did not happen.
+        runCatching { rule.scrollToTag("budget_save_failed", "budgets") }
         settle()
         rule.expectTagShown("budget_save_failed", "an edit over a file that became unreadable was not refused")
         // The sentence, not the tag: budget_save_failed is drawn for both failures, so the tag alone cannot say which one he was told.
