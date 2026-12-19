@@ -673,7 +673,7 @@ object BudgetStatementExport {
         if (y + 28f > bottom) startPage()
         fill.color = summaryBg
         canvas!!.drawRect(M.toFloat(), y, (W - M).toFloat(), y + 25f, fill)
-        drawText(S.budgetSummaryTotalLines, lineColX(0) + 4f, lineColW[0] - 8, tp(9.5f, slate, true), atY = y + 6f)
+        drawText(S.budgetSummaryTotalLines, lineColX(0) + 4f, FOOT_LABEL_W, tp(FOOT_LABEL_SIZE, slate, true), atY = y + 6f)
         drawText("—", lineColX(1) + 4f, lineColW[1] - 8, tp(8.5f, grey), atY = y + 6f)
         drawText(fmtAmount(m.budgetedMinor, m.currency), lineColX(2) + 4f, lineColW[2] - 8, tp(9f, slate, true), ltr = true, atY = y + 6f)
         drawText(fmtAmount(m.spentMinor, m.currency), lineColX(3) + 4f, lineColW[3] - 8, tp(9f, slate, true), ltr = true, atY = y + 6f)
@@ -720,3 +720,12 @@ object BudgetStatementExport {
         return StatementFile("${safeBaseName(m.budgetName, m.currency, today)}.pdf", out.toByteArray())
     }
 }
+
+/**
+ * The totals label's column in the statement's footer: column 0 of the lines table minus its 8pt padding, and the size it is drawn at.
+ *
+ * They are here, beside the drawing, so a case can measure the label with the same width and size the page uses instead of guessing at
+ * them: the footer is where the figure's own name has to fit, and a name that is cut off says less than no name (19 Dec 2026).
+ */
+internal const val FOOT_LABEL_W = 94
+internal const val FOOT_LABEL_SIZE = 9.5f

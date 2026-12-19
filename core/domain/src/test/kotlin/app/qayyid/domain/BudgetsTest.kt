@@ -96,6 +96,21 @@ class BudgetsTest {
         assertFailsWith<IllegalArgumentException> { Budgets.Period("2026-12-01", "2026-13-01") }
     }
 
+    @Test fun twoLinesOnOneCategoryAreOneLineOnTheCardSoTheSpendIsCountedOnce() {
+        // A file from before the dialog refused a second line on one category: two lines of 10,000 on «بقالة», and 5,000 actually
+        // spent in it. The category's spend is one fact, so it is told once: 20,000 budgeted, 5,000 spent, 15,000 left. Summing two
+        // lines that were each handed the whole 5,000 said 10,000 spent and 10,000 left (19 Dec 2026).
+        val b = budget(line("بقالة", 10_000), line("بقالة", 10_000, who = "سالم"))
+        val p = Budgets.progress(b, "2026-12-15") { 5_000L }
+        assertEquals(1, p.lines.size)
+        assertEquals(20_000L, p.budgetedMinor)
+        assertEquals(5_000L, p.spentMinor)
+        assertEquals(15_000L, p.remainingMinor)
+        assertEquals(20_000L, p.lines[0].budgetedMinor)
+        assertEquals("أمينة · سالم", p.lines[0].line.responsible)
+        assertTrue(!p.over)
+    }
+
     @Test fun aTermIsTheSameObjectAsAMonthWithDifferentDates() {
         // The period is a property, not "this month": a school term is a period like any other.
         val term = Budgets.Period("2026-09-01", "2026-12-20")
@@ -104,4 +119,16 @@ class BudgetsTest {
         val p = Budgets.progress(b, "2026-10-16") { 450_000L }
         assertTrue(p.elapsedPermille in 400..420)
     }
+    /** A party link on any of the lines it merges survives: taking only the first line's dropped it silently when the first had none. */
+    @Test fun theMergeKeepsAPartyLinkThatOnlyOneOfTheLinesCarries() {
+        val b = budget(
+            Budgets.Line("بقالة", 10_000, "أمينة", null),
+            Budgets.Line("بقالة", 10_000, "سالم", "party-7"),
+        )
+        val merged = Budgets.mergedLines(b)
+        assertEquals(1, merged.size)
+        assertEquals("party-7", merged.single().partyId)
+        assertEquals(20_000L, merged.single().budgetedMinor)
+    }
+
 }
