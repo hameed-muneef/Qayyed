@@ -39,6 +39,38 @@ class BudgetStoreDecodeTest {
         assertNull("a line whose amount is not a number was accepted, and the amount became zero", decoded)
     }
 
+    @Test fun aMissingAmountMakesTheWholeFileUnreadable() {
+        // The reader turns an absent amount into 0, which reads as a real figure he never set.
+        val noAmount = "{\"id\":\"b\",\"name\":\"nb\",\"currency\":\"YER\",\"start\":\"2026-12-01\",\"end\":\"2026-12-31\"," +
+            "\"lines\":[{\"category\":\"إيجار\"}]}"
+        val decoded = runCatching { BudgetStore.decode(payload(record("a"), noAmount)) }.getOrNull()
+        assertNull("a line with no amount was accepted, and the amount became zero", decoded)
+    }
+
+    @Test fun aNegativeAmountMakesTheWholeFileUnreadable() {
+        // The reader clamps a negative amount to 0, so the file would come back holding a number he never typed.
+        val decoded = runCatching { BudgetStore.decode(payload(record("a"), record("b", lineAmount = "-500"))) }.getOrNull()
+        assertNull("a line with a negative amount was accepted and clamped to zero", decoded)
+    }
+
+    @Test fun aLineWithNoCategoryMakesTheWholeFileUnreadable() {
+        // The reader drops a line with no category, so the record came back one line shorter and the next save wrote that back.
+        val noCategory = "{\"id\":\"b\",\"name\":\"nb\",\"currency\":\"YER\",\"start\":\"2026-12-01\",\"end\":\"2026-12-31\"," +
+            "\"lines\":[{\"category\":\"   \",\"budgeted_minor\":1000}]}"
+        val decoded = runCatching { BudgetStore.decode(payload(record("a"), noCategory)) }.getOrNull()
+        assertNull("a line with a blank category was accepted and dropped", decoded)
+    }
+
+    @Test fun anEmptyIdOrCurrencyMakesTheWholeFileUnreadable() {
+        // A record with no id or no currency is drawn and then matches nothing: it cannot be opened, edited or deleted.
+        val noId = "{\"id\":\"\",\"name\":\"nb\",\"currency\":\"YER\",\"start\":\"2026-12-01\",\"end\":\"2026-12-31\"," +
+            "\"lines\":[{\"category\":\"إيجار\",\"budgeted_minor\":1000}]}"
+        assertNull("a record with an empty id was accepted", runCatching { BudgetStore.decode(payload(record("a"), noId)) }.getOrNull())
+        val noCurrency = "{\"id\":\"b\",\"name\":\"nb\",\"currency\":\"\",\"start\":\"2026-12-01\",\"end\":\"2026-12-31\"," +
+            "\"lines\":[{\"category\":\"إيجار\",\"budgeted_minor\":1000}]}"
+        assertNull("a record with an empty currency was accepted", runCatching { BudgetStore.decode(payload(record("a"), noCurrency)) }.getOrNull())
+    }
+
     @Test fun aFileThatReadsWholeStillReads() {
         val decoded = runCatching { BudgetStore.decode(payload(record("a"), record("b"))) }.getOrNull()
         assertNotNull("a file whose records all read was refused", decoded)

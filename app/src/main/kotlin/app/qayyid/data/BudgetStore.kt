@@ -163,16 +163,29 @@ class BudgetStore(
             // because of a rule about the file on disk. Every record is checked before any of it is used.
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: throw IllegalStateException("budgets record " + i + " is not an object")
+                // A record with no id or no currency reads as a budget the screen cannot open, edit or delete: it would be drawn and
+                // then match nothing, so it counts as unreadable rather than as data (audit, 19 Dec 2026).
+                if (o.optString("id").isBlank()) throw IllegalStateException("budgets record " + i + " has no id")
+                if (o.optString("currency").isBlank()) throw IllegalStateException("budgets record " + i + " has no currency")
                 runCatching { Budgets.Period(o.optString("start"), o.optString("end")) }
                     .getOrElse { throw IllegalStateException("budgets record " + i + " has a period that does not read") }
                 val linesJson = o.optJSONArray("lines") ?: JSONArray()
                 for (j in 0 until linesJson.length()) {
                     val l = linesJson.optJSONObject(j) ?: throw IllegalStateException("budgets record " + i + " line " + j + " is not an object")
+                    // A line with no category is dropped by the reader, so the record would come back one line shorter and the next save
+                    // would write that shorter record back: the same partial loss as a dropped budget, one level down (audit, 19 Dec 2026).
+                    if (l.optString("category").trim().isBlank()) {
+                        throw IllegalStateException("budgets record " + i + " line " + j + " has no category")
+                    }
                     val raw = l.opt("budgeted_minor")
-                    // A field that did not parse must not become zero: a budget whose amount silently turned into 0 looks like real data
-                    // and is worse than one that refused to load (audit, 19 Dec 2026).
-                    if (raw != null && raw !is Number) {
+                    // An amount that did not parse, or is not there at all, must not become zero: a budget whose amount silently turned
+                    // into 0 looks like real data and is worse than one that refused to load. A negative amount is refused for the same
+                    // reason - the reader clamps it to 0, which is a different number from the one in the file (audit, 19 Dec 2026).
+                    if (raw !is Number) {
                         throw IllegalStateException("budgets record " + i + " line " + j + " has an amount that is not a number")
+                    }
+                    if (raw.toLong() < 0L) {
+                        throw IllegalStateException("budgets record " + i + " line " + j + " has a negative amount")
                     }
                 }
             }
