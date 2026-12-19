@@ -38,5 +38,21 @@ class BudgetStatementLabelFitTest {
         assertTrue("the label needs " + layout.lineCount + " lines in a column that draws at most 2: " + label, layout.lineCount <= 2)
         val cut = (0 until layout.lineCount).sumOf { layout.getEllipsisCount(it) }
         assertEquals("the label is cut off in the statement's totals column: " + label, 0, cut)
+
+        // The control: the same measurement on a string that cannot fit. Without it this case would pass on any label at all,
+        // and a case that cannot fail proves nothing - which is what happened on 19 Dec 2026, when the old 21-character label
+        // was measured and turned out to fit. A measurement that cannot see a cut label is not a measurement.
+        val long = label + " " + label + " " + label + " " + label
+        val control = StaticLayout.Builder.obtain(long, 0, long.length, paint, FOOT_LABEL_W)
+            .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+            .setTextDirection(TextDirectionHeuristics.RTL)
+            .setMaxLines(2)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .build()
+        val controlCut = (0 until control.lineCount).sumOf { control.getEllipsisCount(it) }
+        assertTrue(
+            "a label four times as long was not reported as cut, so this case cannot see a clipped label at all",
+            control.lineCount > 2 || controlCut > 0,
+        )
     }
 }
