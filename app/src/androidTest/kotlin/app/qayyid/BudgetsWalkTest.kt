@@ -1346,6 +1346,10 @@ class BudgetsWalkTest {
         click("budget_line_add")
         settle()
         rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_" + catA) }.getOrDefault(false) }
+        // The staged row is drawn under the fields he just typed in, and the keyboard is up: a row below the fold is in the tree and not
+        // on the glass, which is what the zero bounds in run 50529965878 were. Scrolled to before it is asserted, not assumed visible.
+        runCatching { rule.scrollToTag("budget_line_remove_" + catA, "budgets") }
+        settle()
         rule.expectTagShown("budget_line_remove_" + catA, "the staged line was not added from a grouped amount")
     }
 
@@ -1499,8 +1503,16 @@ class BudgetsWalkTest {
         rule.expectTagShown("budget_add_line_row_0", "adding the second line lost the first one")
         click("budget_add_line_close")
         settle()
+        // The card is drawn from the list the save's answer sets, not from the step's own rows, so the row on the card is the answer's
+        // evidence and asking for it before the answer comes back is asking too early (run 50529965878).
+        waitTag("budget_line_" + id + "_" + first)
+        settle()
         rule.expectTagShown("budget_line_" + id + "_" + first, "the first line is not on the card after the step closed")
+        waitTag("budget_line_" + id + "_" + second)
+        settle()
         rule.expectTagShown("budget_line_" + id + "_" + second, "the second line is not on the card after the step closed")
+        waitTag("budget_spent_" + id)
+        settle()
         rule.expectTextContains(
             "budget_spent_" + id,
             formatMoney(8_000L, currency),
@@ -1606,7 +1618,11 @@ class BudgetsWalkTest {
         // (budget_line_saved is only the local draft and proves nothing about the file). Then the card, scrolled to - a row below the fold
         // is not composed, and "zero nodes" would then mean not composed rather than not written (audit, 19 Dec 2026).
         rule.expectTagShown(savedBannerTag, "the editor closed without the save answering that it worked")
-        rule.preciseScrollTo("budget_line_" + id + "_" + catA, "the line the editor saved is not on the card")
+        // The banner is not this save's own witness: the previous save's banner is still up while its delay runs, so a banner on screen
+        // does not say this save has answered. The card's row is the witness, and it is drawn from the list that answer sets - so wait
+        // for it, scrolled to (run 50529965878).
+        waitTag("budget_line_" + id + "_" + catA)
+        settle()
         rule.expectTagShown("budget_line_" + id + "_" + catA, "a line added through the editor is not on the card either, so the card is not re-reading after a save")
         // The row's own words, not just its tag: the amount he typed is on it.
         rule.expectTextContains("budget_line_" + id + "_" + catA, formatMoney(5_000L, currency), "the saved line does not carry the amount that was typed", unmerged = true)
