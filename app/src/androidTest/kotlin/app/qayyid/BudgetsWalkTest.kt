@@ -1511,6 +1511,9 @@ class BudgetsWalkTest {
         waitTag("budget_name")
         type("budget_name", budgetName)
         click("budget_save")
+        // The answer comes back from the store on another thread and then to the sheet: waiting for the sentence is the difference
+        // between asking whether he was told and asking whether the write had finished when the case looked (run 50529809853).
+        waitTag("budget_save_failed")
         settle()
         rule.expectTagShown("budget_save_failed", "a save over a file that became unreadable was not refused")
         val after = file.readBytes()
@@ -1544,6 +1547,7 @@ class BudgetsWalkTest {
         waitTag("budget_name")
         clearAndType("budget_name", budgetName + " ٢")
         click("budget_save")
+        waitTag("budget_save_failed")
         settle()
         rule.expectTagShown("budget_save_failed", "an edit over a file that became unreadable was not refused")
         // The sentence, not the tag: budget_save_failed is drawn for both failures, so the tag alone cannot say which one he was told.
@@ -1609,6 +1613,11 @@ class BudgetsWalkTest {
         val book = app.qayyid.data.BudgetBook.of(qApp, mode)
         val file = java.io.File(qApp.noBackupFilesDir, mode.budgetStem + ".enc")
 
+        // What the store holds, read while the file is still readable: step 2 needs the real list to write back, and a list read after
+        // the corruption below is empty by definition (run 50529809853).
+        val stored = book.load() ?: emptyList()
+        check(stored.isNotEmpty()) { "the app's own store does not hold the budget this case just made, so the next step would prove nothing" }
+
         // 1. The file cannot be read: nothing is written and the card stays.
         file.parentFile?.mkdirs()
         file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01))
@@ -1622,9 +1631,7 @@ class BudgetsWalkTest {
             "the delete wrote over a file it could not read: " + beforeUnreadable.size + " -> " + file.length() + " bytes"
         }
 
-        // 2. The file reads and the write does not happen: the directory is made unwritable, so the store's temp file cannot be created.
-        val stored = book.load() ?: emptyList()
-        check(stored.isNotEmpty()) { "the app's own store does not hold the budget this case just made, so the next step would prove nothing" }
+        // 2. The file reads and the write does not happen: a directory at the temp path makes the write fail, every time.
         check(book.save(stored)) { "the readable file could not be written back, so the write-failure step would prove nothing" }
         val beforeFailedWrite = file.readBytes()
         // The failure is produced where it is meant to happen: the store writes "<stem>.enc.part" and renames it over the real file, so a
