@@ -1326,6 +1326,13 @@ class BudgetsWalkTest {
      * The figure typed here is long enough that an ungrouped field cannot be mistaken for a grouped one.
      */
     @Test fun theBudgetAmountFieldGroupsTheThousandsWhileHeTypes() {
+        // The same way in as the cases around it: a seeded book, a restart, then the door. The first version of this case walked to the
+        // screen without the seed and without the restart and timed out in click() waiting for a tag that never appeared (run 50458884345,
+        // ComposeTimeoutException at HarnessActions' waitTag called from click) - the case was standing in a state no other case visits.
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
         walkToBudgets()
         click("budget_new")
         waitTag("budget_name")
@@ -1334,11 +1341,11 @@ class BudgetsWalkTest {
         rule.expectTextContains("budget_line_amount", "1,234,567", "the budget amount field did not group the thousands as they were typed")
         // The separator is presentation only: the line the dialog stages reads the same figure back as money, which the parser can only
         // do if it strips the comma rather than reading it as part of the number.
-        clearAndType("budget_line_category", "إيجار")
+        clearAndType("budget_line_category", catA)
         click("budget_line_add")
         settle()
-        rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_إيجار") }.getOrDefault(false) }
-        rule.expectTagShown("budget_line_remove_إيجار", "the staged line was not added from a grouped amount")
+        rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_" + catA) }.getOrDefault(false) }
+        rule.expectTagShown("budget_line_remove_" + catA, "the staged line was not added from a grouped amount")
     }
 
     /**
