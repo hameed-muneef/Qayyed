@@ -1521,4 +1521,58 @@ class BudgetsWalkTest {
         rule.expectTagShown("budget_add_line_save", "at font scale 2.0 the step has no add control on the glass")
     }
 
+    /**
+     * A budget saved by name alone survives a reopen.
+     *
+     * The flow he asked for is "name first, lines later", so the durability of the name-only budget is its own claim: the case above adds
+     * the lines and restarts only afterwards, which would pass even if a name-only budget vanished (audit, 19 Dec 2026).
+     */
+    @Test fun aBudgetSavedByNameIsStillThereAfterAReopen() {
+        deviceShape("nameonly")
+        freshPersonalBook()
+        val (currency, _, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudgetIn(currency, emptyList())
+        settle()
+        relaunch()
+        walkToBudgets()
+        settle()
+        rule.expectTagShown("budget_card_" + id, "a budget saved by name alone was gone after the app was reopened")
+        check(!hasSafe("budget_spent_" + id)) { "the reopened budget drew a spent/budgeted figure although it has no lines" }
+        rule.expectTagShown("budget_add_line_action_" + id, "the reopened name-only budget has no «إضافة بند» to add its lines with")
+    }
+
+    /**
+     * The step refuses a category the budget already has, with the editor's own sentence.
+     *
+     * Spend is merged by category anyway, so a second row would give him two «إيجار» lines and an editor that can only reach the first
+     * (audit, 19 Dec 2026). The refusal is the point: it must not silently add a second row.
+     */
+    @Test fun theAddLineStepRefusesACategoryTheBudgetAlreadyHas() {
+        deviceShape("dupline")
+        freshPersonalBook()
+        val (currency, _, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudgetIn(currency, emptyList())
+        settle()
+        click("budget_add_line_action_" + id)
+        waitTag("budget_add_line_amount")
+        settle()
+        val cat = "إيجار"
+        clearAndType("budget_add_line_category", cat)
+        clearAndType("budget_add_line_amount", major(5_000L, currency))
+        click("budget_add_line_save")
+        settle()
+        rule.expectTagShown("budget_add_line_row_0", "the first line did not land in the step")
+        // The same category again, a different amount: refused, and no second row.
+        clearAndType("budget_add_line_category", cat)
+        clearAndType("budget_add_line_amount", major(9_000L, currency))
+        click("budget_add_line_save")
+        settle()
+        rule.expectTagShown("budget_add_line_duplicate", "a second line on a category the budget already has was not refused")
+        check(!hasSafe("budget_add_line_row_1")) { "the duplicate category was written as a second line anyway" }
+    }
+
 }

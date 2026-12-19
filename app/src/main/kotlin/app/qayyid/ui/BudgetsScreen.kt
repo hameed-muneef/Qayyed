@@ -759,7 +759,6 @@ private fun BudgetDialog(
     // The sheet scrolls; this is the same state the content column uses, so the shortcut beside «البنود» can bring the add row into view
     // without him hunting for it at a large font. The merchant who cannot find the control is the one who is actually harmed (19 Dec 2026).
     val sheetScroll = rememberScrollState()
-    val sheetScope = rememberCoroutineScope()
     // Leaving with unsaved changes asks first, the way the entry form next door already does (audit round 2, 17 Dec 2026).
     var confirmDiscard by remember { mutableStateOf(false) }
     val period = runCatching { Budgets.Period(start, end) }.getOrNull()
@@ -1335,21 +1334,25 @@ private fun BudgetAddLinesDialog(
     var who by remember { mutableStateOf("") }
     var bad by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
+    // The write is in flight: the action is dead until it answers. Without this, two taps before the first write returns both build from
+    // the same list and the first line is lost - the editor locks its button the same way (audit, 19 Dec 2026).
+    var saving by remember { mutableStateOf(false) }
+    // A category already in this budget is refused here, with the editor's own sentence: spend is merged by category anyway, and two rows
+    // for one category give him a line the editor can only ever reach the first of (audit, 19 Dec 2026).
+    var duplicate by remember { mutableStateOf(false) }
+    // Closing with a line typed but not saved asks first, like the editor does; the saved lines are already on disk.
+    var confirmClose by remember { mutableStateOf(false) }
     val parsed = parseAmount(amount, budget.currency)?.takeIf { it > 0 }
+    // A typed line is an amount or a person in the fields; a category alone is not a line anywhere in this app, so it does not warn.
+    val typedInTheFields = amount.isNotBlank() || who.isNotBlank()
+    val askClose: () -> Unit = { if (typedInTheFields) confirmClose = true else onDismiss() }
     QayyidDialog(
-        onDismiss = onDismiss,
+        onDismiss = askClose,
         title = S.budgetAddLine,
         content = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The lines already in this budget, in the order they were added: the first line stays where it is when the second lands.
-                budget.lines.forEachIndexed { i, l ->
-                    Text(
-                        l.category + " · " + formatMoney(l.budgetedMinor, budget.currency) + (if (l.responsible.isNotBlank()) " · " + l.responsible else ""),
-                        color = t.textSecondary,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.fillMaxWidth().testTag("budget_add_line_row_" + i),
-                    )
-                }
+                // The fields come first and the saved rows under them: at large text the row he is typing in has to be the first thing on
+                // the sheet, not the third (audit, 19 Dec 2026).
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true,
                         modifier = Modifier.weight(1f).testTag("budget_add_line_category"))
@@ -1369,29 +1372,58 @@ private fun BudgetAddLinesDialog(
                     modifier = Modifier.fillMaxWidth().testTag("budget_add_line_who"))
                 if (bad) Text(if (saveFailed) S.budgetSaveFailed else S.errAmount, color = t.rust, fontSize = 12.sp,
                     modifier = Modifier.testTag("budget_add_line_bad"))
+                if (duplicate) Text(S.budgetLineDuplicate, color = t.rust, fontSize = 12.sp,
+                    modifier = Modifier.testTag("budget_add_line_duplicate"))
                 if (saved && !bad) Text(S.budgetLineAdded, color = t.teal, fontSize = 12.sp,
                     modifier = Modifier.testTag("budget_add_line_saved"))
+                // The lines already in this budget, in the order they were added: the first line stays where it is when the second lands.
+                budget.lines.forEachIndexed { i, l ->
+                    Text(
+                        l.category + " · " + formatMoney(l.budgetedMinor, budget.currency) + (if (l.responsible.isNotBlank()) " · " + l.responsible else ""),
+                        color = t.textSecondary,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.fillMaxWidth().testTag("budget_add_line_row_" + i),
+                    )
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
+                    if (saving) return@TextButton
                     val a = parsed
                     if (a == null || category.isBlank()) { bad = true; saved = false; return@TextButton }
+                    if (budget.lines.any { it.category == category.trim() }) { duplicate = true; saved = false; bad = false; return@TextButton }
+                    duplicate = false
+                    saving = true
                     onAddLine(Budgets.Line(category.trim(), a, who.trim(), null)) { ok ->
+                        saving = false
                         if (ok) {
-                            // The fields clear and the step stays open: the next line is the next thing he types, not a second visit.
-                            amount = ""; amountSel = TextRange(0); who = ""; bad = false; saved = true
+                            // Every field clears, the category too: a leftover category would let the next amount land on a category he did
+                            // not choose in this entry (audit, 19 Dec 2026). The step stays open for the next line.
+                            category = ""; amount = ""; amountSel = TextRange(0); who = ""; bad = false; saved = true
                         } else {
                             bad = true; saved = false
                         }
                     }
                 },
+                enabled = !saving,
                 modifier = Modifier.testTag("budget_add_line_save"),
             ) { Text(S.budgetAddLine) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("budget_add_line_close")) { Text(S.back) }
+            TextButton(onClick = askClose, modifier = Modifier.testTag("budget_add_line_close")) { Text(S.back) }
+        },
+    )
+    if (confirmClose) QayyidDialog(
+        onDismiss = { confirmClose = false },
+        title = S.budgetDiscardAsk,
+        content = {},
+        confirmButton = {
+            TextButton(onClick = { confirmClose = false; onDismiss() }, modifier = Modifier.testTag("budget_add_line_discard_confirm")) { Text(S.budgetDiscard) }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmClose = false }, modifier = Modifier.testTag("budget_add_line_discard_cancel")) { Text(S.budgetKeepEditing) }
         },
     )
 }

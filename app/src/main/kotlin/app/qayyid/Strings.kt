@@ -1099,7 +1099,6 @@ object S {
     // was broken (owner, 17 Dec 2026): the line sits under the button and changes as the fields change. Composed by the agent, to be reworded.
     const val budgetNeedName = "اكتب اسم الميزانية أولًا."
     const val budgetNeedPeriod = "راجع تاريخي البداية والنهاية."
-    const val budgetNeedLine = "أضف البند أولاً"
     const val budgetNeedLineCategory = "اكتب تصنيف البند أولًا."
     const val budgetNeedLineAmount = "اكتب مبلغًا للبند أولًا."
     const val budgetLineDuplicate = "هذا التصنيف موجود في الميزانية. عدّل بنده بدل إضافة ثانٍ."
