@@ -82,7 +82,7 @@ class TotalCellsAgreeWithTheFormulaTest {
     )
 
     private fun build(rows: List<XlsxStatement.Row>, opening: Long, closing: Long, period: String? = null): String =
-        sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, closing,
+        sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.ROW_BALANCE_COLUMN, rows, closing,
             openingMinor = opening, periodLine = period, debtLabel = debtLabel, paymentLabel = payLabel))
 
     @Test fun aCancelledDebtIsInNeitherColumnAndNeitherTotal() {
@@ -129,7 +129,7 @@ class TotalCellsAgreeWithTheFormulaTest {
     @Test fun theCombinedFileAgreesCurrencyByCurrency() {
         val sheet = sheetOf(
             XlsxStatement.buildCombined(
-                null, "علي", "العميل", "2026-11-29", Unsigned.BALANCE_COLUMN,
+                null, "علي", "العميل", "2026-11-29", Unsigned.ROW_BALANCE_COLUMN,
                 listOf(
                     XlsxStatement.CurrencySection("YER", "ريال يمني", 0L, bothCancelled, 3_000L),
                     XlsxStatement.CurrencySection("SAR", "ريال سعودي", 0L,

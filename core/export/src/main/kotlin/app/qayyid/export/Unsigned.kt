@@ -51,10 +51,19 @@ object Unsigned : StatementWords {
 
     /** Column headers: the same words as the row types, so no reader can mistake them. */
     const val DEBT_COLUMN = "دين"
-    const val PAYMENT_COLUMN = "دفعة"
+    /** A payment, named for what happened to the money rather than for the act (owner's order, 19 Dec 2026). */
+    const val PAYMENT_COLUMN = "ما تم دفعه"
     /** The receipt line for a payment made to a supplier: the money left the till for him, so the receipt names him. */
     const val SUPPLIER_PAYMENT_ROW = "دفعة للمورد"
-    const val BALANCE_COLUMN = "الرصيد"
+    /**
+     * The running balance a row carries: the balance AFTER that movement, not the balance at the top of the page and not what is still
+     * owed at the end. One constant used to be all three at once - a column header, a closing figure and a summary heading - so a reader
+     * could not tell which figure he was looking at (19 Dec 2026). The role word in [BALANCE_WORD_COLUMN] is a third thing again: it
+     * says whether the figure is owed or held, and it keeps its own words.
+     */
+    const val ROW_BALANCE_COLUMN = "الرصيد بعد الحركة"
+    /** What is still owed at the end of the statement, and only that. */
+    const val REMAINING = "المتبقي"
     /** The column and word for a cancellation row: it is neither a debt nor a payment and is in neither total. */
     const val CANCEL_COLUMN = "إلغاء"
     /** The two cancellation totals, each printed only when the statement has one of that kind. */

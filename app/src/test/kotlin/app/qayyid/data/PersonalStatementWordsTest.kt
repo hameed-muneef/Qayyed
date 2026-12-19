@@ -224,7 +224,7 @@ class PersonalStatementWordsTest {
             "held line (collection card, reminders card)" to (heldLine(40_000L, personal = false) to ("رصيد " + fig(40_000L))),
             "receipt line, customer debt" to (app.qayyid.ui.receiptTxWord("DEBT", true, false) to "دين عنده"),
             "receipt line, supplier debt" to (app.qayyid.ui.receiptTxWord("DEBT", false, false) to "دين له عندي"),
-            "receipt line, customer payment" to (app.qayyid.ui.receiptTxWord("PAYMENT", true, false) to "دفعة"),
+            "receipt line, customer payment" to (app.qayyid.ui.receiptTxWord("PAYMENT", true, false) to "ما تم دفعه"),
             "receipt line, supplier payment" to (app.qayyid.ui.receiptTxWord("PAYMENT", false, false) to "دفعة للمورد"),
             "reminder notification" to (app.qayyid.data.Reminders.notificationBody(listOf("سالم"), personal = false) to "باقي الدين عنده: سالم"),
             "pdf closing word" to (app.qayyid.data.StatementPdf.closingWordLine(Side.PAYABLE, 250_000L, "ريال يمني", Unsigned) to "دين للمورد · ريال يمني"),

@@ -93,7 +93,7 @@ object StatementCsv {
         // The reference is the second column, where the xlsx and the converted sheet already put it. Two identical payments on one day
         // are both real, and the reference is the only thing in the file that tells them apart, so a merchant reconciling against the CSV
         // can name the row he is looking at instead of counting rows.
-        rows.appendRow("التاريخ", "الرقم", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN)
+        rows.appendRow("التاريخ", "الرقم", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.ROW_BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN)
         // The rows are ordered here, not by the caller: the running balance is only right in book order, and Ledger.entries
         // keeps insertion order. The order is [BookOrder], the same rule the screen reads (date, then when the row was
         // written, then the reference, then the id), so a statement cannot print one day's rows in a different sequence than

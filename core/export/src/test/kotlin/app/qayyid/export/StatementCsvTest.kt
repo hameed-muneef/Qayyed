@@ -49,7 +49,7 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(10_000), "2026-01-01")
         val header = StatementCsv.exportAccount(l, customerYer).rows().first()
         // Direction is two columns, not a sign: what he owes in "دين", what he paid in "دفعة", both positive.
-        assertEquals(listOf("التاريخ", "الرقم", "البيان", "العملة", "دين", "دفعة", "الرصيد", "حالة الرصيد", "إلغاء", "ملاحظة"), header)
+        assertEquals(listOf("التاريخ", "الرقم", "البيان", "العملة", "دين", "ما تم دفعه", "الرصيد بعد الحركة", "حالة الرصيد", "إلغاء", "ملاحظة"), header)
         val body = StatementCsv.exportAccount(l, customerYer).text()
         assertTrue(body.contains("دين عنده"))
         // The word sits in its own cell of the row, not somewhere in the file: the summary label holds the same word.
@@ -106,7 +106,7 @@ class StatementCsvTest {
         val l = ledger()
         l.recordDebt(supplierYer, Minor(10_000), "2026-01-01")
         val header = StatementCsv.exportAccount(l, supplierYer).rows().first()
-        assertEquals(listOf("التاريخ", "الرقم", "البيان", "العملة", "دين", "دفعة", "الرصيد", "حالة الرصيد", "إلغاء", "ملاحظة"), header)
+        assertEquals(listOf("التاريخ", "الرقم", "البيان", "العملة", "دين", "ما تم دفعه", "الرصيد بعد الحركة", "حالة الرصيد", "إلغاء", "ملاحظة"), header)
         val body = StatementCsv.exportAccount(l, supplierYer).text()
         assertTrue(body.contains("دين له عندي"))
         assertFalse(body.contains("دين عنده"))
@@ -159,7 +159,8 @@ class StatementCsvTest {
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals("دفع لي - ملغى", rows[2][2])
         // The cancellation row names what it cancels, by type and the date of the entry it undoes.
-        assertEquals("إلغاء قيد: دفعة 2/1/2026", rows[3][2])
+        // The cancel row names the payment by the word the payment column uses: the rename reaches here too.
+        assertEquals("إلغاء قيد: ما تم دفعه 2/1/2026", rows[3][2])
         // A cancellation is neither a debt nor a payment: both of those cells are empty and its figure is in the cancel column.
         assertEquals("", rows[3][4])
         assertEquals("", rows[3][5])

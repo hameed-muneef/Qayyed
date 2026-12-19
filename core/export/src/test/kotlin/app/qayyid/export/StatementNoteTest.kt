@@ -54,7 +54,7 @@ class StatementNoteTest {
     )
 
     @Test fun theSheetHasTheNoteInColumnIAndTheEightFiguresStayWhereTheyWere() {
-        val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 8_500L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
+        val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.ROW_BALANCE_COLUMN, rows, 8_500L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
         val first = rowXml(sheet, "D-1")
         assertEquals("بضاعة", cell(first, "I"))
         assertEquals("100", cell(first, "E"), "the debt is still in E")
@@ -71,7 +71,7 @@ class StatementNoteTest {
     }
 
     @Test fun theCombinedSheetCarriesTheNoteToo() {
-        val sheet = sheetOf(XlsxStatement.buildCombined(null, "علي", "العميل", "2026-11-29", Unsigned.BALANCE_COLUMN,
+        val sheet = sheetOf(XlsxStatement.buildCombined(null, "علي", "العميل", "2026-11-29", Unsigned.REMAINING,
             listOf(XlsxStatement.CurrencySection("YER", "ريال يمني", 0L, rows, 8_500L)), debtLabel = "دين عنده", paymentLabel = "دفع لي"))
         assertEquals("بضاعة", cell(rowXml(sheet, "D-1"), "I"))
         assertEquals("100", cell(rowXml(sheet, "D-1"), "E"))

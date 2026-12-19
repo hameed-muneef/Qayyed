@@ -193,7 +193,7 @@ object StatementExport {
                     cancel = e.type == "REVERSAL", note = e.description?.trim().orEmpty())
         }
         val bytes = app.qayyid.export.XlsxStatement.build(
-            snap.business?.name, party.name, partyWord(side, running, personal), S.currencyName(currency), currency, today, app.qayyid.export.Unsigned.BALANCE_COLUMN, xr, running,
+            snap.business?.name, party.name, partyWord(side, running, personal), S.currencyName(currency), currency, today, app.qayyid.export.Unsigned.ROW_BALANCE_COLUMN, xr, running,
             openingMinor = opening, periodLine = period?.let { periodLine(it) },
             partyPhone = party.phone, debtLabel = w.debt, paymentLabel = w.payment, logoPng = StatementBranding.logoPng,
             walletMinor = walletAt(snap, partyId, side, currency, period), side = side, words = words(personal),
@@ -252,7 +252,7 @@ object StatementExport {
         val party = snap.party(partyId) ?: return null
         val w = wordingFor(side, personal)
         val lines = ArrayList<String>()
-        lines += listOf("العملة", "التاريخ", "المرجع", "البيان", app.qayyid.export.Unsigned.DEBT_COLUMN, app.qayyid.export.Unsigned.PAYMENT_COLUMN, app.qayyid.export.Unsigned.BALANCE_COLUMN, app.qayyid.export.Unsigned.BALANCE_WORD_COLUMN, app.qayyid.export.Unsigned.CANCEL_COLUMN, "ملاحظة").joinToString(",") { csvCell(it) }
+        lines += listOf("العملة", "التاريخ", "المرجع", "البيان", app.qayyid.export.Unsigned.DEBT_COLUMN, app.qayyid.export.Unsigned.PAYMENT_COLUMN, app.qayyid.export.Unsigned.ROW_BALANCE_COLUMN, app.qayyid.export.Unsigned.BALANCE_WORD_COLUMN, app.qayyid.export.Unsigned.CANCEL_COLUMN, "ملاحظة").joinToString(",") { csvCell(it) }
         var any = false
         for (cur in currencies) {
             val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
@@ -311,7 +311,7 @@ object StatementExport {
             partyName = party.name,
             partyRole = partyWord(side, 0L, personal),
             createdDate = today,
-            remainingLabel = app.qayyid.export.Unsigned.BALANCE_COLUMN,
+            remainingLabel = app.qayyid.export.Unsigned.REMAINING,
             sections = sections,
             periodLine = period?.let { periodLine(it) },
             partyPhone = party.phone,
@@ -364,7 +364,7 @@ object StatementExport {
             closings += cur to running
         }
         sb.appendLine("────────────────────────")
-        sb.appendLine("ملخص ${app.qayyid.export.Unsigned.BALANCE_COLUMN}:")
+        sb.appendLine("ملخص ${app.qayyid.export.Unsigned.REMAINING}:")
         for ((cur, v) in closings) {
             // One place decides the bottom block, so the summary says the same thing the section above it says.
             for (line in app.qayyid.export.StatementTotals.bottom(v, walletAt(snap, partyId, side, cur, period), side, " (${S.currencyName(cur)})", words = words(personal)))

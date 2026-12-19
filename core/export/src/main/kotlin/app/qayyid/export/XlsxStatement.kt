@@ -236,14 +236,14 @@ object XlsxStatement {
 
         // Table one: the real currencies, one line per currency, and no line that adds two of them together.
         row(24) { str("A", doc.labels.realTitle, 1) }
-        row(24) { str("A", "العملة", 2) + str("B", "البيان", 2) + str("C", Unsigned.BALANCE_COLUMN, 2) }
+        row(24) { str("A", "العملة", 2) + str("B", "البيان", 2) + str("C", Unsigned.REMAINING, 2) }
         for (line in doc.real) row { str("A", line.currencyName, 9) + str("B", line.label, 9) + num("C", line.minor, 4) }
         r++ // blank line between the two tables
 
         // Table two: the same rows in the display currency, labelled as an estimate, with the rates at the end.
         row(24) { str("A", doc.labels.estimateTitle, 1) }
         row { str("A", doc.baseName, 5) }
-        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", doc.paymentLabel, 2) + str("E", doc.debtLabel, 2) + str("F", Unsigned.BALANCE_COLUMN, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
+        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", doc.paymentLabel, 2) + str("E", doc.debtLabel, 2) + str("F", Unsigned.ROW_BALANCE_COLUMN, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
         val headerRow = r
         if (hasOpening) {
             val o = table.first()
