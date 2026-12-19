@@ -4726,11 +4726,12 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             settle()
         }
-        // A short probe, not a twenty-second wait: the prompt is usually absent, and spending the budget on it left too little for the
-        // home tag on a cold start after a relaunch (run 50522911709, the unreadable-cashbook case timing out inside this helper).
-        if (runCatching { waitTag("backup_prompt_later", 3_000) }.isSuccess) click("backup_prompt_later")
-        settle()
+        // Home first, then the optional banner: waiting on something that is usually absent spent the budget the home tag needed, and a
+        // wait on an optional element dumps the tree when it does not appear (audit, 19 Dec 2026).
         waitTag(home); settle()
+        if (runCatching { rule.onAllNodesWithTag("backup_prompt_later").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)) {
+            click("backup_prompt_later"); settle()
+        }
         return sc
     }
 
@@ -4740,7 +4741,13 @@ class ScreensTest {
      * textsUnder strips them and formatMoney keeps them (Format.kt:14-23), so comparing the two directly fails on correct code and
      * that failure would look exactly like the bug the case is there to catch (audit, 19 Dec 2026).
      */
-    private fun amountIs(tag: String, expected: String): Boolean = textsUnder(tag).any { plain(it).contains(plain(expected)) }
+    private fun amountIs(tag: String, expected: String): Boolean {
+        // The whole number, not a substring: «1,500,000» contains «500,000» and «15,000 ر.ي» contains «0 ر.ي», so a contains test lets the
+        // very defect the case exists to catch sail straight through it (audit, 19 Dec 2026). The digits of the drawn row are compared with
+        // the digits of the expected figure, whole.
+        val want = plain(expected).filter { it.isDigit() }
+        return want.isNotEmpty() && textsUnder(tag).any { plain(it).filter { c -> c.isDigit() } == want }
+    }
 
     /** The lock screen's own message line: empty when it shows nothing, which is how a lost entry is told from a refusal. */
     private fun pinMessage(): String = runCatching {
@@ -6682,7 +6689,9 @@ class ScreensTest {
         val sc = unlockedPersonal(qApp)
         try {
             // The month tile is waited for, not assumed: the unlock guarantees the receivables tile, not this one.
-            rule.preciseScrollTo("home_month", "Home has no month tile to read the figure from")
+            check(rule.preciseScrollTo("home_month", "Home has no month tile to read the figure from")) {
+                "the month tile could not be reached on Home, so the figure below would be read from nothing"
+            }
             waitTag("home_month"); settle()
             // Month is the default: the face carries today's collection and not the year's total.
             val monthFace = textsUnder("home_month").joinToString(" ")
@@ -6702,10 +6711,16 @@ class ScreensTest {
     /**
      * The period he picked is still picked after the block leaves the screen and comes back.
      *
-     * The only case that exercises the hoisted rememberSaveable (19 Dec 2026). The period used to be a `remember` inside the
-     * statistics block, so closing the sheet dropped the choice and it came back on «شهر» - the figure under a subtitle he had
-     * changed. The block is a sheet, not a Home tile, so the way out of composition is closing it; a scroll never takes it out,
-     * because the sheet is its own scroller (audit, 19 Dec 2026).
+     * The only case that exercises the hoisted rememberSaveable, and it leaves by the tile, not by the sheet (19 Dec 2026).
+     *
+     * On 09aebbcb the period was a `remember` inside the tile lambda at Screens.kt:827, above the CollapsibleCard at :844 that draws the
+     * block in a dialog. Closing the sheet disposes the dialog's content and nothing else - the lambda stays composed, so the old code kept
+     * the choice that way and a case built on closing the sheet passes on both versions. What can lose it is Home's lazy list dropping the
+     * tile: the lambda goes with it, and a plain `remember` comes back at «شهر» while a rememberSaveable at screen level comes back at
+     * «سنة». That is what this case does, and the year assertion is what tells the two apart.
+     *
+     * Still open on this case: a tile leaving the semantics tree is not by itself proof that the list disposed it. The proof is the old
+     * code coming back on «شهر», or a composition probe that says the tile was disposed - neither of which this case has yet.
      */
     @Test fun thePeriodHePickedIsStillPickedAfterTheBlockLeavesTheScreen() = runPart("stats_period_retained") {
         val qApp = seedBook()
@@ -6795,7 +6810,9 @@ class ScreensTest {
         // The header chip is what is certainly there with a cashbook that will not open; the month tile is then scrolled to.
         val sc = unlockedPersonal(qApp, home = "mode_switch")
         try {
-            rule.preciseScrollTo("home_month", "Home has no month tile after the cashbook was damaged")
+            check(rule.preciseScrollTo("home_month", "Home has no month tile after the cashbook was damaged")) {
+                "the month tile could not be reached after the cashbook was damaged, which is not the same as the block refusing to draw"
+            }
             click("home_month"); waitTag("stats_period_month"); settle()
             waitTag("stats_cash_unreadable")
             check(textsUnder("stats_cash_unreadable").joinToString(" ").contains(app.qayyid.S.cashHomeUnreadable)) {
