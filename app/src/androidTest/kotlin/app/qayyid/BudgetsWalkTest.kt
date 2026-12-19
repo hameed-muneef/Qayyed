@@ -1521,12 +1521,13 @@ class BudgetsWalkTest {
         // all, and its rows cannot be found until it is - a scroll to the row itself has nothing to match on.
         waitTag("budget_card_" + id)
         settle()
-        waitTag("budget_line_" + id + "_" + first)
-        settle()
-        rule.expectTagShown("budget_line_" + id + "_" + first, "the first line is not on the card after the step closed")
-        waitTag("budget_line_" + id + "_" + second)
-        settle()
-        rule.expectTagShown("budget_line_" + id + "_" + second, "the second line is not on the card after the step closed")
+        // Unmerged, because the row's Column is clickable and a clickable parent merges its descendants: in the merged tree the row's
+        // own tag does not exist at all, which is what three runs of "0 nodes" and then a 30-second wait were saying (runs 50529965878,
+        // 50535654284, 50550415978). Every other case in this file reads these tags with tapUnmerged or unmerged = true.
+        rule.waitUntil(30_000) { hasUnmerged("budget_line_" + id + "_" + first) }
+        rule.expectTagShown("budget_line_" + id + "_" + first, "the first line is not on the card after the step closed", unmerged = true)
+        rule.waitUntil(30_000) { hasUnmerged("budget_line_" + id + "_" + second) }
+        rule.expectTagShown("budget_line_" + id + "_" + second, "the second line is not on the card after the step closed", unmerged = true)
         waitTag("budget_spent_" + id)
         settle()
         rule.expectTextContains(
@@ -1649,16 +1650,17 @@ class BudgetsWalkTest {
         // for it, scrolled to (run 50529965878).
         waitTag("budget_card_" + id)
         settle()
-        waitTag("budget_line_" + id + "_" + catA)
-        settle()
-        rule.expectTagShown("budget_line_" + id + "_" + catA, "a line added through the editor is not on the card either, so the card is not re-reading after a save")
+        // Unmerged for the reason the step case gives: the row sits under a clickable Column, so its tag is not in the merged tree.
+        rule.waitUntil(30_000) { hasUnmerged("budget_line_" + id + "_" + catA) }
+        rule.expectTagShown("budget_line_" + id + "_" + catA, "a line added through the editor is not on the card either, so the card is not re-reading after a save", unmerged = true)
         // The row's own words, not just its tag: the amount he typed is on it.
         rule.expectTextContains("budget_line_" + id + "_" + catA, formatMoney(5_000L, currency), "the saved line does not carry the amount that was typed", unmerged = true)
         // And it survives a reopen: a line that lives only in this session is a line he loses overnight.
         relaunchAndReachTheScreen()
         settle()
-        rule.preciseScrollTo("budget_line_" + id + "_" + catA, "the line the editor saved is gone after a reopen")
-        rule.expectTagShown("budget_line_" + id + "_" + catA, "the line the editor saved is gone after a reopen")
+        rule.preciseScrollTo("budget_card_" + id, "the card is gone after a reopen")
+        rule.waitUntil(30_000) { hasUnmerged("budget_line_" + id + "_" + catA) }
+        rule.expectTagShown("budget_line_" + id + "_" + catA, "the line the editor saved is gone after a reopen", unmerged = true)
     }
 
 
