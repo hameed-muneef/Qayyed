@@ -257,7 +257,12 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
     )
     if (summary.reactivated.isNotEmpty()) Text(restoreReactivatedLine(summary.reactivated)!!, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_reactivated"))
     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
-    BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit)
+    // A backup with no budgets deletes his, so the button says so and the choice is on the control he presses, not only in the line
+    // above it (his words, 19 Dec 2026).
+    BigButton(
+        if (summary.budgets != null) S.replaceNow else S.restoreAndDeleteBudgets,
+        "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit,
+    )
 }
 
 internal enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }

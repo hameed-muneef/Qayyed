@@ -822,8 +822,10 @@ object S {
     const val restoreNoCashbook = "لا تحتوي هذه النسخة على الصندوق، وسيُترك الصندوق الحالي كما هو."
     // Composed by the agent (19 Dec 2026), reported for rewording. The confirmation is where he decides, so the budgets file is named
     // here and not only on a banner afterwards: a restore replaces it, and a backup with no budgets clears it.
-    const val restoreHasBudgets = "تحتوي هذه النسخة على الميزانيات، وسيُستبدل ملف الميزانيات الحالي."
-    const val restoreNoBudgets = "لا تحتوي هذه النسخة على الميزانيات، وسيُحذف ملف الميزانيات الحالي."
+    const val restoreHasBudgets = "هذه النسخة تحتوي على الميزانيات، وسيُستبدل ملف الميزانيات الحالي."
+    const val restoreNoBudgets = "هذه النسخة لا تحتوي على الميزانيات، وسيُحذف ملف الميزانيات الحالي، فلن تبقى ميزانياتك."
+    // His words (19 Dec 2026): the destructive choice on the button itself, for a backup that carries no budgets.
+    const val restoreAndDeleteBudgets = "استعادة وحذف الميزانيات"
     const val restoredCashNotApplied = "تمت الاستعادة، لكن الصندوق لم يُطبَّق."
     const val cashPendingUnreadable = "تعذّر فتح نسخة الصندوق على هذا الجهاز، ولن تُعاد المحاولة تلقائيًا."
     const val backupKeptUnread = "تعذّرت قراءة الملف الموجود، ولم يُغيَّر شيء. اختر اسمًا آخر."
