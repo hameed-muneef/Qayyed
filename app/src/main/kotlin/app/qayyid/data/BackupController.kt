@@ -293,12 +293,21 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             // (17 Dec 2026). A backup that carried no budgets clears the old file and says so in one line, because the backup itself worked.
             runCatching {
                 val book = BudgetBook.of(app, mode)
+                // Read before the write, because the write is what replaces it: a file that could not be read is the merchant's old
+                // budgets, and a restore that replaced them without a word was the last silent replacement on this path (audit, 19 Dec 2026).
+                val oldReadable = book.readable()
                 // Null is the clear: the backup carried no budgets record, so the old file goes with the book it described.
                 val restored = budgetsForRestore(staged.summary)
                 val ok = if (restored != null) book.budgetStore().save(restored) else book.budgetStore().save(emptyList())
                 // The merchant is told on the restore result, where he is looking when it happens, not on a screen he may
                 // never open: a note that waited for the budgets screen was a restore that quietly emptied his budgets.
                 if (!ok) app.prefsOf(mode).recordStartupFailure("restore: the budgets file was not written; the book was restored")
+                else if (!oldReadable) app.prefsOf(mode).recordStartupFailure("restore: the budgets file could not be read before the restore; the backup's budgets replaced it")
+            }.onFailure { e ->
+                // The record the backup carried is refused whole by BudgetStore.fromMap rather than read as an empty book, so this is
+                // either a backup whose budgets cannot be read or a write that threw. Either way the old file is still there, describing
+                // a book that is gone, and that has to be said rather than swallowed by the runCatching above (audit, 19 Dec 2026).
+                app.prefsOf(mode).recordStartupFailure("restore: the backup's budgets were not applied (" + (e.message ?: e.javaClass.simpleName) + "); the old budgets file was left in place")
             }
         }
         // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone: the marker raised above says so.
