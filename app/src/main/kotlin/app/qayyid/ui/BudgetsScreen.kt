@@ -337,7 +337,12 @@ private fun PersonCard(group: PersonLines, onEdit: (Budgets.Budget) -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+            // A person can hold two lines of one budget (two categories he is responsible for), and the edit control belongs to the
+            // budget, not to the line: drawn per line it produced two nodes with one tag and the harness refused it (run 50464602621).
+            val budgetsSeen = HashSet<String>()
             for ((b, line) in group.rows) {
+                // True on the first row of each budget and false on the rest, so the control is drawn once per budget.
+                val firstRowOfBudget = budgetsSeen.add(b.id)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(line.line.category, color = t.text, fontSize = 13.5.sp)
@@ -349,11 +354,13 @@ private fun PersonCard(group: PersonLines, onEdit: (Budgets.Budget) -> Unit) {
                         fontSize = 12.5.sp,
                         fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
                     )
-                    TextButton(
-                        onClick = { onEdit(b) },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                        modifier = Modifier.testTag("budget_person_edit_" + b.id),
-                    ) { Text(S.budgetEdit, fontSize = 11.5.sp, maxLines = 1) }
+                    if (firstRowOfBudget) {
+                        TextButton(
+                            onClick = { onEdit(b) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.testTag("budget_person_edit_" + b.id),
+                        ) { Text(S.budgetEdit, fontSize = 11.5.sp, maxLines = 1) }
+                    }
                 }
             }
         }
