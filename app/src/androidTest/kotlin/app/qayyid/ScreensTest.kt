@@ -6567,15 +6567,18 @@ class ScreensTest {
      * cashbook rows, which is the book the existing cases miss (HomeStatsTest passes a currency in, and the walk case seeds
      * spending before it looks).
      */
-    @Test fun theEmptyPersonalBookShowsItsDisplayCurrencyAtZero() = runPart("stats_empty_period") {
+    @Test fun aQuietPeriodShowsItsDisplayCurrencyAtZero() = runPart("stats_empty_period") {
         val qApp = seedBook()
-        // Statistics is Personal only, and a genuinely empty Personal book still stops at «أضف أول شخص» on this branch, so the book here
-        // has one person and no cashbook rows: Home is reachable and the period is quiet, which is the state the case is about. The
-        // genuinely empty book becomes reachable with first-run Home, and its case belongs there (audit, 19 Dec 2026).
+        // Statistics is Personal only. The book is given one entry in an earlier period, which is how a real book gets its currency: the
+        // selected period is then quiet while the book is not empty, which is the state a merchant is in on the first of a month (main,
+        // 19 Dec 2026). A book with no entries at all has no currency to show at zero, and that state belongs to the first-run Home case.
         personalBookReady(qApp)
-        check(qApp.store(app.qayyid.data.Mode.PERSONAL).addParty("شخص الإحصاء", null, true, false) is app.qayyid.domain.Result.Ok) { "seed person refused" }
-        val currency = qApp.store(app.qayyid.data.Mode.PERSONAL).snapshot().displayBase
-        check(currency.isNotBlank()) { "the seeded book has no display currency, so the case proves nothing" }
+        val st = qApp.store(app.qayyid.data.Mode.PERSONAL)
+        val party = newId(st.addParty("شخص الإحصاء", null, true, false))
+        val earlier = java.time.LocalDate.now().minusMonths(2).withDayOfMonth(15)
+        check(st.addPayment(party, Side.RECEIVABLE, "YER", 500_000, null, earlier.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        val currency = st.snapshot().displayBase
+        check(currency.isNotBlank()) { "the entry in an earlier period did not give the book a display currency, so the case proves nothing" }
         val sc = unlocked()
         try {
             click("mode_switch")
@@ -6584,38 +6587,34 @@ class ScreensTest {
             settle()
             waitTag("card_receivable"); settle()
             click("home_month"); waitTag("stats_period_month"); settle()
-            // The group is the block's own body: before the fix this book had none at all, only the chips.
+            // The current week, which the earlier entry is not in: the block must answer with its currency at zero, not with nothing.
+            click("stats_period_week"); settle()
             waitTag("stats_group_" + currency)
             for (tag in listOf("stats_cash_out_", "stats_cash_in_", "stats_debt_mine_", "stats_debt_on_me_")) {
                 val shown = textsUnder(tag + currency).joinToString(" ")
                 check(shown.contains(app.qayyid.ui.formatMoney(0L, currency))) {
-                    "an empty book shows " + tag + " as \"" + shown + "\" instead of zero in " + currency
+                    "a quiet period shows " + tag + " as \"" + shown + "\" instead of zero in " + currency
                 }
             }
         } finally { runCatching { sc.close() } }
     }
 
-    /**
-     * The figure on the statistics card belongs to the period the card names, not to the month.
-     *
-     * The subtitle follows the selector while the amount was built once from the month's start, so «سنة» sat over a month's
-     * collections (19 Dec 2026). Two collections in one currency: one today, one on the last day before this month - inside this
-     * year, outside this month. Under «شهر» the face carries today's alone; under «سنة» it must carry both.
-     */
     @Test fun theStatsFigureFollowsThePeriodItsSubtitleNames() = runPart("stats_figure_period") {
         val qApp = seedBook()
         personalBookReady(qApp)
         val st = qApp.store(app.qayyid.data.Mode.PERSONAL)
-        val currency = st.snapshot().displayBase
-        check(currency.isNotBlank()) { "the seeded book has no display currency, so the case proves nothing" }
         val today = java.time.LocalDate.now()
         val beforeThisMonth = today.withDayOfMonth(1).minusDays(1)
         // The premise of the two periods: a day inside this year and outside this month. In January there is no such day, so the half of
         // the case that tells the two periods apart is skipped and said to be skipped, instead of failing on an impossible premise.
         val twoPeriodsDiffer = beforeThisMonth.year == today.year
         val party = newId(st.addParty("عميل الإحصاء", null, true, false))
-        check(st.addPayment(party, Side.RECEIVABLE, currency, 500_000, null, today.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
-        check(st.addPayment(party, Side.RECEIVABLE, currency, 1_000_000, null, beforeThisMonth.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        // Seeded in a currency the entry itself puts in the book, then read back: a fresh Personal book has no currency of its own, so
+        // asking for displayBase first gave an empty string and the case stopped at its own guard (run 50516851698, 19 Dec 2026).
+        check(st.addPayment(party, Side.RECEIVABLE, "YER", 500_000, null, today.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        check(st.addPayment(party, Side.RECEIVABLE, "YER", 1_000_000, null, beforeThisMonth.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        val currency = st.snapshot().displayBase
+        check(currency.isNotBlank()) { "the seeded entries did not give the book a display currency, so the case proves nothing" }
         val monthFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(500_000L), currency)
         val yearFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(1_500_000L), currency)
         val sc = unlocked()
