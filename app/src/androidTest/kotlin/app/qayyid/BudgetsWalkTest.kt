@@ -1403,12 +1403,13 @@ class BudgetsWalkTest {
         click("budget_view_people")
         settle()
         click(editTag)
-        waitTag("budget_lines_add_shortcut")
+        waitTag("budget_line_amount")
         settle()
-        rule.expectTagShown("budget_lines_add_shortcut", "at font scale 2.0 there is no on-screen way to the add row")
-        click("budget_lines_add_shortcut")
-        settle()
-        rule.expectTagShown("budget_line_amount", "pressing the add shortcut at font scale 2.0 did not bring the amount field on screen")
+        // The shortcut beside «البنود» is gone: it carried the same «إضافة بند» label as the control that acts, and on a sheet that already
+        // fitted it did nothing at all (owner's audit, 19 Dec 2026). At 2.0 the add row is reached the way a person reaches it - by
+        // scrolling the sheet - so the case scrolls it and asks for the field.
+        rule.scrollToTag("budget_line_amount", "at font scale 2.0 the add row is not reachable by scrolling the editor")
+        rule.expectTagShown("budget_line_amount", "at font scale 2.0 the add row's amount field is not on the glass")
     }
 
     /**
@@ -1449,6 +1450,73 @@ class BudgetsWalkTest {
         click("stats_period_month")
         settle()
         rule.expectTextContains("stats_subtitle", app.qayyid.S.periodThisMonth, "pressing شهر did not bring the block back to this month")
+    }
+
+    /**
+     * A budget saved by name alone, then its lines added from the card, two of them in one visit.
+     *
+     * He asked for the split himself - «او ممكن اضافة اسم الميزانية وحده وبعد ذلك إضافة البنود في خطوة منفصلة», and then that more than one
+     * line can go in that step: «ايوة يمكن إضافة اكثر من بند في خطورة منفصلة» (19 Dec 2026). So this case creates the budget with no line at
+     * all, adds two lines through the card's own «إضافة بند» without closing the step, and asserts both lines and the total afterwards.
+     *
+     * The failure this shape can have is the first line disappearing when the second is added, so that is asserted between the two adds,
+     * and again on the card after the step closes.
+     */
+    @Test fun aBudgetSavedByNameTakesItsLinesFromTheCardTwoAtATime() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        // No line at all: the create step finishes with a name, a currency and a person.
+        val id = createBudgetIn(currency, emptyList())
+        settle()
+        // A budget with no lines draws no figures: «0 / 0» would claim a line that is not there.
+        check(!hasSafe("budget_spent_" + id)) { "a budget with no lines drew a spent/budgeted figure on its card" }
+        val addTag = "budget_card_add_line_" + id
+        rule.scrollToTag(addTag, "a saved budget's card has no «إضافة بند» of its own")
+        rule.expectTagShown(addTag, "a saved budget's card has no «إضافة بند» of its own")
+        click(addTag)
+        waitTag("budget_add_line_amount")
+        settle()
+        val first = "إيجار"
+        val second = "كهرباء"
+        clearAndType("budget_add_line_category", first)
+        clearAndType("budget_add_line_amount", major(5_000L, currency))
+        clearAndType("budget_add_line_who", "")
+        click("budget_add_line_save")
+        settle()
+        rule.expectTagShown("budget_add_line_row_0", "the first line did not appear in the step that added it")
+        // The step stays open with its fields: the second line is the next thing he types, not a second visit.
+        rule.expectTagShown("budget_add_line_amount", "the step closed or lost its fields after the first line")
+        clearAndType("budget_add_line_category", second)
+        clearAndType("budget_add_line_amount", major(3_000L, currency))
+        clearAndType("budget_add_line_who", "")
+        click("budget_add_line_save")
+        settle()
+        rule.expectTagShown("budget_add_line_row_1", "the second line did not appear in the step that added it")
+        rule.expectTagShown("budget_add_line_row_0", "adding the second line lost the first one")
+        click("budget_add_line_close")
+        settle()
+        rule.expectTagShown("budget_line_" + id + "_" + first, "the first line is not on the card after the step closed")
+        rule.expectTagShown("budget_line_" + id + "_" + second, "the second line is not on the card after the step closed")
+        rule.expectTextContains(
+            "budget_spent_" + id,
+            formatMoney(8_000L, currency),
+            "the card's total is not the two lines that were added through the step",
+        )
+
+        // The same at 2.0: a fifth action in that row and the step's own fields have to survive the largest font.
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        rule.scrollToTag(addTag, "at font scale 2.0 the card has no on-screen «إضافة بند»")
+        rule.expectTagShown(addTag, "at font scale 2.0 the card has no on-screen «إضافة بند»")
+        click(addTag)
+        waitTag("budget_add_line_amount")
+        settle()
+        rule.expectTagShown("budget_add_line_amount", "at font scale 2.0 the step has no amount field on the glass")
+        rule.expectTagShown("budget_add_line_save", "at font scale 2.0 the step has no add control on the glass")
     }
 
 }
