@@ -1,5 +1,6 @@
 package app.qayyid
 
+import app.qayyid.data.budgetWrite
 import app.qayyid.data.PinTrace
 import app.qayyid.data.WriteTrace
 import app.qayyid.data.WriteFailure
@@ -720,7 +721,11 @@ fun QayyidRoot(
      * What a budget rename did: [ok] is false when the budgets could not be written, so the cashbook rename must not go
      * on; [previous] is the list as it was, so it can be put back if the cashbook half fails.
      */
-    class BudgetRewrite(val ok: Boolean, val previous: List<Budgets.Budget>?)
+    /**
+     * [unreadable] is why a rewrite did nothing when the budgets file is there and could not be read: the caller says that, rather than
+     * reporting a rename that never happened (audit, 19 Dec 2026). It never means the file was written.
+     */
+    class BudgetRewrite(val ok: Boolean, val previous: List<Budgets.Budget>?, val unreadable: Boolean = false)
 
     /**
      * Rewrites the budget lines that name [oldName] as [newName], and hands back the list it replaced.
@@ -734,7 +739,9 @@ fun QayyidRoot(
         val old = oldName.trim(); val next = newName.trim()
         if (old.isEmpty() || next.isEmpty() || old == next) return BudgetRewrite(true, null)
         val book = BudgetBook.of(app, app.mode())
-        val current = book.load() ?: return BudgetRewrite(true, null)
+        // The file is there and cannot be read: nothing was renamed, and saying ok here would tell the merchant a rename happened that
+        // never did. Nothing is written either - the budgets are left exactly as they are.
+        val current = book.load() ?: return BudgetRewrite(false, null, unreadable = true)
         val (rewritten, moved) = Budgets.renamed(current, old, next)
         if (moved == 0) return BudgetRewrite(true, null)
         val ok = withContext(Dispatchers.IO) { book.save(rewritten) }
@@ -756,12 +763,19 @@ fun QayyidRoot(
         scope.launch {
             val rewrite = if (kind == CashKind.EXPENSE) withContext(Dispatchers.IO) { rewriteBudgets(oldName, newName) } else BudgetRewrite(true, null)
             if (!rewrite.ok) {
-                withContext(Dispatchers.Main.immediate) { toast(S.errGeneric) }
+                // The reason he is told: an unreadable budgets file is not a failed save, and «تعذّر الحفظ» would be the wrong sentence
+                // for a rename that never started.
+                withContext(Dispatchers.Main.immediate) { toast(if (rewrite.unreadable) S.budgetsUnreadableRename else S.errGeneric) }
                 return@launch
             }
             cashRun({ app.cashbook.renameCategory(kind, oldName, newName) }, onFail = {
                 val previous = rewrite.previous
-                if (previous != null) scope.launch { withContext(Dispatchers.IO) { BudgetBook.of(app, app.mode()).save(previous) } }
+                // The rollback's own result is reported, not swallowed: a failed put-back leaves the budgets on the new name and the cashbox on
+            // the old one, which is a split he has to be told about (audit, 19 Dec 2026).
+            if (previous != null) scope.launch {
+                val putBack = withContext(Dispatchers.IO) { BudgetBook.of(app, app.mode()).save(previous) }
+                if (!putBack) withContext(Dispatchers.Main.immediate) { toast(S.renameRollbackFailed) }
+            }
             })
         }
     }
@@ -1129,33 +1143,29 @@ fun QayyidRoot(
                 items = cashItems,
                 unreadable = budgetsUnreadable,
                 onAdd = { name, cur, period, lines, done ->
-                    if (budgetsUnreadable) { done(false) } else {
                     val b = Budgets.Budget(java.util.UUID.randomUUID().toString(), name, cur, period, lines)
                     val next = budgets + b
                     // The screen waits for this answer: it closes the sheet and confirms only when ok is true, and keeps the sheet open
                     // with the reason when it is false. Nothing here claims a save before the file says so.
-                    io({ budgetBook.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next; done(ok) }
-                    }
+                    // Read again at the point of writing, not only when the screen opened: a file that became unreadable while the screen
+                    // was open must not be replaced by the empty baseline the screen is holding (audit, 19 Dec 2026).
+                    io({ budgetWrite({ budgetBook.readable() }, { budgetBook.save(next) }) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next; done(ok) }
                 },
                 // An edit replaces the entry with the same id: the store writes the whole list, so nothing else about the budget moves.
                 onEdit = { id, name, cur, period, lines, done ->
-                    if (budgetsUnreadable) { done(false) } else {
                     val next = budgets.map { b -> if (b.id == id) b.copy(name = name, currency = cur, period = period, lines = lines) else b }
-                    io({ budgetBook.save(next) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next; done(ok) }
-                    }
+                    io({ budgetWrite({ budgetBook.readable() }, { budgetBook.save(next) }) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next; done(ok) }
                 },
                 // A budget holds no entries of its own - it is a lens over the cashbook - so removing one never touches money.
                 onDelete = { id ->
-                    if (budgetsUnreadable) toast(S.budgetsUnreadable) else {
                     val next = budgets.filterNot { it.id == id }
-                    io({ budgetBook.save(next) }, label = "budgetDelete") { ok, _ ->
+                    io({ budgetWrite({ budgetBook.readable() }, { budgetBook.save(next) }) }, label = "budgetDelete") { ok, _ ->
                         if (ok) {
                             budgets = next
                             // The warnings this budget already spoke are forgotten with it, so the file cannot grow for ever and a book
                             // restored from a backup cannot carry an id that has already said its piece (17 Dec 2026).
                             runCatching { BudgetWarningMemory(app, bookMode).forgetBudget(id) }
-                        } else toast(S.errGeneric)
-                    }
+                        } else toast(S.budgetsUnreadable)
                     }
                 },
                 onBack = { pop() },

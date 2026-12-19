@@ -631,7 +631,12 @@ object S {
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
     // Composed by the agent (19 Dec 2026) and reported to him for rewording: the budgets file exists and could not be opened, so the
     // screen says that instead of drawing an empty book over it. Nothing is written while it is shown.
-    const val budgetsUnreadable = "تعذرت قراءة الميزانيات. الملف موجود لكن لم نتمكن من فتحه، ولم يتغير شيء فيه."
+    const val budgetsUnreadable = "تعذرت قراءة الميزانيات. الملف موجود لكن لم نتمكن من فتحه، ولم يتغير شيء فيه. الإضافة متوقفة حتى تتم قراءة الملف."
+    // Composed by the agent (19 Dec 2026), reported for rewording. A rename is not an addition, so the clause fits what was refused.
+    const val budgetsUnreadableRename = "لم يتغير الاسم: تعذرت قراءة الميزانيات، ولم يُكتب شيء."
+    // Composed by the agent (19 Dec 2026), reported for rewording: the rename failed, the cashbox went back, and putting the budgets back
+    // failed too, so the two are out of step and he has to see it rather than be told the rename failed cleanly.
+    const val renameRollbackFailed = "فشلت إعادة التسمية، وتعذر إرجاع الميزانيات. راجع أسماء البنود في الصندوق والميزانية."
     /** Composed by the agent, for Hameed to reword: the cashbook movement was NOT deleted, because its log row could not be written. */
     const val errCashLogNotWritten = "لم يُحذف شيء: تعذّر تسجيل الحركة في سجل التعديلات. حاول مرة أخرى."
     const val errAmount = "اكتب مبلغًا أكبر من صفر"

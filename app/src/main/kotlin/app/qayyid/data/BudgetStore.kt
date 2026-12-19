@@ -156,7 +156,17 @@ class BudgetStore(
          * list: a budget made in one run was gone the next time the app opened. The old reader could never have read a bare array either -
          * nothing ever wrote one - so the object is the only shape there is.
          */
-        internal fun decode(text: String): List<Budgets.Budget> = read(JSONObject(text).optJSONArray("budgets") ?: JSONArray())
+        internal fun decode(text: String): List<Budgets.Budget> {
+            val arr = JSONObject(text).optJSONArray("budgets")
+                ?: throw IllegalStateException("budgets file carries no budgets array")
+            val out = read(arr)
+            // A file that holds records and yields none is not an empty book: the caller cannot tell the two apart, and a save on that
+            // baseline replaces everything the file still holds (audit, 19 Dec 2026). It is reported as unreadable instead.
+            if (arr.length() > 0 && out.isEmpty()) {
+                throw IllegalStateException("budgets file holds " + arr.length() + " records and none of them read")
+            }
+            return out
+        }
 
         /** Reads the budgets out of the array [write] put them in. A budget whose dates or amounts do not read is dropped rather than crashing the screen. */
         internal fun read(arr: JSONArray): List<Budgets.Budget> = buildList {
