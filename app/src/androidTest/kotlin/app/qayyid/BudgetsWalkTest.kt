@@ -1602,7 +1602,19 @@ class BudgetsWalkTest {
         settle()
         click("budget_save")
         settle()
+        // The write's own evidence first: the saved banner is drawn from the answer the save returned, not from the dialog's draft
+        // (budget_line_saved is only the local draft and proves nothing about the file). Then the card, scrolled to - a row below the fold
+        // is not composed, and "zero nodes" would then mean not composed rather than not written (audit, 19 Dec 2026).
+        rule.expectTagShown(savedBannerTag, "the editor closed without the save answering that it worked")
+        rule.preciseScrollTo("budget_line_" + id + "_" + catA, "the line the editor saved is not on the card")
         rule.expectTagShown("budget_line_" + id + "_" + catA, "a line added through the editor is not on the card either, so the card is not re-reading after a save")
+        // The row's own words, not just its tag: the amount he typed is on it.
+        rule.expectTextContains("budget_line_" + id + "_" + catA, formatMoney(5_000L, currency), "the saved line does not carry the amount that was typed", unmerged = true)
+        // And it survives a reopen: a line that lives only in this session is a line he loses overnight.
+        relaunchAndReachTheScreen()
+        settle()
+        rule.preciseScrollTo("budget_line_" + id + "_" + catA, "the line the editor saved is gone after a reopen")
+        rule.expectTagShown("budget_line_" + id + "_" + catA, "the line the editor saved is gone after a reopen")
     }
 
 
