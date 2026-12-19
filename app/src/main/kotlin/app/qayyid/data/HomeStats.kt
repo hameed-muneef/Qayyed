@@ -1,0 +1,75 @@
+package app.qayyid.data
+
+import java.time.LocalDate
+
+/**
+ * The personal Home's statistics block: four figures per currency, in the owner's words (19 Dec 2026).
+ *
+ * His structure, exactly: «المصروف» and «المدخولات» for the cash box, then «ديون لي» and «ديون علي» for the debts. And his rule on
+ * currencies: no conversion at all - «لو في أكثر من اعمله احصائيات على كل عملة» - so each currency is summed only in itself and gets its
+ * own group, the display currency's group first. A merchant with one currency sees one group and no currency chrome.
+ *
+ * What moves with the period selector and what does not, said here rather than discovered later:
+ * - «المصروف» and «المدخولات» are flows over the chosen period, so they change with week / month / year.
+ * - «ديون لي» and «ديون علي» are the open balances as of today, which do not belong to a week or a year: a debt taken in March is still
+ *   owed in December. They are the same in all three periods until he says he wants debts *raised in* the period instead.
+ */
+data class HomeStatsGroup(
+    val currency: String,
+    val cashOutMinor: Long,
+    val cashInMinor: Long,
+    val debtMineMinor: Long,
+    val debtOnMeMinor: Long,
+)
+
+/** The period the block is showing. The owner's default is the month. */
+enum class HomeStatsPeriod { WEEK, MONTH, YEAR }
+
+/**
+ * The range a period covers, ending today.
+ *
+ * Week is the app's own week, [CashbookWeek]: Saturday through Friday, so «هذا الأسبوع» starts on the Saturday it falls in - the same
+ * first day every cashbook period that says "this week" uses. Month is the first of the month. Year is 1 January, which is what the word
+ * means to him (the parent's decision of 19 Dec 2026, not a rolling twelve months).
+ */
+fun homeStatsRange(period: HomeStatsPeriod, today: LocalDate): Pair<String, String> {
+    val from = when (period) {
+        HomeStatsPeriod.WEEK -> CashbookWeek.startOf(today)
+        HomeStatsPeriod.MONTH -> today.withDayOfMonth(1)
+        HomeStatsPeriod.YEAR -> today.withDayOfYear(1)
+    }
+    return from.toString() to today.toString()
+}
+
+/**
+ * The groups the block draws, in the order it draws them: the display currency first when the book holds it, then the rest in the order
+ * the book already uses. A currency with nothing in it in this period is still a group when it has a balance, so a debt in USD does not
+ * vanish because nothing was spent in USD this week.
+ */
+fun homeStatsGroups(
+    cashItems: List<CashItem>,
+    receivable: Map<String, Long>,
+    payable: Map<String, Long>,
+    usageOrder: List<String>,
+    displayCurrency: String?,
+    from: String,
+    to: String,
+): List<HomeStatsGroup> {
+    val currencies = LinkedHashSet<String>()
+    cashItems.forEach { currencies.add(it.currency) }
+    receivable.keys.forEach { currencies.add(it) }
+    payable.keys.forEach { currencies.add(it) }
+    val ordered = currencies.sortedWith(
+        compareBy({ it != displayCurrency }, { usageOrder.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it })
+    )
+    return ordered.map { cur ->
+        val summary = CashbookAggregator.summarize(cashItems, cur, from, to)
+        HomeStatsGroup(
+            currency = cur,
+            cashOutMinor = summary.expenseMinor,
+            cashInMinor = summary.incomeMinor,
+            debtMineMinor = receivable[cur] ?: 0L,
+            debtOnMeMinor = payable[cur] ?: 0L,
+        )
+    }
+}
