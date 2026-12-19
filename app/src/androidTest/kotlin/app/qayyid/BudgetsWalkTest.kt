@@ -1182,12 +1182,12 @@ class BudgetsWalkTest {
         rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedName, "the empty dialog's reason for a dead save button")
         type("budget_name", budgetName)
         settle()
-        rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedLine, "the reason once the name is typed and no line is in the list")
-        // A category with no amount is not a line anywhere in this dialog - «إضافة بند» refuses it too - so it does not change the reason,
-        // and it must not block a budget that is otherwise complete.
+        // A budget is saved by name now (his shape, 19 Dec 2026): with the name typed and no line in the list nothing is missing, so the
+        // line under the button is gone. The old «أضف البند أولاً» described the gate that used to sit here.
+        check(!has("budget_save_reason")) { "the dialog still names a missing line after the name is typed, but a budget is saved by name now" }
         clearAndType("budget_line_category", "إيجار")
         settle()
-        rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedLine, "a category with no amount must not change the reason")
+        check(!has("budget_save_reason")) { "a category with no amount drew a reason line over a budget that can already be saved" }
         // An amount with no category is a real half-line, and the sheet names the half that is missing.
         clearAndType("budget_line_category", "")
         clearAndType("budget_line_amount", "1000")
@@ -1405,11 +1405,12 @@ class BudgetsWalkTest {
         click(editTag)
         waitTag("budget_line_amount")
         settle()
-        // The shortcut beside «البنود» is gone: it carried the same «إضافة بند» label as the control that acts, and on a sheet that already
-        // fitted it did nothing at all (owner's audit, 19 Dec 2026). At 2.0 the add row is reached the way a person reaches it - by
-        // scrolling the sheet - so the case scrolls it and asks for the field.
-        rule.scrollToTag("budget_line_amount", "at font scale 2.0 the add row is not reachable by scrolling the editor")
-        rule.expectTagShown("budget_line_amount", "at font scale 2.0 the add row's amount field is not on the glass")
+        // The shortcut beside «البنود» is gone, so what this asserts is the dialog itself at 2.0: the add row's amount field and the save
+        // control have to be on the glass without scrolling. "Reachable by scrolling" is true of every control in every scrollable sheet,
+        // so it says nothing (owner's audit, 19 Dec 2026). If either fails, that is a finding about the dialog at large text, not a case to
+        // soften.
+        rule.expectTagShown("budget_line_amount", "at font scale 2.0 the editor's amount field is below the fold, so he cannot find it")
+        rule.expectTagShown("budget_save", "at font scale 2.0 the editor's save control is below the fold, so he cannot find it")
     }
 
     /**
@@ -1473,7 +1474,7 @@ class BudgetsWalkTest {
         settle()
         // A budget with no lines draws no figures: «0 / 0» would claim a line that is not there.
         check(!hasSafe("budget_spent_" + id)) { "a budget with no lines drew a spent/budgeted figure on its card" }
-        val addTag = "budget_card_add_line_" + id
+        val addTag = "budget_add_line_action_" + id
         rule.scrollToTag(addTag, "a saved budget's card has no «إضافة بند» of its own")
         rule.expectTagShown(addTag, "a saved budget's card has no «إضافة بند» of its own")
         click(addTag)
@@ -1510,8 +1511,9 @@ class BudgetsWalkTest {
         setScreen(fontScale = 2.0f)
         relaunchAndReachTheScreen()
         settle()
-        rule.scrollToTag(addTag, "at font scale 2.0 the card has no on-screen «إضافة بند»")
-        rule.expectTagShown(addTag, "at font scale 2.0 the card has no on-screen «إضافة بند»")
+        // On the glass, with no scroll before it: a control below the fold is a control he cannot find (his rule, 19 Dec 2026). This is the
+        // claim the removed «البنود» shortcut used to carry, moved to the control that now opens the step.
+        rule.expectTagShown(addTag, "at font scale 2.0 the card's «إضافة بند» is below the fold, so he cannot find it")
         click(addTag)
         waitTag("budget_add_line_amount")
         settle()

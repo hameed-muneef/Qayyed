@@ -509,7 +509,7 @@ private fun BudgetCard(
                     shape = RoundedCornerShape(8.dp),
                     color = t.tealTint,
                     border = BorderStroke(1.dp, t.teal.copy(alpha = 0.35f)),
-                    modifier = Modifier.testTag("budget_card_add_line_" + b.id).clickable(onClick = onAddLine),
+                    modifier = Modifier.testTag("budget_add_line_action_" + b.id).clickable(onClick = onAddLine),
                 ) {
                     Text(
                         S.budgetAddLine,
@@ -778,7 +778,9 @@ private fun BudgetDialog(
     // decision was to lock it rather than rescale it or warn about it).
     // A staged amount locks it too: parseAmount reads the amount against the selected currency, so 1,000 typed under YER and then switched
     // to KWD is stored as 1.000 KWD (audit round 2, 17 Dec 2026).
-    val currencyLocked = hasSpending || lines.isNotEmpty() || amount.isNotBlank()
+    // The named function main already tests (BudgetCurrencyLockTest), not the same expression inlined: inlining it here made the branch
+    // compile only because its base predated that test, and the merge would have broken the app module's test source set (audit, 19 Dec 2026).
+    val currencyLocked = budgetCurrencyLocked(hasSpending, lines.size, amount)
     // The save button's own condition, said in words, in the order the dialog asks for it. One place decides both, so the line under the
     // button and the button cannot disagree, and no gate is silent.
     // A half-typed row is only a gate when it holds money. A category with no amount is not a line anywhere in this dialog - «إضافة بند»
@@ -1393,3 +1395,13 @@ private fun BudgetAddLinesDialog(
         },
     )
 }
+
+
+/**
+ * Whether the dialog's currency is locked: spending has been counted against the saved budget, a line exists (its amount is
+ * stored in the budget's own minor units, so switching the currency would rescale it), or an amount is typed in the draft
+ * (parseAmount reads it against the selected currency). Clearing the draft amount releases the lock again when nothing
+ * else holds it, which is the behaviour a case now holds: the merchant can change his mind before he saves.
+ */
+fun budgetCurrencyLocked(hasSpending: Boolean, lineCount: Int, amount: String): Boolean =
+    hasSpending || lineCount > 0 || amount.isNotBlank()
