@@ -1365,8 +1365,12 @@ object P {
     const val settledAccount = "الحساب مصفى"
     /** The personal statement's wallet line: his words (10 Dec), not the business book's «رصيد المحفظة عنده». */
     const val walletBalance = "رصيد المحفظة"
-    const val receivableTitle = "لك ديون"
-    const val payableTitle = "عليك ديون"
+    /**
+     * The personal Home's two debt blocks, in the owner's own words (19 Dec 2026): the block that is owed TO him and the block he owes.
+     * They name the debt, not a customer or a supplier, because the personal book has neither.
+     */
+    const val receivableTitle = "ديون لي"
+    const val payableTitle = "ديون علي"
     const val walletHeldByPeople = "أرصدة أشخاص عندك"
     const val purchasesMonth = "مشتريات"
     const val emptyHome = "لا توجد حركات بعد. أضف أول شخص وابدأ."
