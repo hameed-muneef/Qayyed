@@ -1317,4 +1317,28 @@ class BudgetsWalkTest {
         assertTheHeaderFits()
     }
 
+    /**
+     * The budget line's amount field groups the thousands as they are typed, with the same formatter the entry form, the wallet and the
+     * cashbook use.
+     *
+     * This case exists because the formatter's own cases (AmountInputTest) prove the function and not the wiring: the field could stop
+     * calling groupedAmountInput and every one of those would still pass, which is exactly the state the field was in until 19 Dec 2026.
+     * The figure typed here is long enough that an ungrouped field cannot be mistaken for a grouped one.
+     */
+    @Test fun theBudgetAmountFieldGroupsTheThousandsWhileHeTypes() {
+        walkToBudgets()
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_amount", "1234567")
+        settle()
+        rule.expectTextContains("budget_line_amount", "1,234,567", "the budget amount field did not group the thousands as they were typed")
+        // The separator is presentation only: the line the dialog stages reads the same figure back as money, which the parser can only
+        // do if it strips the comma rather than reading it as part of the number.
+        clearAndType("budget_line_category", "إيجار")
+        click("budget_line_add")
+        settle()
+        rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_إيجار") }.getOrDefault(false) }
+        rule.expectTagShown("budget_line_remove_إيجار", "the staged line was not added from a grouped amount")
+    }
+
 }
