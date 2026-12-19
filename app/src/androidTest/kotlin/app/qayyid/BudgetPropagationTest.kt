@@ -187,6 +187,77 @@ class BudgetPropagationTest {
         assertEquals("a restore from a backup with no budgets left the old budgets in place, still measuring the restored rows: " + after.map { it.id }, 0, after.size)
     }
 
+    /**
+     * A restore whose backup carries a budgets record this build cannot read is refused, and the budgets file is left exactly as it was.
+     *
+     * This is the point of the whole guard: refuse rather than replace. The reader half is proved on the JVM (BudgetStoreRestoreRecordTest
+     * drives the real fromMap with five shapes that used to coerce), and the two cases above cover a good record and an absent one - but
+     * nothing instrumented had restored a backup with a BAD record and checked the file. A refusal that had already written the file would
+     * look identical on the screen: the merchant sees the same sentence either way, and his budgets are gone.
+     *
+     * The record is built through BackupService itself, not by editing a good file: a backup whose budgets record is unusable is exactly
+     * what an older build or a damaged file can hand this one, and the only way to produce it is to write it.
+     */
+    @Test fun aRestoreWithABudgetsRecordThisBuildCannotReadLeavesTheFileExactlyAsItWas() {
+        val qApp = ctx as QayyidApp
+        val mode = qApp.mode()
+        val currency = seedCurrency(qApp, mode)
+        val category = qApp.cashbookOf(mode).snapshot().categoriesFor(CashKind.EXPENSE).first()
+        qApp.cashbookOf(mode).addEntry(CashKind.EXPENSE, category, currency, 4_000L, today, "بقالة")
+        val saved = listOf(budget("kept", currency, category, 10_000L))
+        assertTrue("the budget could not be saved", storeFor(mode).save(saved))
+        val file = java.io.File(qApp.noBackupFilesDir, mode.budgetStem + ".enc")
+        assertTrue("this case needs a budgets file to protect and there is none", file.isFile)
+        val before = file.readBytes()
+
+        // A record with a line that names no amount: fromMap refuses it rather than reading the amount as zero.
+        val bad = mapOf(
+            "version" to 1,
+            "budgets" to listOf(
+                mapOf(
+                    "id" to "bad", "name" to "ميزانية", "currency" to currency,
+                    "start" to period.start, "end" to period.end,
+                    "lines" to listOf(mapOf("category" to category)),
+                ),
+            ),
+        )
+        val ctl = app.qayyid.data.BackupController(qApp, mode)
+        val pw = "كلمة-سر-قوية-1".toCharArray()
+        val rk = ctl.newRecoveryKey()
+        val buf = java.io.ByteArrayOutputStream()
+        app.qayyid.database.BackupService(qApp.db(mode), clock = { qApp.store(mode).now() }).export(
+            buf, pw, rk, "case",
+            extras = listOf(app.qayyid.database.ExtraRecord(app.qayyid.database.BackupService.BUDGETS, bad)),
+            mode = mode.backup,
+        )
+
+        // The restore must refuse at the point it reads the record, and say why.
+        var refused: Throwable? = null
+        try {
+            ctl.stage(buf.toByteArray(), app.qayyid.backup.Secret.Recovery(app.qayyid.backup.RecoveryKey.format(rk)))
+        } catch (e: Throwable) {
+            refused = e
+        }
+        assertTrue(
+            "a backup carrying a budgets record this build cannot read was not refused: stage returned without an exception",
+            refused is app.qayyid.database.RestoreFailedException,
+        )
+        assertTrue(
+            "the refusal does not say the budgets record was the reason: " + (refused?.message ?: refused?.javaClass?.name),
+            (refused?.message ?: "").contains("budgets"),
+        )
+        // The file, byte for byte: a refusal that replaced it first is the loss the guard exists to stop.
+        val after = file.readBytes()
+        assertTrue(
+            "the budgets file changed under a restore that was refused: " + before.size + " -> " + after.size + " bytes",
+            before.contentEquals(after),
+        )
+        assertEquals(
+            "the refused restore changed the budgets the screen will draw: " + storeFor(mode).load().map { it.id },
+            saved.map { it.id }, storeFor(mode).load().map { it.id },
+        )
+    }
+
     private fun shell(cmd: String) {
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
     }
