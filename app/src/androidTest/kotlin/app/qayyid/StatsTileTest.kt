@@ -31,6 +31,10 @@ import java.time.LocalDate
  *
  * The limit, stated rather than glossed: this is coverage of the block itself, not proof that Home reaches it or that it sits in Home's
  * list. The end-to-end case in ScreensTest keeps that job.
+ *
+ * Formatter rule, learned the hard way: the collapsed face draws formatMinor with no currency mark and the expanded sheet's rows draw
+ * formatMoney with one. A case reading the face uses formatMinor; a case reading the sheet uses formatMoney. Three false reds in one night
+ * came from getting that backwards (audit, 19 Dec 2026).
  */
 class StatsTileTest {
     @get:Rule val rule = createComposeRule()
@@ -63,8 +67,10 @@ class StatsTileTest {
         val snap = st.snapshot()
         val currency = snap.displayBase
         assertTrue("the seeded collections did not give the book a display currency, so the case proves nothing", currency.isNotBlank())
-        val monthFig = app.qayyid.ui.formatMoney(500_000L, currency)
-        val yearFig = app.qayyid.ui.formatMoney(1_500_000L, currency)
+        // The collapsed face draws formatMinor with no currency mark (Screens.kt:834); the sheet's rows draw formatMoney with one
+        // (Screens.kt:948). Everything this case reads is the face, so it is formatMinor - asserting formatMoney fails on correct code.
+        val monthFig = app.qayyid.ui.formatMinor(500_000L, currency)
+        val yearFig = app.qayyid.ui.formatMinor(1_500_000L, currency)
         rule.setContent {
             app.qayyid.ui.QayyidTheme {
                 app.qayyid.ui.HomeScreen(

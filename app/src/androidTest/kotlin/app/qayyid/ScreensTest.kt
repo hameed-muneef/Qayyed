@@ -6649,6 +6649,11 @@ class ScreensTest {
     /**
      * The figure on the statistics card belongs to the period the card names, not to the month.
      *
+     * An assertion on rendered text is built from the formatter the widget itself calls, not from what looks right: the collapsed face
+     * draws formatMinor with no currency mark (Screens.kt:834) and the expanded sheet's rows draw formatMoney with one (Screens.kt:948).
+     * A case reading the face must use formatMinor and a case reading the sheet must use formatMoney; three false reds in one night came
+     * from getting that backwards, and each looked exactly like the defect it was meant to catch (audit, 19 Dec 2026).
+     *
      * The subtitle follows the selector while the amount was built once from the month's start, so «سنة» sat over a month's
      * collections (19 Dec 2026). Two collections in one currency: one today, one on the last day before this month - inside this
      * year, outside this month. Under «شهر» the face carries today's alone; under «سنة» it must carry both.
@@ -6669,9 +6674,11 @@ class ScreensTest {
         check(st.addPayment(party, Side.RECEIVABLE, "YER", 1_000_000, null, beforeThisMonth.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
         val currency = st.snapshot().displayBase
         check(currency.isNotBlank()) { "the seeded entries did not give the book a display currency, so the case proves nothing" }
-        val monthFig = app.qayyid.ui.formatMoney(500_000L, currency)
+        // The collapsed face, not the sheet: the face draws formatMinor with no currency mark (Screens.kt:834), and the sheet's rows
+        // draw formatMoney with one (Screens.kt:948). Asserting the wrong one fails on correct code for formatting alone.
+        val monthFig = app.qayyid.ui.formatMinor(500_000L, currency)
         val yearMinor = if (twoPeriodsDiffer) 1_500_000L else 500_000L
-        val yearFig = app.qayyid.ui.formatMoney(yearMinor, currency)
+        val yearFig = app.qayyid.ui.formatMinor(yearMinor, currency)
         val sc = unlockedPersonal(qApp)
         try {
             // The month tile is waited for, not assumed: the unlock guarantees the receivables tile, not this one.
