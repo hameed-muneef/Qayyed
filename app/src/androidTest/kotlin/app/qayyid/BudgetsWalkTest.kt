@@ -1546,6 +1546,8 @@ class BudgetsWalkTest {
         click("budget_save")
         settle()
         rule.expectTagShown("budget_save_failed", "an edit over a file that became unreadable was not refused")
+        // The sentence, not the tag: budget_save_failed is drawn for both failures, so the tag alone cannot say which one he was told.
+        rule.expectTextContains("budget_save_failed", app.qayyid.S.budgetsUnreadableSave, "an unreadable save must say the file could not be read and nothing was written")
         val after = file.readBytes()
         check(before.contentEquals(after)) {
             "the budgets file was written over by an edit after it became unreadable: " + before.size + " -> " + after.size + " bytes"
@@ -1625,8 +1627,12 @@ class BudgetsWalkTest {
         check(stored.isNotEmpty()) { "the app's own store does not hold the budget this case just made, so the next step would prove nothing" }
         check(book.save(stored)) { "the readable file could not be written back, so the write-failure step would prove nothing" }
         val beforeFailedWrite = file.readBytes()
-        val dir = qApp.noBackupFilesDir
-        check(dir.setWritable(false)) { "the budgets directory could not be made unwritable, so the write-failure step cannot be set up" }
+        // The failure is produced where it is meant to happen: the store writes "<stem>.enc.part" and renames it over the real file, so a
+        // DIRECTORY sitting at that exact path makes the write fail every time, on every device, at that line - no chmod window over a
+        // directory every other app write shares, and no way for an unrelated failure to pass as this one (audit, 19 Dec 2026).
+        val partPath = java.io.File(qApp.noBackupFilesDir, mode.budgetStem + ".enc.part")
+        partPath.delete()
+        check(partPath.mkdir()) { "the write-failure fixture could not put a directory where the store writes its temp file" }
         try {
             click("budget_delete_" + id)
             waitTag("budget_delete_confirm")
@@ -1637,7 +1643,7 @@ class BudgetsWalkTest {
                 "a delete whose write did not happen changed the file: " + beforeFailedWrite.size + " -> " + file.length() + " bytes"
             }
         } finally {
-            dir.setWritable(true)
+            partPath.delete()
         }
 
         // 3. The write works: the budget goes, and the file no longer holds it.
