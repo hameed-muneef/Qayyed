@@ -26,7 +26,7 @@ class CombinedSheetHeaderTest {
     }
 
     private fun combined(period: String? = null, logoPng: ByteArray? = null, sectionCount: Int = 1) =
-        XlsxStatement.buildCombined(null, "علي", "العميل", "2026-11-29", Unsigned.BALANCE_COLUMN, sections(sectionCount),
+        XlsxStatement.buildCombined(null, "علي", "العميل", "2026-11-29", Unsigned.REMAINING, sections(sectionCount),
             periodLine = period, debtLabel = "دين عنده", paymentLabel = "دفع لي", logoPng = logoPng)
 
     private fun zip(b: ByteArray): Map<String, ByteArray> {
@@ -52,7 +52,7 @@ class CombinedSheetHeaderTest {
         assertTrue(text(z, "xl/drawings/_rels/drawing1.xml.rels").contains("/image"))
         assertTrue(text(z, "xl/worksheets/sheet1.xml").contains("""<drawing r:id="rId1"/>"""))
         // One anchor for both files, so the picture cannot sit differently in the two.
-        val single = zip(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.BALANCE_COLUMN, rows(), 60_000L, logoPng = logo))
+        val single = zip(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.ROW_BALANCE_COLUMN, rows(), 60_000L, logoPng = logo))
         assertEquals(text(single, "xl/drawings/drawing1.xml"), text(z, "xl/drawings/drawing1.xml"))
     }
 

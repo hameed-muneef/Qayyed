@@ -160,7 +160,7 @@ fun receiptTxWord(type: String, customers: Boolean, personal: Boolean): String =
     // so it says «عليه دين» / «له دين» there instead of the business book's «دين عنده» / «دين له عندي».
     type == "DEBT" && personal -> if (customers) app.qayyid.P.partyDebtor else app.qayyid.P.partyCreditor
     type == "DEBT" -> app.qayyid.S.debtWord(customers)
-    customers || personal -> app.qayyid.export.Unsigned.PAYMENT_COLUMN
+    customers || personal -> app.qayyid.export.Unsigned.PAYMENT_WORD
     else -> app.qayyid.export.Unsigned.SUPPLIER_PAYMENT_ROW
 }
 

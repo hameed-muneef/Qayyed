@@ -120,6 +120,8 @@ object S {
     const val netLabelOwed = "الصافي عليك"
     const val thisMonth = "هذا الشهر"
     const val collectedMonth = "دُفِعَ لي هذا الشهر"
+    /** The shop's own title over its month block. Unchanged; the personal book calls its block «إحصائيات». */
+    const val homeMonthTitle = "ملخص هذا الشهر"
     const val purchasesMonth = "مشتريات من الموردين"
     const val customersWithDebt = "عملاء عليهم دين"
     const val suppliersWithDebt = "موردون لهم دين"
@@ -1365,10 +1367,27 @@ object P {
     const val settledAccount = "الحساب مصفى"
     /** The personal statement's wallet line: his words (10 Dec), not the business book's «رصيد المحفظة عنده». */
     const val walletBalance = "رصيد المحفظة"
-    const val receivableTitle = "لك ديون"
-    const val payableTitle = "عليك ديون"
+    /**
+     * The personal Home's two debt blocks, in the owner's own words (19 Dec 2026): the block that is owed TO him and the block he owes.
+     * They name the debt, not a customer or a supplier, because the personal book has neither.
+     */
+    const val receivableTitle = "ديون لي"
+    const val payableTitle = "ديون علي"
     const val walletHeldByPeople = "أرصدة أشخاص عندك"
     const val purchasesMonth = "مشتريات"
+    /** The title over the personal Home's statistics block (owner's word, 19 Dec 2026). */
+    const val statisticsTitle = "إحصائيات"
+    /** The four figures inside it, in his own words: cash box first, then the debts, bare - the period is said once, under the title. */
+    const val statsCashOut = "المصروف"
+    const val statsCashIn = "المدخولات"
+    const val statsDebtMine = "ديون لي"
+    const val statsDebtOnMe = "ديون علي"
+    /** The selector's three words and the line under the title that follows it. «هذا الشهر» is his; the other two are composed-by-agent. */
+    const val statsWeek = "أسبوع"
+    const val statsMonth = "شهر"
+    const val statsYear = "سنة"
+    const val periodThisWeek = "هذا الأسبوع"
+    const val periodThisYear = "هذه السنة"
     const val emptyHome = "لا توجد حركات بعد. أضف أول شخص وابدأ."
     const val addFirstPerson = "أضف أول شخص"
     const val emptyDebtors = "لا يوجد من عليه دين"

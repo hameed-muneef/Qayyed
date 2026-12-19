@@ -184,7 +184,8 @@ class PersonalStatementWordsTest {
             "card row, other way" to app.qayyid.P.partyDebtor,
             "party list row" to app.qayyid.P.partyCreditor,
             "held line (collection card, reminders card)" to app.qayyid.P.partyCreditor,
-            "receipt line, payment" to Unsigned.PAYMENT_COLUMN,
+            // The receipt names the act, not the column header - the comment above this map says «دفعة» and the map now agrees.
+            "receipt line, payment" to Unsigned.PAYMENT_WORD,
             "receipt line, debt" to app.qayyid.P.partyDebtor,
             "reminder notification" to app.qayyid.P.partyDebtor,
             "statement" to app.qayyid.P.partyCreditor,
@@ -253,4 +254,20 @@ class PersonalStatementWordsTest {
         assertEquals(Unsigned.ROW_EXCESS + " " + app.qayyid.ui.formatMinor(20_000L, "YER"),
             app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L, currency = "YER"))
     }
+    /** The saved receipt prints the act («دفعة»); the column header is a different job and takes the different word. */
+    @Test fun aReceiptNamesTheActWhileTheColumnHeaderNamesWhatHappenedToTheMoney() {
+        assertEquals("دفعة", app.qayyid.ui.receiptTxWord("PAYMENT", customers = true, personal = false))
+        assertEquals("دفعة", app.qayyid.ui.receiptTxWord("PAYMENT", customers = true, personal = true))
+        assertEquals(app.qayyid.export.Unsigned.SUPPLIER_PAYMENT_ROW, app.qayyid.ui.receiptTxWord("PAYMENT", customers = false, personal = false))
+    }
+
+    /** A movement line is a sentence, so it names the act («دفعة»), not the column header («ما تم دفعه»). */
+    @Test fun aMovementLineNamesTheActAndNotTheColumnHeader() {
+        val line = app.qayyid.data.StatementExport.moveText(-70_000L, "YER")
+        assertTrue("a payment line does not name the act: $line", line.contains(app.qayyid.export.Unsigned.PAYMENT_WORD))
+        assertFalse("a payment line borrows the column header: $line", line.contains(app.qayyid.export.Unsigned.PAYMENT_COLUMN))
+        val cancelled = app.qayyid.data.StatementExport.moveText(-70_000L, "YER", cancel = true)
+        assertTrue("a cancellation line lost its own word: $cancelled", cancelled.contains(app.qayyid.export.Unsigned.CANCEL_COLUMN))
+    }
+
 }

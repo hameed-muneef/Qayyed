@@ -10145,7 +10145,7 @@
           const persHome = isPersonal();
           const recCardHtml = renderAccCard({
             id: "home_rec",
-            title: persHome ? "لك ديون" : "إجمالي الدين عند العملاء",
+            title: persHome ? "ديون لي" : "إجمالي الدين عند العملاء",
             subtitle: `${custDebtCount} ${persHome ? "شخص عليهم دين" : "عميل عليهم دين"}`,
             icon: "down",
             iconBg: "var(--teal-tint)",
@@ -10170,7 +10170,7 @@
 
           const payCardHtml = renderAccCard({
             id: "home_pay",
-            title: persHome ? "عليك ديون" : "إجمالي الدين للموردين",
+            title: persHome ? "ديون علي" : "إجمالي الدين للموردين",
             subtitle: `${supDebtCount} ${persHome ? "شخص لهم دين" : "مورد لهم دين"}`,
             icon: "up",
             iconBg: "var(--rust-tint)",
@@ -10593,7 +10593,7 @@
                   <span class="home-card-chev">‹</span>
                 </div>
                 <div class="home-card-body">
-                  <span class="home-card-title">${persHome ? "لك ديون" : "عند العملاء"}</span>
+                  <span class="home-card-title">${persHome ? "ديون لي" : "عند العملاء"}</span>
                   ${
                     reveal
                       ? `<span class="home-card-signal" style="color:var(--bdg-safe);font-variant-numeric:tabular-nums;">${formatMoneyHtml(recPrimary, activeHomeNet.cur)}</span>`
@@ -10608,7 +10608,7 @@
                   <span class="home-card-chev">‹</span>
                 </div>
                 <div class="home-card-body">
-                  <span class="home-card-title">${persHome ? "عليك ديون" : "للموردين"}</span>
+                  <span class="home-card-title">${persHome ? "ديون علي" : "للموردين"}</span>
                   ${
                     reveal
                       ? `<span class="home-card-signal" style="color:var(--bdg-over);font-variant-numeric:tabular-nums;">${formatMoneyHtml(payPrimary, activeHomeNet.cur)}</span>`

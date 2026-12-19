@@ -193,7 +193,7 @@ object StatementPdf {
         fun cellsHeight(cells: Array<String>, bold: Boolean, size: Float): Float =
             cells.indices.maxOf { layoutOf(cells[it], colW[it] - 12, tp(size, ink, bold), ltr = it != 2).height }.toFloat() + 12f
         fun tableHeader() {
-            val names = arrayOf("التاريخ", "الرقم", "البيان", payW, debtW, app.qayyid.export.Unsigned.BALANCE_COLUMN, app.qayyid.export.Unsigned.BALANCE_WORD_COLUMN, app.qayyid.export.Unsigned.CANCEL_COLUMN)
+            val names = arrayOf("التاريخ", "الرقم", "البيان", app.qayyid.export.Unsigned.PAYMENT_COLUMN, app.qayyid.export.Unsigned.DEBT_COLUMN, app.qayyid.export.Unsigned.ROW_BALANCE_COLUMN, app.qayyid.export.Unsigned.BALANCE_WORD_COLUMN, app.qayyid.export.Unsigned.CANCEL_COLUMN)
             val h = cellsHeight(names, true, 9.5f)
             rect(M.toFloat(), y, CW.toFloat(), h, navy)
             val hp = tp(9.5f, Color.WHITE, true)
@@ -433,7 +433,7 @@ object StatementPdf {
         fun cellsHeight(cells: Array<String>, bold: Boolean, size: Float): Float =
             cells.indices.maxOf { layoutOf(cells[it], colW[it] - 12, tp(size, ink, bold), ltr = it != 2).height }.toFloat() + 12f
         fun tableHeader() {
-            val names = arrayOf("التاريخ", "الرقم", "البيان", payW, debtW, app.qayyid.export.Unsigned.BALANCE_COLUMN, app.qayyid.export.Unsigned.BALANCE_WORD_COLUMN, app.qayyid.export.Unsigned.CANCEL_COLUMN)
+            val names = arrayOf("التاريخ", "الرقم", "البيان", app.qayyid.export.Unsigned.PAYMENT_COLUMN, app.qayyid.export.Unsigned.DEBT_COLUMN, app.qayyid.export.Unsigned.ROW_BALANCE_COLUMN, app.qayyid.export.Unsigned.BALANCE_WORD_COLUMN, app.qayyid.export.Unsigned.CANCEL_COLUMN)
             val h = cellsHeight(names, true, 9.5f)
             rect(M.toFloat(), y, CW.toFloat(), h, navy)
             val hp = tp(9.5f, Color.WHITE, true)
@@ -484,7 +484,7 @@ object StatementPdf {
             var ry = y + 10
             for (lay in lays) { c!!.save(); c!!.translate(rx, ry); lay.draw(c); c!!.restore(); ry += lay.height + 2 }
             val bx = M + 14f
-            block(app.qayyid.export.Unsigned.BALANCE_COLUMN, bx, 220, tp(10f, grey), right = false, atY = y + 10)
+            block(app.qayyid.export.Unsigned.REMAINING, bx, 220, tp(10f, grey), right = false, atY = y + 10)
             var by = y + 26f
             for (sec in sections) {
                 if (sec.walletMinor <= 0L) {

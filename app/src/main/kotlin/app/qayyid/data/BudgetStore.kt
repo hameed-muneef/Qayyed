@@ -110,10 +110,13 @@ class BudgetStore(
                     ?: throw IllegalArgumentException("budgets record holds a budget with an unreadable period")
                 val lines = (o["lines"] as? List<*>).orEmpty().map { l ->
                     val lo = l as? Map<*, *> ?: throw IllegalArgumentException("budgets record holds a line that is not a line")
-                    val category = (lo["category"] as? String)?.takeIf { it.isNotBlank() }
+                    // Trimmed on the way in: a category or a name that arrives with a space around it is a different key from the same
+                    // words typed cleanly, so it would open a second line for a category the budget already has, and a person would appear
+                    // twice in the by-person view (19 Dec 2026).
+                    val category = (lo["category"] as? String)?.trim()?.takeIf { it.isNotBlank() }
                         ?: throw IllegalArgumentException("budgets record holds a line with no category")
                     Budgets.Line(category, (lo["budgeted_minor"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
-                        lo["responsible"] as? String ?: "", (lo["party_id"] as? String)?.ifBlank { null })
+                        (lo["responsible"] as? String)?.trim() ?: "", (lo["party_id"] as? String)?.trim()?.ifBlank { null })
                 }
                 Budgets.Budget(o["id"] as? String ?: o["name"] as? String ?: "", o["name"] as? String ?: "",
                     o["currency"] as? String ?: "", period, lines)
@@ -164,14 +167,17 @@ class BudgetStore(
                 val lines = buildList {
                     for (j in 0 until linesJson.length()) {
                         val l = linesJson.optJSONObject(j) ?: continue
-                        val category = l.optString("category")
+                        // Trimmed here as well as in the record reader above: a category with a space around it is a different key from
+                        // the same words typed cleanly, so it opens a second line for a category the budget already has, and a person appears
+                        // twice in the by-person view under two spellings of one name (19 Dec 2026).
+                        val category = l.optString("category").trim()
                         if (category.isBlank()) continue
                         add(
                             Budgets.Line(
                                 category = category,
                                 budgetedMinor = l.optLong("budgeted_minor", 0L).coerceAtLeast(0L),
-                                responsible = l.optString("responsible"),
-                                partyId = l.optString("party_id").ifBlank { null },
+                                responsible = l.optString("responsible").trim(),
+                                partyId = l.optString("party_id").trim().ifBlank { null },
                             ),
                         )
                     }

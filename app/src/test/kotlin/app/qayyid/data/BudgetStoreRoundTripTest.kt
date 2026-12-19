@@ -131,4 +131,30 @@ class BudgetStoreRoundTripTest {
         assertTrue("the temp file was never written, so this case did not exercise a failed rename", planted.length() > 1L)
         assertEquals(listOf("ميزانية الدكان"), BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem).load().map { it.name })
     }
+    /**
+     * A category or a name that arrives with a space around it is the same words as one typed cleanly, so the load trims it: otherwise
+     * «بضاعة » opens a second line for a category the budget already has, and a person appears twice in the by-person view under two
+     * spellings of one name (19 Dec 2026).
+     */
+    @Test fun aCategoryAndANameAreReadBackTrimmed() {
+        val store = BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem)
+        assertTrue(store.save(listOf(Budgets.Budget("b1", "ميزانية", "YER", december, listOf(Budgets.Line("  بضاعة  ", 100000L, "  حامد "))))))
+        val read = BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem).load().single()
+        assertEquals("بضاعة", read.lines.single().category)
+        assertEquals("حامد", read.lines.single().responsible)
+    }
+
+    /**
+     * The legacy reader - the one a hand-edited or older file arrives through - trims too, and it had no case while the record reader did
+     * (audit, 19 Dec 2026). This hands the store a JSON body with the spaces in it, exactly as such a file would carry them.
+     */
+    @Test fun theLegacyReaderTrimsACategoryAndANameToo() {
+        val json = "{\"budgets\":[{\"id\":\"b1\",\"name\":\"ميزانية\",\"currency\":\"YER\",\"start\":\"2026-12-01\",\"end\":\"2026-12-31\"," +
+            "\"lines\":[{\"category\":\"  بضاعة  \",\"budgeted_minor\":100000,\"responsible\":\"  حامد \"}]}]}"
+        val read = BudgetStore.decode(json)
+        assertEquals(1, read.size)
+        assertEquals("بضاعة", read.single().lines.single().category)
+        assertEquals("حامد", read.single().lines.single().responsible)
+    }
+
 }

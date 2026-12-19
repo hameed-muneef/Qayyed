@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -193,7 +195,7 @@ fun BudgetsScreen(
         ) {
             if (byPerson) {
                 items(linesByPerson(progresses), key = { "who_" + it.name + "_" + it.currency }) { group ->
-                    PersonCard(group)
+                    PersonCard(group, onEdit = { editing = it })
                 }
             } else {
                 items(budgets, key = { it.id }) { b ->
@@ -308,9 +310,16 @@ fun BudgetsScreen(
     }
 }
 
-/** One person across every budget: what his lines add up to, and each line with the budget it belongs to. */
+/**
+ * One person across every budget: what his lines add up to, and each line with the budget it belongs to.
+ *
+ * [onEdit] opens the same editor the budget card opens. Without it this view was a dead end - a person's lines, each naming its budget,
+ * and no way to change any of them, which is the other half of "I cannot add a line once the budget is saved" (19 Dec 2026). The
+ * control sits on the line it belongs to, because a person can have lines in several budgets and a single edit button at the top would
+ * have to guess which one he meant.
+ */
 @Composable
-private fun PersonCard(group: PersonLines) {
+private fun PersonCard(group: PersonLines, onEdit: (Budgets.Budget) -> Unit) {
     val t = LocalTokens.current
     Card {
         Column(Modifier.fillMaxWidth().testTag("budget_person_" + (if (group.name.isEmpty()) "none" else group.name) + "_" + group.currency), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -328,7 +337,12 @@ private fun PersonCard(group: PersonLines) {
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+            // A person can hold two lines of one budget (two categories he is responsible for), and the edit control belongs to the
+            // budget, not to the line: drawn per line it produced two nodes with one tag and the harness refused it (run 50464602621).
+            val budgetsSeen = HashSet<String>()
             for ((b, line) in group.rows) {
+                // True on the first row of each budget and false on the rest, so the control is drawn once per budget.
+                val firstRowOfBudget = budgetsSeen.add(b.id)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(line.line.category, color = t.text, fontSize = 13.5.sp)
@@ -340,6 +354,18 @@ private fun PersonCard(group: PersonLines) {
                         fontSize = 12.5.sp,
                         fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
                     )
+                    if (firstRowOfBudget) {
+                        TextButton(
+                            onClick = { onEdit(b) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            // The card's own identity goes into the tag: one budget can appear in two cards (a line under a person and a
+                            // line under nobody), and a tag shared by two cards is a control the harness cannot tell apart - 2 nodes on
+                            // run 50469225130. The card tag at the top of this composable uses the same person-and-currency key.
+                            modifier = Modifier.testTag(
+                                "budget_person_edit_" + (if (group.name.isEmpty()) "none" else group.name) + "_" + group.currency + "_" + b.id
+                            ),
+                        ) { Text(S.budgetEdit, fontSize = 11.5.sp, maxLines = 1) }
+                    }
                 }
             }
         }
@@ -669,6 +695,9 @@ private fun BudgetDialog(
     var end by remember(existing) { mutableStateOf(existing?.period?.end ?: Budgets.monthOf(today).end) }
     var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
     var amount by remember { mutableStateOf("") }
+    // Where the caret sits in the amount field once the thousands separators are in. Kept beside the text because grouping moves the
+    // characters under the caret, and a field that only stores the string jumps it to the end on every keystroke.
+    var amountSel by remember { mutableStateOf(TextRange(0)) }
     var who by remember { mutableStateOf("") }
     var lines by remember(existing) { mutableStateOf(existing?.lines ?: emptyList()) }
     var bad by remember { mutableStateOf(false) }
@@ -680,6 +709,10 @@ private fun BudgetDialog(
     // Which saved line the fields below are editing, or null when the next add is a new line.
     var editingLine by remember { mutableStateOf<Int?>(null) }
     var saving by remember { mutableStateOf(false) }
+    // The sheet scrolls; this is the same state the content column uses, so the shortcut beside «البنود» can bring the add row into view
+    // without him hunting for it at a large font. The merchant who cannot find the control is the one who is actually harmed (19 Dec 2026).
+    val sheetScroll = rememberScrollState()
+    val sheetScope = rememberCoroutineScope()
     // Leaving with unsaved changes asks first, the way the entry form next door already does (audit round 2, 17 Dec 2026).
     var confirmDiscard by remember { mutableStateOf(false) }
     val period = runCatching { Budgets.Period(start, end) }.getOrNull()
@@ -736,7 +769,7 @@ private fun BudgetDialog(
             // The sheet scrolls: the fields, the saved lines, the add row and its confirmation do not all fit a 320x640 window
             // once there is a line in the list (run 49960107430: the second add was tapped at coordinates below the window and the
             // app never saw it, and the confirmation's clipped bounds were empty). Scrolling keeps every control reachable.
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(sheetScroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it; bad = false }, label = { Text(S.budgetName) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_name"))
                 if (currencyLocked) {
                     // Three reasons, said apart, because one sentence for all of them told him to delete lines a new budget does not have:
@@ -771,7 +804,17 @@ private fun BudgetDialog(
                     OutlinedTextField(end, { end = it }, label = { Text(S.budgetTo) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_to"))
                 }
                 if (period == null) Text(S.budgetPeriodBad, color = LocalTokens.current.rust, fontSize = 12.sp)
-                Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    // A way to the add row that does not depend on finding it: at font scale 2.0 the fields sit below the first screenful,
+                    // and «لا يوجد هناك خيار» was the report. The control scrolls the sheet to the row it names; it does not add a second
+                    // add button, so there is still one place a line is written.
+                    TextButton(
+                        onClick = { sheetScope.launch { sheetScroll.animateScrollTo(sheetScroll.maxValue) } },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("budget_lines_add_shortcut"),
+                    ) { Text(S.budgetAddLine, fontSize = 11.5.sp, maxLines = 1) }
+                }
                 lines.forEachIndexed { index, l ->
                     // Every saved line can be changed or taken out here, not only added: he asked to edit a line and its amount after
                     // saving, and a list that only grows is half a feature. Editing loads the line into the fields below; adding while a
@@ -784,7 +827,10 @@ private fun BudgetDialog(
                         )
                         TextButton(onClick = {
                             category = l.category
-                            amount = app.qayyid.domain.amountText(l.budgetedMinor, currency, grouped = false)
+                            // Grouped like a typed amount: a saved line arriving as 60000 while the field groups what he types is the same figure
+                            // written two ways on one screen (audit, 19 Dec 2026).
+                            amount = app.qayyid.domain.amountText(l.budgetedMinor, currency)
+                            amountSel = TextRange(amount.length)
                             who = l.responsible
                             editingLine = index
                             lineAdded = false
@@ -807,7 +853,20 @@ private fun BudgetDialog(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_category"))
-                    OutlinedTextField(amount, { amount = it }, label = { Text(S.budgetAmount) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_amount"))
+                    // The same formatter every other amount field in the app uses (groupedAmountInput): a figure groups with the ASCII
+                    // comma as it is typed, and the parser strips it, so what reaches the budget is the ungrouped amount. A second
+                    // formatter written here would drift from the four fields next door (owner's order, 19 Dec 2026).
+                    OutlinedTextField(
+                        value = TextFieldValue(amount, amountSel),
+                        onValueChange = { v ->
+                            val g = groupedAmountInput(v.text, currency, v.selection.end)
+                            amount = g.text
+                            amountSel = TextRange(g.cursor)
+                        },
+                        label = { Text(S.budgetAmount) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("budget_line_amount"),
+                    )
                 }
                 OutlinedTextField(who, { who = it }, label = { Text(S.budgetResponsible) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_line_who"))
                 TextButton(

@@ -279,12 +279,12 @@ object StatementConverted {
         val text = StringBuilder()
         fun line(s: String) { text.append(s).append("\r\n") }
         line(row(doc.labels.realTitle))
-        line(row("العملة", "البيان", Unsigned.BALANCE_COLUMN))
+        line(row("العملة", "البيان", Unsigned.REMAINING))
         for (r in doc.real) line(row(r.currencyName, r.label, StatementCsv.amount(r.minor, r.currencyCode)))
         line("")
         line(row(doc.labels.estimateTitle))
         line(row("العملة", doc.baseName))
-        line(row("التاريخ", "الرقم", "البيان", doc.paymentLabel, doc.debtLabel, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN))
+        line(row("التاريخ", "الرقم", "البيان", doc.paymentLabel, doc.debtLabel, Unsigned.ROW_BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN))
         for (t in table(doc, words))
             line(row(t.date, t.reference, t.label,
                 // The converted table is entirely in the base currency.
@@ -359,11 +359,11 @@ object StatementConverted {
         }
         return PdfCells(
             realTitle = doc.labels.realTitle,
-            realHeader = arrayOf("العملة", "البيان", Unsigned.BALANCE_COLUMN),
+            realHeader = arrayOf("العملة", "البيان", Unsigned.REMAINING),
             realRows = realRows,
             estimateTitle = doc.labels.estimateTitle,
             baseLine = "العملة: " + doc.baseName,
-            convertedHeader = arrayOf("التاريخ", "الرقم", "البيان", doc.paymentLabel, doc.debtLabel, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN),
+            convertedHeader = arrayOf("التاريخ", "الرقم", "البيان", doc.paymentLabel, doc.debtLabel, Unsigned.ROW_BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN),
             convertedRows = converted,
             unconverted = doc.unconverted.map { doc.noRateLine(it) },
             ratesLine = doc.ratesLine(),

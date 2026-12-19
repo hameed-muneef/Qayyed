@@ -51,10 +51,25 @@ object Unsigned : StatementWords {
 
     /** Column headers: the same words as the row types, so no reader can mistake them. */
     const val DEBT_COLUMN = "دين"
-    const val PAYMENT_COLUMN = "دفعة"
+    /** A payment, named for what happened to the money rather than for the act (owner's order, 19 Dec 2026). A column header. */
+    const val PAYMENT_COLUMN = "ما تم دفعه"
+    /**
+     * The act itself, as a noun: what a receipt prints in front of the amount and what a cancellation sentence names ("إلغاء قيد: دفعة").
+     * A sentence is not a column header, and «إلغاء قيد: ما تم دفعه» is a clause where the entry type belongs (19 Dec 2026). The
+     * supplier's own receipt keeps its longer phrase, [SUPPLIER_PAYMENT_ROW].
+     */
+    const val PAYMENT_WORD = "دفعة"
     /** The receipt line for a payment made to a supplier: the money left the till for him, so the receipt names him. */
     const val SUPPLIER_PAYMENT_ROW = "دفعة للمورد"
-    const val BALANCE_COLUMN = "الرصيد"
+    /**
+     * The running balance a row carries: the balance AFTER that movement, not the balance at the top of the page and not what is still
+     * owed at the end. One constant used to be all three at once - a column header, a closing figure and a summary heading - so a reader
+     * could not tell which figure he was looking at (19 Dec 2026). The role word in [BALANCE_WORD_COLUMN] is a third thing again: it
+     * says whether the figure is owed or held, and it keeps its own words.
+     */
+    const val ROW_BALANCE_COLUMN = "الرصيد بعد الحركة"
+    /** What is still owed at the end of the statement, and only that. */
+    const val REMAINING = "المتبقي"
     /** The column and word for a cancellation row: it is neither a debt nor a payment and is in neither total. */
     const val CANCEL_COLUMN = "إلغاء"
     /** The two cancellation totals, each printed only when the statement has one of that kind. */
@@ -101,7 +116,7 @@ object Unsigned : StatementWords {
     fun magnitude(minor: Long): Long = if (minor < 0L) -minor else minor
 
     /** The word for an entry type as it is named inside a reversal label. */
-    fun typeWord(type: EntryType): String = if (type == EntryType.DEBT) DEBT_COLUMN else PAYMENT_COLUMN
+    fun typeWord(type: EntryType): String = if (type == EntryType.DEBT) DEBT_COLUMN else PAYMENT_WORD
 
     /** "إلغاء قيد: دفعة 2026-03-09": a cancellation row says which entry it cancels, by type and date. */
     fun reversalLabel(targetType: EntryType?, targetDate: String?): String =

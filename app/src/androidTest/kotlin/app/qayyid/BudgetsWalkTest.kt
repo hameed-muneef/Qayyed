@@ -847,6 +847,7 @@ class BudgetsWalkTest {
         clearAndType("budget_line_category", cat)
         clearAndType("budget_line_amount", major(budgeted, other))
         clearAndType("budget_line_who", "")
+        rule.scrollToTag("budget_line_add", "the add-line control left the dialog while the line was being typed")
         click("budget_line_add")
         settle()
         click("budget_save")
@@ -1315,6 +1316,139 @@ class BudgetsWalkTest {
         settle()
         shot("nav_font2_budgets")
         assertTheHeaderFits()
+    }
+
+    /**
+     * The budget line's amount field groups the thousands as they are typed, with the same formatter the entry form, the wallet and the
+     * cashbook use.
+     *
+     * This case exists because the formatter's own cases (AmountInputTest) prove the function and not the wiring: the field could stop
+     * calling groupedAmountInput and every one of those would still pass, which is exactly the state the field was in until 19 Dec 2026.
+     * The figure typed here is long enough that an ungrouped field cannot be mistaken for a grouped one.
+     */
+    @Test fun theBudgetAmountFieldGroupsTheThousandsWhileHeTypes() {
+        // The same way in as the cases around it: a seeded book, a restart, then the door. The first version of this case walked to the
+        // screen without the seed and without the restart and timed out in click() waiting for a tag that never appeared (run 50458884345,
+        // ComposeTimeoutException at HarnessActions' waitTag called from click) - the case was standing in a state no other case visits.
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_amount", "1234567")
+        settle()
+        rule.expectTextContains("budget_line_amount", "1,234,567", "the budget amount field did not group the thousands as they were typed")
+        // The separator is presentation only: the line the dialog stages reads the same figure back as money, which the parser can only
+        // do if it strips the comma rather than reading it as part of the number.
+        clearAndType("budget_line_category", catA)
+        click("budget_line_add")
+        settle()
+        rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_" + catA) }.getOrDefault(false) }
+        rule.expectTagShown("budget_line_remove_" + catA, "the staged line was not added from a grouped amount")
+    }
+
+    /**
+     * The by-person view is not a dead end: a person's line opens the same editor the budget card opens.
+     *
+     * Until 19 Dec 2026 this view drew a person's lines, each naming the budget it belongs to, and offered no way to change any of them -
+     * so a merchant reading his budgets by person could not add a line to a saved budget, which is what he reported. The case drives the
+     * route a person uses: the people view, the edit control on the line, and the dialog arriving with the saved budget in it.
+     */
+    @Test fun thePeopleViewReachesTheSameEditorForASavedBudget() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        settle()
+        click("budget_view_people")
+        settle()
+        // One budget can stand in two cards - a line under a person and a line under nobody - so the control's tag carries the card's
+        // person and currency too, and this case takes the named person's card.
+        val editTag = "budget_person_edit_" + who + "_" + currency + "_" + id
+        rule.expectTagShown(editTag, "the people view has no route to the editor for a saved budget")
+        click(editTag)
+        waitTag("budget_name")
+        settle()
+        // The dialog is the saved budget's, not an empty new one: it arrives with the name he gave it.
+        rule.expectTextContains("budget_name", budgetName, "the people view opened a dialog that is not the saved budget")
+        // And the add row is there, which is the thing he could not reach. The dialog is taller than the screen, so the row is brought
+        // into view the way a person brings it: the dialog scrolls, and the case must scroll it before it may say the row is not there.
+        rule.scrollToTag("budget_line_add", "the editor opened from the people view has no add-line control")
+        rule.expectTagShown("budget_line_add", "the editor opened from the people view has no add-line control")
+        // The door opening is not the room working: add a line through it, save, and the line must be in the book afterwards. A route
+        // that opens a dialog which cannot save is the same dead end one step further in (audit, 19 Dec 2026).
+        val addedCat = "إيجار"
+        clearAndType("budget_line_category", addedCat)
+        clearAndType("budget_line_amount", major(7_000L, currency))
+        clearAndType("budget_line_who", "")
+        rule.scrollToTag("budget_line_add", "the add-line control left the dialog while the line was being typed")
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        settle()
+        rule.waitUntil(20_000) { runCatching { !hasSafe("budget_name") }.getOrDefault(false) }
+        rule.expectTextShown(addedCat, "a line added through the people view was not saved into the book")
+
+        // Second pass at font scale 2.0. A control below the fold is a control he cannot find, and "reachable by scrolling" is the kind of
+        // claim that stays true until someone puts a fixed-height box in the wrong place. So: the shortcut beside «البنود» must be on the
+        // glass at 2.0, and pressing it must put the add row's own field on the glass.
+        // No cancel here: the save at the line above closed the dialog, and the wait after it proves the dialog is gone.
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        click("budget_view_people")
+        settle()
+        click(editTag)
+        waitTag("budget_lines_add_shortcut")
+        settle()
+        rule.expectTagShown("budget_lines_add_shortcut", "at font scale 2.0 there is no on-screen way to the add row")
+        click("budget_lines_add_shortcut")
+        settle()
+        rule.expectTagShown("budget_line_amount", "pressing the add shortcut at font scale 2.0 did not bring the amount field on screen")
+    }
+
+    /**
+     * The statistics block on the Home screen, in the personal book: his four figures per currency, and a selector that changes the period
+     * line and the numbers rather than only the words.
+     *
+     * The arithmetic is HomeStatsTest's job; this case is about the glass - that the block is titled «إحصائيات», that the four figures are
+     * there for the book's currency, and that pressing أسبوع then سنة moves the line under the title.
+     */
+    @Test fun theStatisticsBlockShowsTheFourFiguresAndTheSelectorMovesThePeriod() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, _, _) = seedSpending()
+        relaunch()
+        settle()
+        // Home is where the app opens. The block is a card like the others: the tile opens it.
+        click("home_month")
+        waitTag("stats_period_month")
+        settle()
+        // The open card draws its own header, and the collapsed face behind it draws the same words: the title and the period line are
+        // read on the sheet's header (page_title / page_subtitle), not counted by text.
+        rule.expectTextContains("stats_title", app.qayyid.P.statisticsTitle, "the Home statistics block is not titled with his word")
+        rule.expectTextContains("stats_subtitle", app.qayyid.S.periodThisMonth, "the block does not say which period it is showing")
+        // The four figures, in his words, for the book's own currency. The sheet's body scrolls, so each one is brought into view first.
+        for (tag in listOf("stats_cash_out_", "stats_cash_in_", "stats_debt_mine_", "stats_debt_on_me_")) {
+            rule.scrollToTag(tag + currency, "the block is missing " + tag + " for " + currency)
+            rule.expectTagShown(tag + currency, "the block is missing " + tag + " for " + currency)
+        }
+        // The selector: week changes the line under the title, year changes it again.
+        rule.scrollToTag("stats_period_week", "the selector has no أسبوع chip")
+        click("stats_period_week")
+        settle()
+        rule.expectTextContains("stats_subtitle", app.qayyid.P.periodThisWeek, "pressing أسبوع did not move the period line to this week")
+        click("stats_period_year")
+        settle()
+        rule.expectTextContains("stats_subtitle", app.qayyid.P.periodThisYear, "pressing سنة did not move the period line to this year")
+        // And back to the default, so the case leaves the block where he expects to find it.
+        click("stats_period_month")
+        settle()
+        rule.expectTextContains("stats_subtitle", app.qayyid.S.periodThisMonth, "pressing شهر did not bring the block back to this month")
     }
 
 }
