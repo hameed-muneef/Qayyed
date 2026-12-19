@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -669,6 +671,9 @@ private fun BudgetDialog(
     var end by remember(existing) { mutableStateOf(existing?.period?.end ?: Budgets.monthOf(today).end) }
     var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
     var amount by remember { mutableStateOf("") }
+    // Where the caret sits in the amount field once the thousands separators are in. Kept beside the text because grouping moves the
+    // characters under the caret, and a field that only stores the string jumps it to the end on every keystroke.
+    var amountSel by remember { mutableStateOf(TextRange(0)) }
     var who by remember { mutableStateOf("") }
     var lines by remember(existing) { mutableStateOf(existing?.lines ?: emptyList()) }
     var bad by remember { mutableStateOf(false) }
@@ -807,7 +812,20 @@ private fun BudgetDialog(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_category"))
-                    OutlinedTextField(amount, { amount = it }, label = { Text(S.budgetAmount) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_amount"))
+                    // The same formatter every other amount field in the app uses (groupedAmountInput): a figure groups with the ASCII
+                    // comma as it is typed, and the parser strips it, so what reaches the budget is the ungrouped amount. A second
+                    // formatter written here would drift from the four fields next door (owner's order, 19 Dec 2026).
+                    OutlinedTextField(
+                        value = TextFieldValue(amount, amountSel),
+                        onValueChange = { v ->
+                            val g = groupedAmountInput(v.text, currency, v.selection.end)
+                            amount = g.text
+                            amountSel = TextRange(g.cursor)
+                        },
+                        label = { Text(S.budgetAmount) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("budget_line_amount"),
+                    )
                 }
                 OutlinedTextField(who, { who = it }, label = { Text(S.budgetResponsible) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_line_who"))
                 TextButton(
