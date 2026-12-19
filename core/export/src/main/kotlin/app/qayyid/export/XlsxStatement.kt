@@ -111,7 +111,7 @@ object XlsxStatement {
         if (periodLine != null) row { str("A", periodLine) }
         if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(openingMinor), 3) + str("C", word(side, openingMinor, words), 5) }
         r++ // blank line
-        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
+        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", Unsigned.PAYMENT_COLUMN, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
         check(r == headerRow) { "header row $r, expected $headerRow" }
         rows.forEachIndexed { i, x ->
             val z = i % 2 == 1 // zebra
@@ -243,7 +243,7 @@ object XlsxStatement {
         // Table two: the same rows in the display currency, labelled as an estimate, with the rates at the end.
         row(24) { str("A", doc.labels.estimateTitle, 1) }
         row { str("A", doc.baseName, 5) }
-        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", doc.paymentLabel, 2) + str("E", doc.debtLabel, 2) + str("F", Unsigned.ROW_BALANCE_COLUMN, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
+        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", Unsigned.PAYMENT_COLUMN, 2) + str("E", doc.debtLabel, 2) + str("F", Unsigned.ROW_BALANCE_COLUMN, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
         val headerRow = r
         if (hasOpening) {
             val o = table.first()
@@ -413,7 +413,7 @@ object XlsxStatement {
                 row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(sec.openingMinor), 3) + str("C", word(side, sec.openingMinor, words), 5) }
                 r
             } else 0
-            row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
+            row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", Unsigned.PAYMENT_COLUMN, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
             val secHeaderRow = r
             val secFirst = r + 1
             sec.rows.forEachIndexed { i, x ->

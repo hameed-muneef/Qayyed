@@ -261,4 +261,13 @@ class PersonalStatementWordsTest {
         assertEquals(app.qayyid.export.Unsigned.SUPPLIER_PAYMENT_ROW, app.qayyid.ui.receiptTxWord("PAYMENT", customers = false, personal = false))
     }
 
+    /** A movement line is a sentence, so it names the act («دفعة»), not the column header («ما تم دفعه»). */
+    @Test fun aMovementLineNamesTheActAndNotTheColumnHeader() {
+        val line = app.qayyid.data.StatementExport.moveText(-70_000L, "YER")
+        assertTrue("a payment line does not name the act: $line", line.contains(app.qayyid.export.Unsigned.PAYMENT_WORD))
+        assertFalse("a payment line borrows the column header: $line", line.contains(app.qayyid.export.Unsigned.PAYMENT_COLUMN))
+        val cancelled = app.qayyid.data.StatementExport.moveText(-70_000L, "YER", cancel = true)
+        assertTrue("a cancellation line lost its own word: $cancelled", cancelled.contains(app.qayyid.export.Unsigned.CANCEL_COLUMN))
+    }
+
 }

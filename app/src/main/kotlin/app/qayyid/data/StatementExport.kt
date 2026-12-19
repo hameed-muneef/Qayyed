@@ -100,10 +100,16 @@ object StatementExport {
     fun balanceText(side: Side, minor: Long, currency: String, personal: Boolean = false): String =
         words(personal).rowWord(side, minor)?.let { "$it ${plain(minor, currency)}" } ?: plain(0L, currency)
 
-    /** A movement by column word: "دين 120,000 ر.ي" or "دفعة 70,000 ر.ي". */
+    /**
+     * A movement as a sentence: "دين 120,000 ر.ي" or "دفعة 70,000 ر.ي".
+     *
+     * The word here is the ACT ([Unsigned.PAYMENT_WORD]), not the column header ([Unsigned.PAYMENT_COLUMN]): this is a line of text that
+     * names what the movement was, and «ما تم دفعه 70,000» is a clause where a noun belongs (19 Dec 2026). It was the third place the
+     * column rename leaked into a sentence; the comment above it already said «دفعة» while the code said otherwise.
+     */
     fun moveText(effectMinor: Long, currency: String, cancel: Boolean = false): String =
         (if (cancel) app.qayyid.export.Unsigned.CANCEL_COLUMN
-         else if (effectMinor >= 0L) app.qayyid.export.Unsigned.DEBT_COLUMN else app.qayyid.export.Unsigned.PAYMENT_COLUMN) + " " + plain(effectMinor, currency)
+         else if (effectMinor >= 0L) app.qayyid.export.Unsigned.DEBT_COLUMN else app.qayyid.export.Unsigned.PAYMENT_WORD) + " " + plain(effectMinor, currency)
 
     private fun lineText(line: app.qayyid.export.StatementTotals.Line, currency: String) =
         line.label + ": " + (line.word?.let { "$it " } ?: "") + plain(line.minor, currency)

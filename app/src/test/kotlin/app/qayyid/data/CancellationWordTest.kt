@@ -14,7 +14,8 @@ class CancellationWordTest {
     }
 
     @Test fun anOrdinaryPaymentStillReadsAsAPayment() {
-        assertEquals(Unsigned.PAYMENT_COLUMN + " 70 ر.ي", StatementExport.moveText(-7_000L, "ر.ي"))
+        // A movement line is a sentence, so it names the act; the column header is the different word (19 Dec 2026).
+        assertEquals(Unsigned.PAYMENT_WORD + " 70 ر.ي", StatementExport.moveText(-7_000L, "ر.ي"))
         assertEquals(Unsigned.DEBT_COLUMN + " 70 ر.ي", StatementExport.moveText(7_000L, "ر.ي"))
     }
 }
