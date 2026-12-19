@@ -6640,4 +6640,132 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+
+    /**
+     * The period he picked is still picked after the block leaves the list and comes back.
+     *
+     * The only case that exercises the hoisted rememberSaveable (19 Dec 2026). The period used to be a `remember` inside the
+     * statistics block, so a scroll that took the block out of the LazyColumn dropped the selection and the block came back on
+     * «شهر» - the figure under a subtitle he had changed. The two periods are seeded apart (one collection today, one on the last
+     * day before this month) so the figure can tell them apart as well as the chip; in January there is no such day and the chip's
+     * own selected state carries the case alone, said out loud rather than passed silently.
+     */
+    @Test fun thePeriodHePickedIsStillPickedAfterTheBlockLeavesTheList() = runPart("stats_period_retained") {
+        val qApp = seedBook()
+        personalBookReady(qApp)
+        val st = qApp.store(app.qayyid.data.Mode.PERSONAL)
+        val currency = st.snapshot().displayBase
+        check(currency.isNotBlank()) { "the seeded book has no display currency, so the case proves nothing" }
+        val today = java.time.LocalDate.now()
+        val beforeThisMonth = today.withDayOfMonth(1).minusDays(1)
+        val twoPeriodsDiffer = beforeThisMonth.year == today.year
+        val party = newId(st.addParty("عميل الإحصاء", null, true, false))
+        check(st.addPayment(party, Side.RECEIVABLE, currency, 500_000, null, today.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        check(st.addPayment(party, Side.RECEIVABLE, currency, 1_000_000, null, beforeThisMonth.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        val yearFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(1_500_000L), currency)
+        val sc = unlocked()
+        try {
+            click("mode_switch")
+            rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            if (runCatching { waitTag("backup_prompt_later", 20_000) }.isSuccess) click("backup_prompt_later")
+            settle()
+            waitTag("card_receivable"); settle()
+            click("home_month"); waitTag("stats_period_month"); settle()
+            click("stats_period_year"); settle()
+            val yearChip = androidx.compose.ui.test.hasTestTag("stats_period_year")
+            check(rule.onAllNodes(yearChip and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().isNotEmpty()) {
+                "«سنة» is not the picked period after the tap, so nothing below would mean anything"
+            }
+            // Out of the list: the chip leaving the tree is the block leaving composition, which is what dropped the selection before.
+            var gone = false
+            repeat(6) {
+                if (!gone) {
+                    rule.swipeOnRoot(up = true, step = "statistics block out of the list")
+                    settle()
+                    gone = runCatching { rule.onAllNodes(yearChip).fetchSemanticsNodes().isEmpty() }.getOrDefault(false)
+                }
+            }
+            check(gone) { "the statistics block never left the list, so this case proved nothing about remembering the period" }
+            var back = false
+            repeat(8) {
+                if (!back) {
+                    rule.swipeOnRoot(up = false, step = "statistics block back into the list")
+                    settle()
+                    back = runCatching { rule.onAllNodes(yearChip).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+                }
+            }
+            check(back) { "the statistics block did not come back into the list" }
+            check(rule.onAllNodes(yearChip and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().isNotEmpty()) {
+                "the block came back on a different period: «سنة» is no longer the picked chip, so a scroll silently changed it"
+            }
+            if (twoPeriodsDiffer) {
+                val after = textsUnder("stats_cash_in_" + currency).joinToString(" ")
+                check(after.contains(yearFig)) { "the block came back with " + after + " instead of the year's " + yearFig }
+            } else {
+                android.util.Log.i("QAYYID_STATS", "January: no day inside this year and outside this month, so the figure half is skipped and the chip's selected state carries the case")
+            }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * A cashbook that cannot be read is a notice in the block, not four zeroes - and the debts survive it.
+     *
+     * The pair to theEmptyPersonalBookShowsItsDisplayCurrencyAtZero: that book is readable and empty and shows zeroes; this one has
+     * real debts raised in the period and a cashbook file that will not open, so the two cash figures must be gone with the notice
+     * in their place and the two debt figures must still be there (19 Dec 2026). Nothing in this case reads a zero as an answer.
+     */
+    @Test fun anUnreadableCashbookIsANoticeAndTheDebtsStillShow() = runPart("stats_cash_unreadable") {
+        val qApp = seedBook()
+        personalBookReady(qApp)
+        val st = qApp.store(app.qayyid.data.Mode.PERSONAL)
+        val currency = st.snapshot().displayBase
+        check(currency.isNotBlank()) { "the seeded book has no display currency, so the case proves nothing" }
+        val today = java.time.LocalDate.now().toString()
+        val party = newId(st.addParty("عميل الإحصاء", null, true, false))
+        check(st.addDebt(party, Side.RECEIVABLE, currency, 700_000, null, today) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addDebt(party, Side.PAYABLE, currency, 300_000, null, today) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        val mineFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(700_000L), currency)
+        val onMeFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(300_000L), currency)
+        // Personal, so the statistics block exists at all, then the app is closed before the file is touched.
+        val first = unlocked()
+        try {
+            click("mode_switch")
+            rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            if (runCatching { waitTag("backup_prompt_later", 20_000) }.isSuccess) click("backup_prompt_later")
+            settle()
+            waitTag("card_receivable")
+        } finally { runCatching { first.close() } }
+        // A file that exists and will not open: no backup beside it, so the app cannot quietly read a good copy instead.
+        listOf("cashbook.enc.bak", "cashbook.enc.tmp", "cashbook.enc.corrupt").forEach { File(qApp.noBackupFilesDir, it).delete() }
+        val f = File(qApp.noBackupFilesDir, "cashbook.enc")
+        f.writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6, 7))
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+            if (qApp.mode() != app.qayyid.data.Mode.PERSONAL) {
+                click("mode_switch")
+                rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+                settle()
+            }
+            click("home_month"); waitTag("stats_period_month"); settle()
+            waitTag("stats_cash_unreadable")
+            check(textsUnder("stats_cash_unreadable").joinToString(" ").contains(app.qayyid.S.cashHomeUnreadable)) {
+                "the block says something other than the cashbook-read notice: " + textsUnder("stats_cash_unreadable")
+            }
+            for (tag in listOf("stats_cash_out_", "stats_cash_in_")) {
+                check(rule.onAllNodesWithTag(tag + currency).fetchSemanticsNodes().isEmpty()) {
+                    "a failed cashbook read is still drawn as " + tag + currency + ", which reads as zero"
+                }
+            }
+            val mine = textsUnder("stats_debt_mine_" + currency).joinToString(" ")
+            check(mine.contains(mineFig)) { "the debt owed to him is gone with the cashbook: [" + mine + "] instead of " + mineFig }
+            val onMe = textsUnder("stats_debt_on_me_" + currency).joinToString(" ")
+            check(onMe.contains(onMeFig)) { "the debt on him is gone with the cashbook: [" + onMe + "] instead of " + onMeFig }
+            check(f.length() == 7L) { "the damaged cashbook file was written over: " + f.length() + " bytes now" }
+        } finally {
+            runCatching { sc.close() }
+            listOf("cashbook.enc", "cashbook.enc.bak", "cashbook.enc.tmp", "cashbook.enc.corrupt").forEach { File(qApp.noBackupFilesDir, it).delete() }
+        }
+    }
+
 }
