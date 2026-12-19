@@ -1341,4 +1341,31 @@ class BudgetsWalkTest {
         rule.expectTagShown("budget_line_remove_إيجار", "the staged line was not added from a grouped amount")
     }
 
+    /**
+     * The by-person view is not a dead end: a person's line opens the same editor the budget card opens.
+     *
+     * Until 19 Dec 2026 this view drew a person's lines, each naming the budget it belongs to, and offered no way to change any of them -
+     * so a merchant reading his budgets by person could not add a line to a saved budget, which is what he reported. The case drives the
+     * route a person uses: the people view, the edit control on the line, and the dialog arriving with the saved budget in it.
+     */
+    @Test fun thePeopleViewReachesTheSameEditorForASavedBudget() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        settle()
+        click("budget_view_people")
+        settle()
+        rule.expectTagShown("budget_person_edit_" + id, "the people view has no route to the editor for a saved budget")
+        click("budget_person_edit_" + id)
+        waitTag("budget_name")
+        settle()
+        // The dialog is the saved budget's, not an empty new one: it arrives with the name he gave it.
+        rule.expectTextContains("budget_name", budgetName, "the people view opened a dialog that is not the saved budget")
+        // And the add row is there, which is the thing he could not reach.
+        rule.expectTagShown("budget_line_add", "the editor opened from the people view has no add-line control")
+    }
+
 }

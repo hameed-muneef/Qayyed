@@ -195,7 +195,7 @@ fun BudgetsScreen(
         ) {
             if (byPerson) {
                 items(linesByPerson(progresses), key = { "who_" + it.name + "_" + it.currency }) { group ->
-                    PersonCard(group)
+                    PersonCard(group, onEdit = { editing = it })
                 }
             } else {
                 items(budgets, key = { it.id }) { b ->
@@ -310,9 +310,16 @@ fun BudgetsScreen(
     }
 }
 
-/** One person across every budget: what his lines add up to, and each line with the budget it belongs to. */
+/**
+ * One person across every budget: what his lines add up to, and each line with the budget it belongs to.
+ *
+ * [onEdit] opens the same editor the budget card opens. Without it this view was a dead end - a person's lines, each naming its budget,
+ * and no way to change any of them, which is the other half of "I cannot add a line once the budget is saved" (19 Dec 2026). The
+ * control sits on the line it belongs to, because a person can have lines in several budgets and a single edit button at the top would
+ * have to guess which one he meant.
+ */
 @Composable
-private fun PersonCard(group: PersonLines) {
+private fun PersonCard(group: PersonLines, onEdit: (Budgets.Budget) -> Unit) {
     val t = LocalTokens.current
     Card {
         Column(Modifier.fillMaxWidth().testTag("budget_person_" + (if (group.name.isEmpty()) "none" else group.name) + "_" + group.currency), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -342,6 +349,11 @@ private fun PersonCard(group: PersonLines) {
                         fontSize = 12.5.sp,
                         fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
                     )
+                    TextButton(
+                        onClick = { onEdit(b) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("budget_person_edit_" + b.id),
+                    ) { Text(S.budgetEdit, fontSize = 11.5.sp, maxLines = 1) }
                 }
             }
         }
