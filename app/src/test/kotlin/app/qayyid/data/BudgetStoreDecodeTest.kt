@@ -4,6 +4,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The decoder refuses a payload it cannot read whole, rather than handing back the part it could read.
@@ -11,7 +14,14 @@ import org.junit.Test
  * A shorter list or a zeroed amount is the dangerous outcome: the next save writes it back and the records he had are gone, and a budget
  * whose amount became zero looks like real data (audit, 19 Dec 2026). Both cases below would pass on the old decoder, which dropped the
  * record and turned the unparseable amount into 0.
+ *
+ * Robolectric is here for org.json and nothing else, the same reason BudgetStoreRoundTripTest gives: the decoder is built on Android's
+ * JSON classes and the JVM stubs throw "Stub!" before they look at a payload. Without it the two refusals passed for the wrong reason -
+ * the stub threw - and the case that proves the decoder still reads a good file was the one that failed (run 50516874325, step
+ * "App unit tests (JVM)": aFileThatReadsWholeStillReads, "a file whose records all read was refused").
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class BudgetStoreDecodeTest {
     private fun payload(vararg records: String) = "{\"version\":1,\"budgets\":[" + records.joinToString(",") + "]}"
 
