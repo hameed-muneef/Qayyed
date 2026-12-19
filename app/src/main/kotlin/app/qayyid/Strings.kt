@@ -631,9 +631,12 @@ object S {
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
     // Composed by the agent (19 Dec 2026) and reported to him for rewording: the budgets file exists and could not be opened, so the
     // screen says that instead of drawing an empty book over it. Nothing is written while it is shown.
-    const val budgetsUnreadable = "تعذرت قراءة الميزانيات. الملف موجود لكن لم نتمكن من فتحه، ولم يتغير شيء فيه. الإضافة متوقفة حتى تتم قراءة الملف. يمكنك استرجاع نسخة احتياطية من شاشة النسخ الاحتياطي."
+    const val budgetsUnreadable = "تعذرت قراءة الميزانيات. الملف موجود لكن لم نتمكن من فتحه، ولم يتغير شيء فيه. الإضافة متوقفة حتى تتم قراءة الملف. يمكنك استرجاع نسخة احتياطية من شاشة النسخ الاحتياطي، والاسترجاع يستبدل ملف الميزانيات."
     // Composed by the agent (19 Dec 2026), reported for rewording. A delete is not an addition, so it gets its own clause.
     const val budgetsUnreadableDelete = "لم يُحذف شيء: تعذرت قراءة الميزانيات، ولم يُكتب شيء."
+    // Composed by the agent (19 Dec 2026), reported for rewording: the read worked and the write did not, which is a different thing to
+    // tell him than a file he cannot read.
+    const val budgetDeleteFailed = "لم يُحذف شيء. بياناتك كما هي. حاول مرة أخرى."
     // Composed by the agent (19 Dec 2026), reported for rewording. A rename is not an addition, so the clause fits what was refused.
     const val budgetsUnreadableRename = "لم يتغير الاسم: تعذرت قراءة الميزانيات، ولم يُكتب شيء."
     // Composed by the agent (19 Dec 2026), reported for rewording: the rename failed, the cashbox went back, and putting the budgets back

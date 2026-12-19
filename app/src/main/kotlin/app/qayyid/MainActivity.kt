@@ -1159,13 +1159,15 @@ fun QayyidRoot(
                 // A budget holds no entries of its own - it is a lens over the cashbook - so removing one never touches money.
                 onDelete = { id ->
                     val next = budgets.filterNot { it.id == id }
-                    io({ budgetWrite({ budgetBook.readable() }, { budgetBook.save(next) }) }, label = "budgetDelete") { ok, _ ->
-                        if (ok) {
+                    // Two outcomes, two sentences: a file that cannot be read is not a write that failed, and telling him to look for a
+                    // corrupt file when the save simply did not happen sends him the wrong way (audit, 19 Dec 2026).
+                    io({ if (!budgetBook.readable()) 0 else if (budgetBook.save(next)) 1 else 2 }, label = "budgetDelete") { outcome, _ ->
+                        if (outcome == 1) {
                             budgets = next
                             // The warnings this budget already spoke are forgotten with it, so the file cannot grow for ever and a book
                             // restored from a backup cannot carry an id that has already said its piece (17 Dec 2026).
                             runCatching { BudgetWarningMemory(app, bookMode).forgetBudget(id) }
-                        } else toast(S.budgetsUnreadableDelete)
+                        } else toast(if (outcome == 0) S.budgetsUnreadableDelete else S.budgetDeleteFailed)
                     }
                 },
                 onBack = { pop() },

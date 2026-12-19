@@ -159,11 +159,29 @@ class BudgetStore(
         internal fun decode(text: String): List<Budgets.Budget> {
             val arr = JSONObject(text).optJSONArray("budgets")
                 ?: throw IllegalStateException("budgets file carries no budgets array")
+            // Strictness lives here and not in read(): the same reader serves the backup record, and a restore must not be made to throw
+            // because of a rule about the file on disk. Every record is checked before any of it is used.
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: throw IllegalStateException("budgets record " + i + " is not an object")
+                runCatching { Budgets.Period(o.optString("start"), o.optString("end")) }
+                    .getOrElse { throw IllegalStateException("budgets record " + i + " has a period that does not read") }
+                val linesJson = o.optJSONArray("lines") ?: JSONArray()
+                for (j in 0 until linesJson.length()) {
+                    val l = linesJson.optJSONObject(j) ?: throw IllegalStateException("budgets record " + i + " line " + j + " is not an object")
+                    val raw = l.opt("budgeted_minor")
+                    // A field that did not parse must not become zero: a budget whose amount silently turned into 0 looks like real data
+                    // and is worse than one that refused to load (audit, 19 Dec 2026).
+                    if (raw != null && raw !is Number) {
+                        throw IllegalStateException("budgets record " + i + " line " + j + " has an amount that is not a number")
+                    }
+                }
+            }
             val out = read(arr)
-            // A file that holds records and yields none is not an empty book: the caller cannot tell the two apart, and a save on that
-            // baseline replaces everything the file still holds (audit, 19 Dec 2026). It is reported as unreadable instead.
-            if (arr.length() > 0 && out.isEmpty()) {
-                throw IllegalStateException("budgets file holds " + arr.length() + " records and none of them read")
+            // A file that yields fewer budgets than it holds is not a shorter book: the next save writes that shorter list back and the
+            // records that did not decode are gone, silently (audit, 19 Dec 2026). Any record that fails to decode makes the whole file
+            // unreadable - protecting his data beats drawing the part we could read over the part we could not.
+            if (out.size < arr.length()) {
+                throw IllegalStateException("budgets file holds " + arr.length() + " records and only " + out.size + " read")
             }
             return out
         }
