@@ -1519,4 +1519,70 @@ class BudgetsWalkTest {
         }
     }
 
+    /**
+     * The edit path re-reads the file too, not only the add.
+     *
+     * Same shape as the add case and the same bite: the screen opened on a readable book holding a budget, the file is corrupted under
+     * it, and the save must refuse, say it failed, and leave the file byte-identical. On the code before the guard this case writes the
+     * edited list over the file it could not read, which is the loss the whole guard exists to stop (audit, 19 Dec 2026).
+     */
+    @Test fun anEditRefusesWhenTheFileBecameUnreadableAfterTheScreenOpened() {
+        deviceShape("unreadableedit")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the budget this case edits is not on screen after the save")
+        val qApp = ctx as QayyidApp
+        val file = java.io.File(qApp.noBackupFilesDir, qApp.mode().budgetStem + ".enc")
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01))
+        val before = file.readBytes()
+        click("budget_edit_" + id)
+        waitTag("budget_name")
+        clearAndType("budget_name", budgetName + " ٢")
+        click("budget_save")
+        settle()
+        rule.expectTagShown("budget_save_failed", "an edit over a file that became unreadable was not refused")
+        val after = file.readBytes()
+        check(before.contentEquals(after)) {
+            "the budgets file was written over by an edit after it became unreadable: " + before.size + " -> " + after.size + " bytes"
+        }
+    }
+
+    /**
+     * The delete path re-reads the file too, and a refused delete leaves the budget where it was.
+     *
+     * A budget holds no money of its own, so the loss here is the budget itself: the delete writes the whole remaining list, and over an
+     * unreadable file that write replaces everything. The refusal is said in a toast, which has no node to read, so this case asserts
+     * what can be read - the card is still there and the file is byte-identical - and the sentence itself is checked by eye in
+     * Strings.kt (budgetsUnreadableDelete) rather than claimed here (audit, 19 Dec 2026).
+     */
+    @Test fun aDeleteRefusesWhenTheFileBecameUnreadableAfterTheScreenOpened() {
+        deviceShape("unreadabledelete")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the budget this case deletes is not on screen after the save")
+        val qApp = ctx as QayyidApp
+        val file = java.io.File(qApp.noBackupFilesDir, qApp.mode().budgetStem + ".enc")
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01))
+        val before = file.readBytes()
+        click("budget_delete_" + id)
+        waitTag("budget_delete_confirm")
+        click("budget_delete_confirm")
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the delete removed the budget from the screen over a file it could not read, so the screen now disagrees with the file")
+        val after = file.readBytes()
+        check(before.contentEquals(after)) {
+            "the budgets file was written over by a delete after it became unreadable: " + before.size + " -> " + after.size + " bytes"
+        }
+    }
+
 }
