@@ -115,11 +115,22 @@ class BudgetStore(
                     // twice in the by-person view (19 Dec 2026).
                     val category = (lo["category"] as? String)?.trim()?.takeIf { it.isNotBlank() }
                         ?: throw IllegalArgumentException("budgets record holds a line with no category")
-                    Budgets.Line(category, (lo["budgeted_minor"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
+                    // Refused, not coerced: a restore that wrote 0 where the backup held an amount he set is the same loss as the
+                    // decoder turning a bad amount into zero, through a different door. A negative amount is refused for the same reason
+                    // (audit, 19 Dec 2026).
+                    val amount = (lo["budgeted_minor"] as? Number)?.toLong()
+                        ?: throw IllegalArgumentException("budgets record holds a line with no amount")
+                    if (amount < 0L) throw IllegalArgumentException("budgets record holds a line with a negative amount")
+                    Budgets.Line(category, amount,
                         (lo["responsible"] as? String)?.trim() ?: "", (lo["party_id"] as? String)?.trim()?.ifBlank { null })
                 }
-                Budgets.Budget(o["id"] as? String ?: o["name"] as? String ?: "", o["name"] as? String ?: "",
-                    o["currency"] as? String ?: "", period, lines)
+                // An id or a currency that is not there restores a budget the screen cannot open, edit or delete, so the record is
+                // refused rather than restored half-usable (audit, 19 Dec 2026).
+                val id = ((o["id"] as? String) ?: (o["name"] as? String))?.trim().orEmpty()
+                if (id.isBlank()) throw IllegalArgumentException("budgets record holds a budget with no id")
+                val currency = (o["currency"] as? String)?.trim().orEmpty()
+                if (currency.isBlank()) throw IllegalArgumentException("budgets record holds a budget with no currency")
+                Budgets.Budget(id, o["name"] as? String ?: "", currency, period, lines)
             }
         }
 
