@@ -1,5 +1,6 @@
 package app.qayyid
 
+import app.qayyid.data.BUDGET_SAVED
 import app.qayyid.data.budgetWrite
 import app.qayyid.data.PinTrace
 import app.qayyid.data.WriteTrace
@@ -1149,12 +1150,12 @@ fun QayyidRoot(
                     // with the reason when it is false. Nothing here claims a save before the file says so.
                     // Read again at the point of writing, not only when the screen opened: a file that became unreadable while the screen
                     // was open must not be replaced by the empty baseline the screen is holding (audit, 19 Dec 2026).
-                    io({ budgetWrite({ budgetBook.readable() }, { budgetBook.save(next) }) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next; done(ok) }
+                    io({ budgetWrite({ budgetBook.readable() }, { budgetBook.save(next) }) }, label = "budgetSave") { outcome, _ -> if (outcome == BUDGET_SAVED) budgets = next; done(outcome) }
                 },
                 // An edit replaces the entry with the same id: the store writes the whole list, so nothing else about the budget moves.
                 onEdit = { id, name, cur, period, lines, done ->
                     val next = budgets.map { b -> if (b.id == id) b.copy(name = name, currency = cur, period = period, lines = lines) else b }
-                    io({ budgetWrite({ budgetBook.readable() }, { budgetBook.save(next) }) }, label = "budgetSave") { ok, _ -> if (ok) budgets = next; done(ok) }
+                    io({ budgetWrite({ budgetBook.readable() }, { budgetBook.save(next) }) }, label = "budgetSave") { outcome, _ -> if (outcome == BUDGET_SAVED) budgets = next; done(outcome) }
                 },
                 // A budget holds no entries of its own - it is a lens over the cashbook - so removing one never touches money.
                 onDelete = { id ->

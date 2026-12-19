@@ -13,15 +13,15 @@ import org.junit.Test
 class BudgetWriteGuardTest {
     @Test fun anUnreadableFileIsNotWritten() {
         var saved = false
-        val ok = budgetWrite(readable = { false }, save = { saved = true; true })
-        assertFalse("the write reported success over a file that could not be read", ok)
+        val outcome = budgetWrite(readable = { false }, save = { saved = true; true })
+        assertTrue("a file that could not be read was not reported as unreadable: " + outcome, outcome == BUDGET_UNREADABLE)
         assertFalse("the write ran over a file that could not be read", saved)
     }
 
     @Test fun aReadableFileIsWrittenAndTheAnswerIsTheWritesOwn() {
         var saves = 0
-        assertTrue("a readable file with a good write was reported as a failure", budgetWrite(readable = { true }, save = { saves++; true }))
-        assertFalse("a failed write was reported as a success", budgetWrite(readable = { true }, save = { saves++; false }))
+        assertTrue("a readable file with a good write was not reported as saved", budgetWrite(readable = { true }, save = { saves++; true }) == BUDGET_SAVED)
+        assertTrue("a failed write was not reported as a failed write", budgetWrite(readable = { true }, save = { saves++; false }) == BUDGET_WRITE_FAILED)
         assertTrue("the save did not run once per readable write, it ran " + saves + " times", saves == 2)
     }
 }
