@@ -1405,4 +1405,40 @@ class BudgetsWalkTest {
         rule.expectTagShown("budget_line_amount", "pressing the add shortcut at font scale 2.0 did not bring the amount field on screen")
     }
 
+    /**
+     * The statistics block on the Home screen, in the personal book: his four figures per currency, and a selector that changes the period
+     * line and the numbers rather than only the words.
+     *
+     * The arithmetic is HomeStatsTest's job; this case is about the glass - that the block is titled «إحصائيات», that the four figures are
+     * there for the book's currency, and that pressing أسبوع then سنة moves the line under the title.
+     */
+    @Test fun theStatisticsBlockShowsTheFourFiguresAndTheSelectorMovesThePeriod() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, _, _) = seedSpending()
+        relaunch()
+        settle()
+        // Home is where the app opens. The block is a card like the others: the tile opens it.
+        click("home_month")
+        waitTag("stats_period_month")
+        settle()
+        rule.expectTextShown(app.qayyid.P.statisticsTitle, "the Home statistics block is not titled with his word")
+        rule.expectTextShown(app.qayyid.S.periodThisMonth, "the block does not say which period it is showing")
+        // The four figures, in his words, for the book's own currency.
+        for (tag in listOf("stats_cash_out_", "stats_cash_in_", "stats_debt_mine_", "stats_debt_on_me_")) {
+            rule.expectTagShown(tag + currency, "the block is missing " + tag + " for " + currency)
+        }
+        // The selector: week changes the line under the title, year changes it again.
+        click("stats_period_week")
+        settle()
+        rule.expectTextShown(app.qayyid.P.periodThisWeek, "pressing أسبوع did not move the period line to this week")
+        click("stats_period_year")
+        settle()
+        rule.expectTextShown(app.qayyid.P.periodThisYear, "pressing سنة did not move the period line to this year")
+        // And back to the default, so the case leaves the block where he expects to find it.
+        click("stats_period_month")
+        settle()
+        rule.expectTextShown(app.qayyid.S.periodThisMonth, "pressing شهر did not bring the block back to this month")
+    }
+
 }
