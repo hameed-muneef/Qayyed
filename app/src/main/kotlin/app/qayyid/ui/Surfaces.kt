@@ -527,6 +527,8 @@ fun CollapsibleCard(
                         }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        // The open card's own header carries a tag: the collapsed face behind it draws the same title and subtitle, so a
+                        // case that counted the text found two nodes (run 50476269993). This is the one on the sheet.
                         Text(
                             title,
                             color = if (useHeroSheet) Color.White else t.text,
@@ -534,6 +536,7 @@ fun CollapsibleCard(
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = if (imeOpen) 1 else 2,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("page_title"),
                         )
                         if (!subtitle.isNullOrBlank() && !imeOpen) {
                             Text(
@@ -543,6 +546,7 @@ fun CollapsibleCard(
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("page_subtitle"),
                             )
                         }
                     }

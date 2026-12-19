@@ -847,6 +847,7 @@ class BudgetsWalkTest {
         clearAndType("budget_line_category", cat)
         clearAndType("budget_line_amount", major(budgeted, other))
         clearAndType("budget_line_who", "")
+        rule.scrollToTag("budget_line_add", "the add-line control left the dialog while the line was being typed")
         click("budget_line_add")
         settle()
         click("budget_save")
@@ -1374,7 +1375,9 @@ class BudgetsWalkTest {
         settle()
         // The dialog is the saved budget's, not an empty new one: it arrives with the name he gave it.
         rule.expectTextContains("budget_name", budgetName, "the people view opened a dialog that is not the saved budget")
-        // And the add row is there, which is the thing he could not reach.
+        // And the add row is there, which is the thing he could not reach. The dialog is taller than the screen, so the row is brought
+        // into view the way a person brings it: the dialog scrolls, and the case must scroll it before it may say the row is not there.
+        rule.scrollToTag("budget_line_add", "the editor opened from the people view has no add-line control")
         rule.expectTagShown("budget_line_add", "the editor opened from the people view has no add-line control")
         // The door opening is not the room working: add a line through it, save, and the line must be in the book afterwards. A route
         // that opens a dialog which cannot save is the same dead end one step further in (audit, 19 Dec 2026).
@@ -1382,6 +1385,7 @@ class BudgetsWalkTest {
         clearAndType("budget_line_category", addedCat)
         clearAndType("budget_line_amount", major(7_000L, currency))
         clearAndType("budget_line_who", "")
+        rule.scrollToTag("budget_line_add", "the add-line control left the dialog while the line was being typed")
         click("budget_line_add")
         settle()
         click("budget_save")
@@ -1425,23 +1429,27 @@ class BudgetsWalkTest {
         click("home_month")
         waitTag("stats_period_month")
         settle()
-        rule.expectTextShown(app.qayyid.P.statisticsTitle, "the Home statistics block is not titled with his word")
-        rule.expectTextShown(app.qayyid.S.periodThisMonth, "the block does not say which period it is showing")
-        // The four figures, in his words, for the book's own currency.
+        // The open card draws its own header, and the collapsed face behind it draws the same words: the title and the period line are
+        // read on the sheet's header (page_title / page_subtitle), not counted by text.
+        rule.expectTextContains("page_title", app.qayyid.P.statisticsTitle, "the Home statistics block is not titled with his word")
+        rule.expectTextContains("page_subtitle", app.qayyid.S.periodThisMonth, "the block does not say which period it is showing")
+        // The four figures, in his words, for the book's own currency. The sheet's body scrolls, so each one is brought into view first.
         for (tag in listOf("stats_cash_out_", "stats_cash_in_", "stats_debt_mine_", "stats_debt_on_me_")) {
+            rule.scrollToTag(tag + currency, "the block is missing " + tag + " for " + currency)
             rule.expectTagShown(tag + currency, "the block is missing " + tag + " for " + currency)
         }
         // The selector: week changes the line under the title, year changes it again.
+        rule.scrollToTag("stats_period_week", "the selector has no أسبوع chip")
         click("stats_period_week")
         settle()
-        rule.expectTextShown(app.qayyid.P.periodThisWeek, "pressing أسبوع did not move the period line to this week")
+        rule.expectTextContains("page_subtitle", app.qayyid.P.periodThisWeek, "pressing أسبوع did not move the period line to this week")
         click("stats_period_year")
         settle()
-        rule.expectTextShown(app.qayyid.P.periodThisYear, "pressing سنة did not move the period line to this year")
+        rule.expectTextContains("page_subtitle", app.qayyid.P.periodThisYear, "pressing سنة did not move the period line to this year")
         // And back to the default, so the case leaves the block where he expects to find it.
         click("stats_period_month")
         settle()
-        rule.expectTextShown(app.qayyid.S.periodThisMonth, "pressing شهر did not bring the block back to this month")
+        rule.expectTextContains("page_subtitle", app.qayyid.S.periodThisMonth, "pressing شهر did not bring the block back to this month")
     }
 
 }
