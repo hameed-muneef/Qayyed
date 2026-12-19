@@ -6615,8 +6615,10 @@ class ScreensTest {
         val party = newId(st.addParty("شخص الإحصاء", null, true, false))
         val earlier = java.time.LocalDate.now().minusMonths(2).withDayOfMonth(15).toString()
         check(st.addPayment(party, Side.RECEIVABLE, "YER", 500_000, null, earlier) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
-        // A debt in the same earlier period, so a block that aggregated debts all-time instead of in the period is caught too.
+        // Both debts, in the same earlier period, so a block that aggregated debts all-time instead of in the period is caught on either
+        // figure and not only on «ديون علي» (audit, 19 Dec 2026).
         check(st.addDebt(party, Side.PAYABLE, "YER", 300_000, null, earlier) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addDebt(party, Side.RECEIVABLE, "YER", 200_000, null, earlier) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         val currency = st.snapshot().displayBase
         check(currency.isNotBlank()) { "the seeded entry did not give the book a display currency, so the case proves nothing" }
         val sc = unlockedPersonal(qApp)
@@ -6708,11 +6710,28 @@ class ScreensTest {
             check(rule.onAllNodes(yearChip and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().isNotEmpty()) {
                 "«سنة» is not the picked period after the tap, so nothing below would mean anything"
             }
-            // Out of composition: the sheet is closed, which is what dropped the selection before the period was hoisted.
+            // Out of composition means the tile itself, not the sheet: closing the sheet disposes only the dialog's content while the tile
+            // lambda that held the old `remember` stays composed (Screens.kt:814/844, Surfaces.kt:471-487). The period lived in that
+            // lambda on 09aebbcb, so the only exit that can lose it is Home's lazy list dropping the tile.
             pressBack(); settle()
-            check(rule.onAllNodes(yearChip).fetchSemanticsNodes().isEmpty()) {
-                "the statistics block is still on screen after the sheet was closed, so nothing left composition"
+            var out = false
+            repeat(8) {
+                if (!out) {
+                    rule.swipeOnRoot(up = true, step = "home scrolled past the month tile")
+                    settle()
+                    out = runCatching { rule.onAllNodesWithTag("home_month").fetchSemanticsNodes().isEmpty() }.getOrDefault(false)
+                }
             }
+            check(out) { "the month tile never left Home's list, so nothing was disposed and this case would prove nothing" }
+            var backToTile = false
+            repeat(10) {
+                if (!backToTile) {
+                    rule.swipeOnRoot(up = false, step = "home scrolled back to the month tile")
+                    settle()
+                    backToTile = runCatching { rule.onAllNodesWithTag("home_month").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+                }
+            }
+            check(backToTile) { "Home did not come back to the month tile" }
             click("home_month"); waitTag("stats_period_month"); settle()
             check(rule.onAllNodes(yearChip and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().isNotEmpty()) {
                 "the block came back on a different period: «سنة» is no longer the picked chip, so closing it silently changed it"
@@ -6751,6 +6770,9 @@ class ScreensTest {
         listOf(".bak", ".tmp", ".corrupt").forEach { File(qApp.noBackupFilesDir, personalFile + it).delete() }
         val f = File(qApp.noBackupFilesDir, personalFile)
         f.writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6, 7))
+        // The bytes, not the length: a seven-byte length is also satisfied by a fresh seven-byte file, so it cannot say the file was
+        // left alone. These are the same seven bytes read back at the end (audit, 19 Dec 2026).
+        val before = f.readBytes()
         val sc = unlockedPersonal(qApp)
         try {
             click("home_month"); waitTag("stats_period_month"); settle()
@@ -6769,7 +6791,10 @@ class ScreensTest {
             check(amountIs("stats_debt_on_me_" + currency, onMeFig)) {
                 "the debt on him is gone with the cashbook: " + textsUnder("stats_debt_on_me_" + currency) + " instead of " + onMeFig
             }
-            check(f.length() == 7L) { "the damaged Personal cashbook file was written over: " + f.length() + " bytes now" }
+            val after = f.readBytes()
+            check(before.contentEquals(after)) {
+                "the damaged Personal cashbook file was written over: " + before.size + " -> " + after.size + " bytes"
+            }
         } finally {
             runCatching { sc.close() }
             listOf("", ".bak", ".tmp", ".corrupt").forEach { File(qApp.noBackupFilesDir, personalFile + it).delete() }
