@@ -697,6 +697,10 @@ private fun BudgetDialog(
     // Which saved line the fields below are editing, or null when the next add is a new line.
     var editingLine by remember { mutableStateOf<Int?>(null) }
     var saving by remember { mutableStateOf(false) }
+    // The sheet scrolls; this is the same state the content column uses, so the shortcut beside «البنود» can bring the add row into view
+    // without him hunting for it at a large font. The merchant who cannot find the control is the one who is actually harmed (19 Dec 2026).
+    val sheetScroll = rememberScrollState()
+    val sheetScope = rememberCoroutineScope()
     // Leaving with unsaved changes asks first, the way the entry form next door already does (audit round 2, 17 Dec 2026).
     var confirmDiscard by remember { mutableStateOf(false) }
     val period = runCatching { Budgets.Period(start, end) }.getOrNull()
@@ -753,7 +757,7 @@ private fun BudgetDialog(
             // The sheet scrolls: the fields, the saved lines, the add row and its confirmation do not all fit a 320x640 window
             // once there is a line in the list (run 49960107430: the second add was tapped at coordinates below the window and the
             // app never saw it, and the confirmation's clipped bounds were empty). Scrolling keeps every control reachable.
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(sheetScroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it; bad = false }, label = { Text(S.budgetName) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_name"))
                 if (currencyLocked) {
                     // Three reasons, said apart, because one sentence for all of them told him to delete lines a new budget does not have:
@@ -788,7 +792,17 @@ private fun BudgetDialog(
                     OutlinedTextField(end, { end = it }, label = { Text(S.budgetTo) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_to"))
                 }
                 if (period == null) Text(S.budgetPeriodBad, color = LocalTokens.current.rust, fontSize = 12.sp)
-                Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    // A way to the add row that does not depend on finding it: at font scale 2.0 the fields sit below the first screenful,
+                    // and «لا يوجد هناك خيار» was the report. The control scrolls the sheet to the row it names; it does not add a second
+                    // add button, so there is still one place a line is written.
+                    TextButton(
+                        onClick = { sheetScope.launch { sheetScroll.animateScrollTo(sheetScroll.maxValue) } },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("budget_lines_add_shortcut"),
+                    ) { Text(S.budgetAddLine, fontSize = 11.5.sp, maxLines = 1) }
+                }
                 lines.forEachIndexed { index, l ->
                     // Every saved line can be changed or taken out here, not only added: he asked to edit a line and its amount after
                     // saving, and a list that only grows is half a feature. Editing loads the line into the fields below; adding while a

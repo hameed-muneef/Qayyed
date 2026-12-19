@@ -1366,6 +1366,24 @@ class BudgetsWalkTest {
         rule.expectTextContains("budget_name", budgetName, "the people view opened a dialog that is not the saved budget")
         // And the add row is there, which is the thing he could not reach.
         rule.expectTagShown("budget_line_add", "the editor opened from the people view has no add-line control")
+
+        // Second pass at font scale 2.0. A control below the fold is a control he cannot find, and "reachable by scrolling" is the kind of
+        // claim that stays true until someone puts a fixed-height box in the wrong place. So: the shortcut beside «البنود» must be on the
+        // glass at 2.0, and pressing it must put the add row's own field on the glass.
+        click("budget_cancel")
+        settle()
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        click("budget_view_people")
+        settle()
+        click("budget_person_edit_" + id)
+        waitTag("budget_lines_add_shortcut")
+        settle()
+        rule.expectTagShown("budget_lines_add_shortcut", "at font scale 2.0 there is no on-screen way to the add row")
+        click("budget_lines_add_shortcut")
+        settle()
+        rule.expectTagShown("budget_line_amount", "pressing the add shortcut at font scale 2.0 did not bring the amount field on screen")
     }
 
 }
