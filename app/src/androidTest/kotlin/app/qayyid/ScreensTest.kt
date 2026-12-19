@@ -6652,19 +6652,24 @@ class ScreensTest {
         val st = qApp.store(app.qayyid.data.Mode.PERSONAL)
         val today = java.time.LocalDate.now()
         val beforeThisMonth = today.withDayOfMonth(1).minusDays(1)
-        // In January the last day before this month is in the previous year, so the two periods differ in the month but not in the
-        // year. The expected year figure is computed from that, not skipped, so the case asserts the right number in every month.
+        // In January the last day before this month is in the previous year, so the year's total is today's collection alone and this case
+        // cannot tell «شهر» from «سنة» by the figure. It says so in the log instead of pretending otherwise, and the chip's selected state
+        // still proves the period was kept. Pinning the app's clock was tried and withdrawn: today() also dates stored rows and drives the
+        // cashbook write guards, so a fixed day there can reject a merchant's real-dated entry (audit, 19 Dec 2026).
         val twoPeriodsDiffer = beforeThisMonth.year == today.year
         val party = newId(st.addParty("عميل الإحصاء", null, true, false))
         check(st.addPayment(party, Side.RECEIVABLE, "YER", 500_000, null, today.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
         check(st.addPayment(party, Side.RECEIVABLE, "YER", 1_000_000, null, beforeThisMonth.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
         val currency = st.snapshot().displayBase
         check(currency.isNotBlank()) { "the seeded entries did not give the book a display currency, so the case proves nothing" }
-        val monthFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(500_000L), currency)
+        val monthFig = app.qayyid.ui.formatMoney(500_000L, currency)
         val yearMinor = if (twoPeriodsDiffer) 1_500_000L else 500_000L
-        val yearFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(yearMinor), currency)
+        val yearFig = app.qayyid.ui.formatMoney(yearMinor, currency)
         val sc = unlockedPersonal(qApp)
         try {
+            // The month tile is waited for, not assumed: the unlock guarantees the receivables tile, not this one.
+            rule.scrollToTag("home_month", "Home has no month tile to read the figure from")
+            waitTag("home_month"); settle()
             // Month is the default: the face carries today's collection and not the year's total.
             val monthFace = textsUnder("home_month").joinToString(" ")
             check(plain(monthFace).contains(plain(monthFig))) { "the month face does not carry this month's collection " + monthFig + ": " + monthFace }
@@ -6701,7 +6706,7 @@ class ScreensTest {
         val currency = st.snapshot().displayBase
         check(currency.isNotBlank()) { "the seeded entries did not give the book a display currency, so the case proves nothing" }
         val yearMinor = if (twoPeriodsDiffer) 1_500_000L else 500_000L
-        val yearFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(yearMinor), currency)
+        val yearFig = app.qayyid.ui.formatMoney(yearMinor, currency)
         val yearChip = androidx.compose.ui.test.hasTestTag("stats_period_year")
         val sc = unlockedPersonal(qApp)
         try {
@@ -6760,8 +6765,8 @@ class ScreensTest {
         check(st.addDebt(party, Side.PAYABLE, "YER", 300_000, null, today) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         val currency = st.snapshot().displayBase
         check(currency.isNotBlank()) { "the seeded debts did not give the book a display currency, so the case proves nothing" }
-        val mineFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(700_000L), currency)
-        val onMeFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(300_000L), currency)
+        val mineFig = app.qayyid.ui.formatMoney(700_000L, currency)
+        val onMeFig = app.qayyid.ui.formatMoney(300_000L, currency)
         // Personal, so the statistics block exists at all, then the app is closed before the file is touched.
         val first = unlockedPersonal(qApp)
         try { waitTag("card_receivable") } finally { runCatching { first.close() } }
