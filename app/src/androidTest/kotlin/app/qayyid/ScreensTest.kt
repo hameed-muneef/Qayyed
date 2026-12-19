@@ -6812,6 +6812,12 @@ class ScreensTest {
         // The bytes, not the length: a seven-byte length is also satisfied by a fresh seven-byte file, so it cannot say the file was
         // left alone. These are the same seven bytes read back at the end (audit, 19 Dec 2026).
         val before = f.readBytes()
+        // The next launch opens the Business book, not the Personal one, and the switch happens in the session - the route every other
+        // Personal case takes. A cold start INTO the Personal book lands on the welcome screen: the opening route is `sn.business == null`
+        // -> Welcome (MainActivity.kt:641), and a book made by a switch has no name row at all (MainActivity.kt:876-878), so the Personal
+        // book is exactly that case. That is a routing fact about personal books, not the cashbook, and a case about the cashbook notice
+        // must not stand on it (run 50534719849: the tree at the timeout was «ابدأ», welcome_restore).
+        qApp.writeModePref(app.qayyid.data.Mode.BUSINESS)
         // The header chip is what is certainly there with a cashbook that will not open; the month tile is then scrolled to.
         val sc = unlockedPersonal(qApp, home = "mode_switch")
         try {
