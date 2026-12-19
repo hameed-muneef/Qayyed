@@ -1365,8 +1365,11 @@ class BudgetsWalkTest {
         settle()
         click("budget_view_people")
         settle()
-        rule.expectTagShown("budget_person_edit_" + id, "the people view has no route to the editor for a saved budget")
-        click("budget_person_edit_" + id)
+        // One budget can stand in two cards - a line under a person and a line under nobody - so the control's tag carries the card's
+        // person and currency too, and this case takes the named person's card.
+        val editTag = "budget_person_edit_" + who + "_" + currency + "_" + id
+        rule.expectTagShown(editTag, "the people view has no route to the editor for a saved budget")
+        click(editTag)
         waitTag("budget_name")
         settle()
         // The dialog is the saved budget's, not an empty new one: it arrives with the name he gave it.
@@ -1396,7 +1399,7 @@ class BudgetsWalkTest {
         settle()
         click("budget_view_people")
         settle()
-        click("budget_person_edit_" + id)
+        click(editTag)
         waitTag("budget_lines_add_shortcut")
         settle()
         rule.expectTagShown("budget_lines_add_shortcut", "at font scale 2.0 there is no on-screen way to the add row")

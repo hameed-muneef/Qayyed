@@ -358,7 +358,12 @@ private fun PersonCard(group: PersonLines, onEdit: (Budgets.Budget) -> Unit) {
                         TextButton(
                             onClick = { onEdit(b) },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                            modifier = Modifier.testTag("budget_person_edit_" + b.id),
+                            // The card's own identity goes into the tag: one budget can appear in two cards (a line under a person and a
+                            // line under nobody), and a tag shared by two cards is a control the harness cannot tell apart - 2 nodes on
+                            // run 50469225130. The card tag at the top of this composable uses the same person-and-currency key.
+                            modifier = Modifier.testTag(
+                                "budget_person_edit_" + (if (group.name.isEmpty()) "none" else group.name) + "_" + group.currency + "_" + b.id
+                            ),
                         ) { Text(S.budgetEdit, fontSize = 11.5.sp, maxLines = 1) }
                     }
                 }
