@@ -1,5 +1,6 @@
 package app.qayyid.data
 
+import app.qayyid.domain.Side
 import java.time.LocalDate
 
 /**
@@ -9,10 +10,10 @@ import java.time.LocalDate
  * currencies: no conversion at all - «لو في أكثر من اعمله احصائيات على كل عملة» - so each currency is summed only in itself and gets its
  * own group, the display currency's group first. A merchant with one currency sees one group and no currency chrome.
  *
- * What moves with the period selector and what does not, said here rather than discovered later:
- * - «المصروف» and «المدخولات» are flows over the chosen period, so they change with week / month / year.
- * - «ديون لي» and «ديون علي» are the open balances as of today, which do not belong to a week or a year: a debt taken in March is still
- *   owed in December. They are the same in all three periods until he says he wants debts *raised in* the period instead.
+ * All four figures belong to the chosen period (the owner's answer of 19 Dec 2026: «ايوة» - the debts are period-based too):
+ * - «المصروف» and «المدخولات» are cash flows over the period;
+ * - «ديون لي» and «ديون علي» are the debts RAISED inside it, in [debtsRaisedIn], so week, month and year are three different sets of all
+ *   four numbers and not three labels over one month.
  */
 data class HomeStatsGroup(
     val currency: String,
@@ -73,3 +74,18 @@ fun homeStatsGroups(
         )
     }
 }
+
+/**
+ * The debts raised inside a period, per currency, in one direction.
+ *
+ * The sum itself is [Snapshot.flow] - the one debt calculation the app already has - so this is only the per-currency shape the block
+ * draws. The date that decides the period is the entry's own date, LedgerEntryEntity.entryDate: the date the debts screen prints on the
+ * row and the date the merchant typed when he recorded the debt. Not the party's first line and not an allocation's date, which would
+ * move a debt into a week it was not raised in.
+ *
+ * Payments never subtract here: this is what was lent in the period, not what is still owed on it. A cancelled debt is not a debt that
+ * was raised, so flow leaves the rows a REVERSAL points at out.
+ */
+fun debtsRaisedIn(snapshot: Snapshot, side: Side, from: String, to: String): Map<String, Long> =
+    (snapshot.currencies + snapshot.inUseCurrencies).distinct()
+        .associateWith { snapshot.flow("DEBT", side, it, from, to) }

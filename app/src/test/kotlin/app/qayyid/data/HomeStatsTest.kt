@@ -1,5 +1,7 @@
 package app.qayyid.data
 
+import app.qayyid.database.LedgerEntryEntity
+import app.qayyid.domain.Side
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -26,12 +28,32 @@ class HomeStatsTest {
         item("d2", CashKind.INCOME, "USD", 30_00L, "2026-12-16"),
     )
 
-    private val receivable = mapOf("YER" to 150_000L, "USD" to 12_00L)
-    private val payable = mapOf("YER" to 40_000L)
+    /** A debt raised on a date, in the shape the ledger stores: the entry's own date is what puts it in a period. */
+    private fun debt(id: String, side: Side, currency: String, amount: Long, date: String) = LedgerEntryEntity(
+        id = id, reference = id, type = "DEBT", partyId = "p-" + id, side = side.name, currency = currency,
+        amountMinor = amount, effectMinor = amount, entryDate = date, dueDate = null, description = null,
+        createdAt = 0L, reversesEntryId = null, correctionOfId = null, actor = "user",
+    )
+
+    private val entries = listOf(
+        debt("d1", Side.RECEIVABLE, "YER", 150_000L, "2026-12-18"),  // this week, month and year
+        debt("d2", Side.RECEIVABLE, "YER", 60_000L, "2026-06-10"),   // this year only
+        debt("d3", Side.RECEIVABLE, "USD", 12_00L, "2026-12-17"),
+        debt("d4", Side.PAYABLE, "YER", 40_000L, "2026-12-16"),
+        debt("d5", Side.PAYABLE, "YER", 90_000L, "2026-03-05"),      // this year only
+    )
+
+    /** The same snapshot shape the screen reads, so the test goes through Snapshot.flow exactly as the block does. */
+    private val snap = Snapshot(null, listOf("YER", "USD"), emptyList(), entries)
 
     private fun groups(period: HomeStatsPeriod, display: String? = "YER"): List<HomeStatsGroup> {
         val (from, to) = homeStatsRange(period, today)
-        return homeStatsGroups(items, receivable, payable, listOf("YER", "USD"), display, from, to)
+        return homeStatsGroups(
+            items,
+            debtsRaisedIn(snap, Side.RECEIVABLE, from, to),
+            debtsRaisedIn(snap, Side.PAYABLE, from, to),
+            listOf("YER", "USD"), display, from, to,
+        )
     }
 
     @Test fun theMonthGroupsSumEachCurrencyInItselfAndNothingElse() {
@@ -43,7 +65,7 @@ class HomeStatsTest {
         assertEquals(20_000L, yer.cashInMinor)
         assertEquals(7_00L, usd.cashOutMinor)
         assertEquals(30_00L, usd.cashInMinor)
-        // The debts are open balances per currency, not converted into each other.
+        // The debts raised in the month, per currency, not converted into each other. The June and March debts are outside it.
         assertEquals(150_000L, yer.debtMineMinor)
         assertEquals(40_000L, yer.debtOnMeMinor)
         assertEquals(12_00L, usd.debtMineMinor)
@@ -69,6 +91,24 @@ class HomeStatsTest {
         assertNotEquals("the year and the month print the same figure, so the selector only moves a label", year.cashOutMinor, month.cashOutMinor)
     }
 
+    /**
+     * The owner's answer of 19 Dec 2026: the debts are period-based too. A debt raised in June belongs to the year and to no month, and a
+     * debt raised this week is in all three - so the two debt figures move with the selector as well.
+     */
+    @Test fun theDebtFiguresMoveWithThePeriodToo() {
+        val week = groups(HomeStatsPeriod.WEEK).first { it.currency == "YER" }
+        val month = groups(HomeStatsPeriod.MONTH).first { it.currency == "YER" }
+        val year = groups(HomeStatsPeriod.YEAR).first { it.currency == "YER" }
+        // Raised this week: 18 Dec is inside the week that began on the 19th? No - the week starts on the 19th, so this week holds no debt
+        // and the month holds the 18 Dec one.
+        assertEquals(0L, week.debtMineMinor)
+        assertEquals(150_000L, month.debtMineMinor)
+        assertEquals(210_000L, year.debtMineMinor)
+        assertEquals(40_000L, month.debtOnMeMinor)
+        assertEquals(130_000L, year.debtOnMeMinor)
+        assertNotEquals("the debt figures do not move with the period", month.debtMineMinor, year.debtMineMinor)
+    }
+
     @Test fun theWeeksFirstDayIsTheAppsOwnSaturday() {
         // 19 Dec 2026 is a Saturday: the week it falls in starts that day, and yesterday is the week before.
         assertEquals("2026-12-19" to "2026-12-19", homeStatsRange(HomeStatsPeriod.WEEK, today))
@@ -78,4 +118,36 @@ class HomeStatsTest {
         assertEquals("2026-01-01" to "2026-12-19", homeStatsRange(HomeStatsPeriod.YEAR, today))
         assertTrue(homeStatsRange(HomeStatsPeriod.YEAR, today).first.startsWith("2026-01-01"))
     }
+    /**
+     * The pair that separates "raised in the period" from "outstanding in the period", which is the difference he chose (19 Dec 2026):
+     * a debt raised before the week and paid inside it adds nothing to the week's figure, and a debt raised AND fully paid inside the week
+     * still counts.
+     */
+    @Test fun aDebtCountsWhenItWasRaisedAndNotWhenItWasPaid() {
+        val payment = LedgerEntryEntity(
+            id = "p1", reference = "P-1", type = "PAYMENT", partyId = "p-d1", side = Side.RECEIVABLE.name, currency = "YER",
+            amountMinor = 150_000L, effectMinor = -150_000L, entryDate = "2026-12-19", dueDate = null, description = null,
+            createdAt = 0L, reversesEntryId = null, correctionOfId = null, actor = "user",
+        )
+        val raisedBeforeWeekPaidInside = listOf(
+            debt("old", Side.RECEIVABLE, "YER", 150_000L, "2026-12-18"),  // Friday, the week before
+            payment,                                                       // paid on the Saturday, inside this week
+        )
+        val (wFrom, wTo) = homeStatsRange(HomeStatsPeriod.WEEK, today)
+        assertEquals(
+            "a debt raised before the week added to the week's figure because it was paid inside it",
+            mapOf("YER" to 0L),
+            debtsRaisedIn(Snapshot(null, listOf("YER"), emptyList(), raisedBeforeWeekPaidInside), Side.RECEIVABLE, wFrom, wTo),
+        )
+        val raisedAndPaidInside = listOf(
+            debt("new", Side.RECEIVABLE, "YER", 25_000L, "2026-12-19"),
+            payment.copy(id = "p2", reference = "P-2", amountMinor = 25_000L, effectMinor = -25_000L),
+        )
+        assertEquals(
+            "a debt raised and fully paid inside the week stopped counting",
+            mapOf("YER" to 25_000L),
+            debtsRaisedIn(Snapshot(null, listOf("YER"), emptyList(), raisedAndPaidInside), Side.RECEIVABLE, wFrom, wTo),
+        )
+    }
+
 }

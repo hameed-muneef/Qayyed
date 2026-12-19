@@ -868,9 +868,17 @@ modifier = mod.testTag("card_payable"),
                         // currency's group first, and no currency chrome at all when the book holds one.
                         val statsCash = remember(snap, cashSnap) { app.qayyid.data.CashbookAggregator.unifiedItems(snap, cashSnap) }
                         val range = remember(statsPeriod.value, today) { app.qayyid.data.homeStatsRange(statsPeriod.value, today) }
-                        val groups = remember(statsCash, rec, payOpen, range, curs, oneBase) {
+                        // The debts are the ones RAISED inside the chosen period, not the open balances: his answer of 19 Dec 2026, so all
+                        // four figures move with the selector.
+                        val statsMine = remember(snap, range) {
+                            app.qayyid.data.debtsRaisedIn(snap, Side.RECEIVABLE, range.first, range.second)
+                        }
+                        val statsOnMe = remember(snap, range) {
+                            app.qayyid.data.debtsRaisedIn(snap, Side.PAYABLE, range.first, range.second)
+                        }
+                        val groups = remember(statsCash, statsMine, statsOnMe, range, curs, oneBase) {
                             app.qayyid.data.homeStatsGroups(
-                                statsCash, rec.toMap(), payOpen.toMap(), curs, oneBase, range.first, range.second,
+                                statsCash, statsMine, statsOnMe, curs, oneBase, range.first, range.second,
                             )
                         }
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
