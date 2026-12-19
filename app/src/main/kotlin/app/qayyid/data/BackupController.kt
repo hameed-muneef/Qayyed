@@ -302,6 +302,9 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
                 // The merchant is told on the restore result, where he is looking when it happens, not on a screen he may
                 // never open: a note that waited for the budgets screen was a restore that quietly emptied his budgets.
                 if (!ok) app.prefsOf(mode).recordStartupFailure("restore: the budgets file was not written; the book was restored")
+                // A DEVELOPER RECORD, not a merchant notification: nothing in production reads Prefs.startupFailures, so this line is
+                // evidence for whoever is looking at the phone, not a sentence he will see. Said here so nobody reads it as a warning
+                // (audit, 19 Dec 2026).
                 else if (!oldReadable) app.prefsOf(mode).recordStartupFailure("restore: the budgets file could not be read before the restore; the backup's budgets replaced it")
             }.onFailure { e ->
                 // The record the backup carried is refused whole by BudgetStore.fromMap rather than read as an empty book, so this is

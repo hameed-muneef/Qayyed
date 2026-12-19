@@ -7,8 +7,10 @@ import org.junit.Test
 /**
  * A budget write refuses when the file cannot be read, and the refusal is proved rather than read in the source.
  *
- * The screen's add, edit and delete all go through [budgetWrite], so this is the case that would fail on the code before 19 Dec 2026: that
- * code called the store's save directly, so an unreadable file was replaced by whatever list the screen was holding.
+ * The screen's add and edit go through [budgetWrite]; delete does not, because it answers a toast rather than a dialog and computes the
+ * same three outcomes in MainActivity. So this covers the helper, not the call sites and not delete - the device cases in BudgetsWalkTest
+ * cover those, and neither case stands in for the other. This is the case that would fail on the code before 19 Dec 2026: that code called
+ * the store's save directly, so an unreadable file was replaced by whatever list the screen was holding.
  */
 class BudgetWriteGuardTest {
     @Test fun anUnreadableFileIsNotWritten() {
