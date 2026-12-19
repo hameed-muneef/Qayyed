@@ -159,8 +159,8 @@ class StatementCsvTest {
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals("دفع لي - ملغى", rows[2][2])
         // The cancellation row names what it cancels, by type and the date of the entry it undoes.
-        // The cancel row names the payment by the word the payment column uses: the rename reaches here too.
-        assertEquals("إلغاء قيد: ما تم دفعه 2/1/2026", rows[3][2])
+        // A sentence names the act («دفعة»), not the column header («ما تم دفعه»): the rename of the column stopped at the column.
+        assertEquals("إلغاء قيد: دفعة 2/1/2026", rows[3][2])
         // A cancellation is neither a debt nor a payment: both of those cells are empty and its figure is in the cancel column.
         assertEquals("", rows[3][4])
         assertEquals("", rows[3][5])

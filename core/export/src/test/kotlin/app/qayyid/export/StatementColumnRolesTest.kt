@@ -1,7 +1,6 @@
 package app.qayyid.export
 
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
 /**
@@ -22,7 +21,8 @@ class StatementColumnRolesTest {
         assertNotEquals("the per-row balance borrows the direction word's name", Unsigned.ROW_BALANCE_COLUMN, "رصيد")
         assertNotEquals("the closing figure borrows the direction word's name", Unsigned.REMAINING, "رصيد")
         assertNotEquals("the per-row balance borrows the debt column's name", Unsigned.ROW_BALANCE_COLUMN, Unsigned.DEBT_COLUMN)
-        assertNotEquals("the payment column was renamed for a reason and must not go back", Unsigned.PAYMENT_COLUMN, "دفعة")
-        assertEquals("ما تم دفعه", Unsigned.PAYMENT_COLUMN)
+        // The column header and the act are two words: the header says what happened to the money, a sentence names the entry type.
+        assertNotEquals("the payment column and the sentence word are the same again", Unsigned.PAYMENT_COLUMN, Unsigned.PAYMENT_WORD)
+        assertNotEquals("the sentence word borrows the debt column's name", Unsigned.PAYMENT_WORD, Unsigned.DEBT_COLUMN)
     }
 }

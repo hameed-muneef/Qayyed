@@ -26,8 +26,8 @@ class StatementPdfCancelLabelTest {
     @Test fun aCancellationRowNamesTheEntryItCancelsAndThatEntrysDate() {
         assertEquals("إلغاء قيد: دين 1/1/2026", StatementPdf.cancelRowLabel(entry("DEBT", "2026-01-01")))
         // 2 January: the same string the CSV prints for a payment dated 2026-01-02, so a month-first formatter reads 1/2.
-        // The cancel row names the payment with the payment column's own word, which changed on 19 Dec 2026.
-        assertEquals("إلغاء قيد: ما تم دفعه 2/1/2026", StatementPdf.cancelRowLabel(entry("PAYMENT", "2026-01-02")))
+        // A sentence names the act («دفعة»); the column header is the one that became «ما تم دفعه» on 19 Dec 2026.
+        assertEquals("إلغاء قيد: دفعة 2/1/2026", StatementPdf.cancelRowLabel(entry("PAYMENT", "2026-01-02")))
         assertEquals("إلغاء قيد: دين 20/12/2025", StatementPdf.cancelRowLabel(entry("DEBT", "2025-12-20")))
     }
 

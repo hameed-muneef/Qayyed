@@ -184,7 +184,8 @@ class PersonalStatementWordsTest {
             "card row, other way" to app.qayyid.P.partyDebtor,
             "party list row" to app.qayyid.P.partyCreditor,
             "held line (collection card, reminders card)" to app.qayyid.P.partyCreditor,
-            "receipt line, payment" to Unsigned.PAYMENT_COLUMN,
+            // The receipt names the act, not the column header - the comment above this map says «دفعة» and the map now agrees.
+            "receipt line, payment" to Unsigned.PAYMENT_WORD,
             "receipt line, debt" to app.qayyid.P.partyDebtor,
             "reminder notification" to app.qayyid.P.partyDebtor,
             "statement" to app.qayyid.P.partyCreditor,
@@ -224,7 +225,7 @@ class PersonalStatementWordsTest {
             "held line (collection card, reminders card)" to (heldLine(40_000L, personal = false) to ("رصيد " + fig(40_000L))),
             "receipt line, customer debt" to (app.qayyid.ui.receiptTxWord("DEBT", true, false) to "دين عنده"),
             "receipt line, supplier debt" to (app.qayyid.ui.receiptTxWord("DEBT", false, false) to "دين له عندي"),
-            "receipt line, customer payment" to (app.qayyid.ui.receiptTxWord("PAYMENT", true, false) to "ما تم دفعه"),
+            "receipt line, customer payment" to (app.qayyid.ui.receiptTxWord("PAYMENT", true, false) to "دفعة"),
             "receipt line, supplier payment" to (app.qayyid.ui.receiptTxWord("PAYMENT", false, false) to "دفعة للمورد"),
             "reminder notification" to (app.qayyid.data.Reminders.notificationBody(listOf("سالم"), personal = false) to "باقي الدين عنده: سالم"),
             "pdf closing word" to (app.qayyid.data.StatementPdf.closingWordLine(Side.PAYABLE, 250_000L, "ريال يمني", Unsigned) to "دين للمورد · ريال يمني"),
@@ -253,4 +254,11 @@ class PersonalStatementWordsTest {
         assertEquals(Unsigned.ROW_EXCESS + " " + app.qayyid.ui.formatMinor(20_000L, "YER"),
             app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L, currency = "YER"))
     }
+    /** The saved receipt prints the act («دفعة»); the column header is a different job and takes the different word. */
+    @Test fun aReceiptNamesTheActWhileTheColumnHeaderNamesWhatHappenedToTheMoney() {
+        assertEquals("دفعة", app.qayyid.ui.receiptTxWord("PAYMENT", customers = true, personal = false))
+        assertEquals("دفعة", app.qayyid.ui.receiptTxWord("PAYMENT", customers = true, personal = true))
+        assertEquals(app.qayyid.export.Unsigned.SUPPLIER_PAYMENT_ROW, app.qayyid.ui.receiptTxWord("PAYMENT", customers = false, personal = false))
+    }
+
 }
