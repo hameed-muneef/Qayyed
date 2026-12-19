@@ -119,4 +119,16 @@ class BudgetsTest {
         val p = Budgets.progress(b, "2026-10-16") { 450_000L }
         assertTrue(p.elapsedPermille in 400..420)
     }
+    /** A party link on any of the lines it merges survives: taking only the first line's dropped it silently when the first had none. */
+    @Test fun theMergeKeepsAPartyLinkThatOnlyOneOfTheLinesCarries() {
+        val b = budget(
+            Budgets.Line("بقالة", 10_000, "أمينة", null),
+            Budgets.Line("بقالة", 10_000, "سالم", "party-7"),
+        )
+        val merged = Budgets.mergedLines(b)
+        assertEquals(1, merged.size)
+        assertEquals("party-7", merged.single().partyId)
+        assertEquals(20_000L, merged.single().budgetedMinor)
+    }
+
 }

@@ -151,6 +151,9 @@ object Budgets {
             else lines[0].copy(
                 budgetedMinor = lines.sumOf { it.budgetedMinor },
                 responsible = lines.map { it.responsible.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" · "),
+                // A party link on any of the merged lines survives the merge: taking only the first line's dropped it whenever the first
+                // one happened to have none, which is a silent loss of a link nobody could see afterwards (19 Dec 2026).
+                partyId = lines.mapNotNull { it.partyId?.trim()?.ifEmpty { null } }.firstOrNull(),
             )
         }
     }
