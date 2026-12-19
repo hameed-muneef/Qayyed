@@ -249,6 +249,12 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
         Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_no_placements"))
     }
     Text(restoreCashbookLine(summary.cashbook != null), color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("restore_cashbook_line"))
+    // The budgets file is replaced by this restore, or cleared when the backup carries none. Said here, at the moment he can still say
+    // no, and not only on the Budgets banner afterwards (audit, 19 Dec 2026).
+    Text(
+        if (summary.budgets != null) S.restoreHasBudgets else S.restoreNoBudgets,
+        color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_budgets_line"),
+    )
     if (summary.reactivated.isNotEmpty()) Text(restoreReactivatedLine(summary.reactivated)!!, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_reactivated"))
     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit)

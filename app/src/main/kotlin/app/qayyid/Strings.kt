@@ -820,6 +820,10 @@ object S {
     const val restoredDone = "تم الاسترجاع"
     const val restoreHasCashbook = "تحتوي هذه النسخة على الصندوق، وسيُستبدل الصندوق الحالي."
     const val restoreNoCashbook = "لا تحتوي هذه النسخة على الصندوق، وسيُترك الصندوق الحالي كما هو."
+    // Composed by the agent (19 Dec 2026), reported for rewording. The confirmation is where he decides, so the budgets file is named
+    // here and not only on a banner afterwards: a restore replaces it, and a backup with no budgets clears it.
+    const val restoreHasBudgets = "تحتوي هذه النسخة على الميزانيات، وسيُستبدل ملف الميزانيات الحالي."
+    const val restoreNoBudgets = "لا تحتوي هذه النسخة على الميزانيات، وسيُحذف ملف الميزانيات الحالي."
     const val restoredCashNotApplied = "تمت الاستعادة، لكن الصندوق لم يُطبَّق."
     const val cashPendingUnreadable = "تعذّر فتح نسخة الصندوق على هذا الجهاز، ولن تُعاد المحاولة تلقائيًا."
     const val backupKeptUnread = "تعذّرت قراءة الملف الموجود، ولم يُغيَّر شيء. اختر اسمًا آخر."
