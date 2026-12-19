@@ -534,6 +534,12 @@ fun HomeScreen(
         var openEst by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         var openAging by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         var openWeek by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        // The statistics block's period lives here, beside the cards' open flags, and not inside the lazy tile: the tile's
+        // composition is disposed when the card scrolls out of the list, so a remember inside it came back as «شهر» and the
+        // merchant's «سنة» was silently lost by scrolling (19 Dec 2026).
+        var statsPeriod by androidx.compose.runtime.saveable.rememberSaveable {
+            mutableStateOf(app.qayyid.data.HomeStatsPeriod.MONTH)
+        }
         val c0 = curs.firstOrNull().orEmpty()
         val c0Short = if (c0.isNotEmpty()) S.currencyShort(c0) else ""
         // The currency the person chose for the one-currency view, or null when it is off. With it on, every headline figure below
@@ -806,14 +812,21 @@ modifier = mod.testTag("card_payable"),
                 }
             })
             add(SquareTileItem("home_month", openMonth) { mod ->
-                val collPrimary = coll.firstOrNull { it.first == c0 }?.second ?: 0L
+                // The period the block shows, from the screen's own state above, and the range it covers. The card's face and its
+                // subtitle must come from the same range: the subtitle followed the chips while the amount was built once from
+                // monthStart, so «سنة» sat over a month's collections (19 Dec 2026).
+                val statsRange = remember(statsPeriod, today) { app.qayyid.data.homeStatsRange(statsPeriod, today) }
+                val collCard = if (personal && (statsRange.first != monthStart || statsRange.second != today.toString())) {
+                    curs.map { c -> c to snap.flow("PAYMENT", Side.RECEIVABLE, c, statsRange.first, statsRange.second) }
+                } else coll
+                val collPrimary = collCard.firstOrNull { it.first == c0 }?.second ?: 0L
                 // One-currency view: this month's collections added up in the chosen currency, same rule as the cards above.
-                val collOne = oneBase?.let { totalInBase(coll, it) }
+                val collOne = oneBase?.let { totalInBase(collCard, it) }
                 // Every currency that collected something this month, on its own line, display currency first - the same shape
                 // as the net card above. One currency's collections used to be printed as the month's, so 200,000 collected in
                 // USD read as 0 in YER with nothing on the face of the card saying another currency existed.
-                val collAll = currencyOrder(coll.filter { it.second != 0L }.map { it.first }, snap.currencyUsage)
-                    .mapNotNull { c -> coll.firstOrNull { it.first == c } }
+                val collAll = currencyOrder(collCard.filter { it.second != 0L }.map { it.first }, snap.currencyUsage)
+                    .mapNotNull { c -> collCard.firstOrNull { it.first == c } }
                 val collCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
                 val collShown = collAll.take(collCap)
                 val collLines = if (collOne != null) null else collShown.map { (c, v) ->
@@ -823,8 +836,6 @@ modifier = mod.testTag("card_payable"),
                     )
                 }
                 val collMore = if (collOne != null) 0 else collAll.size - collShown.size
-                // Which period the statistics block shows. Month is the owner's default (19 Dec 2026).
-                val statsPeriod = remember { mutableStateOf(app.qayyid.data.HomeStatsPeriod.MONTH) }
                 val sapphireGrad = if (t.isDark) {
                     listOf(Color(0xFF1C3258), Color(0xFF254170), Color(0xFF22355C))
                 } else {
@@ -834,7 +845,7 @@ modifier = mod.testTag("card_payable"),
                     // His title for the personal book's block, with the period under it; the shop keeps its own title and its own words.
                     title = if (personal) P.statisticsTitle else S.homeMonthTitle,
                     subtitle = if (personal) {
-                        when (statsPeriod.value) {
+                        when (statsPeriod) {
                             app.qayyid.data.HomeStatsPeriod.WEEK -> P.periodThisWeek
                             app.qayyid.data.HomeStatsPeriod.MONTH -> S.periodThisMonth
                             app.qayyid.data.HomeStatsPeriod.YEAR -> P.periodThisYear
@@ -870,18 +881,21 @@ modifier = mod.testTag("card_payable"),
                         // The four figures, per currency, in his words and with no conversion: each currency summed in itself, the display
                         // currency's group first, and no currency chrome at all when the book holds one.
                         val statsCash = remember(snap, cashSnap) { app.qayyid.data.CashbookAggregator.unifiedItems(snap, cashSnap) }
-                        val range = remember(statsPeriod.value, today) { app.qayyid.data.homeStatsRange(statsPeriod.value, today) }
                         // The debts are the ones RAISED inside the chosen period, not the open balances: his answer of 19 Dec 2026, so all
                         // four figures move with the selector.
-                        val statsMine = remember(snap, range) {
-                            app.qayyid.data.debtsRaisedIn(snap, Side.RECEIVABLE, range.first, range.second)
+                        val statsMine = remember(snap, statsRange) {
+                            app.qayyid.data.debtsRaisedIn(snap, Side.RECEIVABLE, statsRange.first, statsRange.second)
                         }
-                        val statsOnMe = remember(snap, range) {
-                            app.qayyid.data.debtsRaisedIn(snap, Side.PAYABLE, range.first, range.second)
+                        val statsOnMe = remember(snap, statsRange) {
+                            app.qayyid.data.debtsRaisedIn(snap, Side.PAYABLE, statsRange.first, statsRange.second)
                         }
-                        val groups = remember(statsCash, statsMine, statsOnMe, range, curs, oneBase) {
+                        // The display currency, not the one-currency view's base: oneBase is null whenever that view is off, which
+                        // is the default, and a null display currency keeps no group at all - so the block drew its chips with
+                        // nothing under them on a book with currencies and no entries. The book's own display currency is always
+                        // a real currency, so a group always exists and no empty-state fallback is needed (or reachable).
+                        val groups = remember(statsCash, statsMine, statsOnMe, statsRange, curs, oneBase) {
                             app.qayyid.data.homeStatsGroups(
-                                statsCash, statsMine, statsOnMe, curs, oneBase, range.first, range.second,
+                                statsCash, statsMine, statsOnMe, curs, oneBase ?: baseCur, statsRange.first, statsRange.second,
                             )
                         }
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -892,13 +906,21 @@ modifier = mod.testTag("card_payable"),
                                     app.qayyid.data.HomeStatsPeriod.YEAR to P.statsYear,
                                 )) {
                                     FilterChip(
-                                        selected = statsPeriod.value == p.first,
-                                        onClick = { statsPeriod.value = p.first },
+                                        selected = statsPeriod == p.first,
+                                        onClick = { statsPeriod = p.first },
                                         label = { Text(p.second, fontSize = 11.5.sp, maxLines = 1) },
                                         modifier = Modifier.testTag("stats_period_" + p.first.name.lowercase()),
                                     )
                                 }
                             }
+                            // A read that failed is not a book with nothing in it: the Cashbook card below already says so in
+                            // these words, and the block must not answer a failed read with four zeroes (19 Dec 2026).
+                            if (cashUnreadable) Text(
+                                S.cashHomeUnreadable,
+                                color = t.rust,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.testTag("stats_cash_unreadable"),
+                            )
                             groups.forEach { g ->
                                 if (groups.size > 1) Text(
                                     S.currencyName(g.currency),
@@ -907,12 +929,19 @@ modifier = mod.testTag("card_payable"),
                                     modifier = Modifier.testTag("stats_currency_" + g.currency),
                                 )
                                 Column(Modifier.fillMaxWidth().testTag("stats_group_" + g.currency), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    for (row in listOf(
+                                    // The two cash figures are the ones the failed read owns, so they are not drawn as zero:
+                                    // the notice above says why they are missing, and the debts raised in the period are
+                                    // readable from the book itself and stay.
+                                    val rowDefs = if (cashUnreadable) listOf(
+                                        Triple(P.statsDebtMine, g.debtMineMinor, "debt_mine"),
+                                        Triple(P.statsDebtOnMe, g.debtOnMeMinor, "debt_on_me"),
+                                    ) else listOf(
                                         Triple(P.statsCashOut, g.cashOutMinor, "cash_out"),
                                         Triple(P.statsCashIn, g.cashInMinor, "cash_in"),
                                         Triple(P.statsDebtMine, g.debtMineMinor, "debt_mine"),
                                         Triple(P.statsDebtOnMe, g.debtOnMeMinor, "debt_on_me"),
-                                    )) {
+                                    )
+                                    for (row in rowDefs) {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Text(row.first, color = t.textSecondary, fontSize = 12.sp)
                                             Text(

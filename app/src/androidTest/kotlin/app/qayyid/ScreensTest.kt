@@ -6558,4 +6558,70 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    /**
+     * A Personal book with currencies and no entries shows its own currency at zero, not an empty block.
+     *
+     * Fateh's acceptance case (19 Dec 2026). The block was handed the one-currency view's base, which is null whenever that view is
+     * off - the default - and a null display currency keeps no group at all, so a genuinely empty book drew the period chips with
+     * nothing under them. This book is real and empty: seedBook lands on a fresh Personal book with the device's currencies and no
+     * cashbook rows, which is the book the existing cases miss (HomeStatsTest passes a currency in, and the walk case seeds
+     * spending before it looks).
+     */
+    @Test fun theEmptyPersonalBookShowsItsDisplayCurrencyAtZero() = runPart("stats_empty_period") {
+        val qApp = seedBook()
+        val currency = qApp.store().snapshot().displayBase
+        check(currency.isNotBlank()) { "the seeded book has no display currency, so the case proves nothing" }
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            click("home_month"); waitTag("stats_period_month"); settle()
+            // The group is the block's own body: before the fix this book had none at all, only the chips.
+            waitTag("stats_group_" + currency)
+            for (tag in listOf("stats_cash_out_", "stats_cash_in_", "stats_debt_mine_", "stats_debt_on_me_")) {
+                val shown = textsUnder(tag + currency).joinToString(" ")
+                check(shown.contains(app.qayyid.ui.formatMoney(0L, currency))) {
+                    "an empty book shows " + tag + " as \"" + shown + "\" instead of zero in " + currency
+                }
+            }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * The figure on the statistics card belongs to the period the card names, not to the month.
+     *
+     * The subtitle follows the selector while the amount was built once from the month's start, so «سنة» sat over a month's
+     * collections (19 Dec 2026). Two collections in one currency: one today, one on the last day before this month - inside this
+     * year, outside this month. Under «شهر» the face carries today's alone; under «سنة» it must carry both.
+     */
+    @Test fun theStatsFigureFollowsThePeriodItsSubtitleNames() = runPart("stats_figure_period") {
+        val qApp = seedBook()
+        val st = qApp.store()
+        val currency = st.snapshot().displayBase
+        check(currency.isNotBlank()) { "the seeded book has no display currency, so the case proves nothing" }
+        val today = java.time.LocalDate.now()
+        val beforeThisMonth = today.withDayOfMonth(1).minusDays(1)
+        // The premise of the two periods: a day inside this year and outside this month. In January there is no such day, and the
+        // case says so instead of passing for the wrong reason.
+        check(beforeThisMonth.year == today.year) { "there is no day in this year before this month, so the case cannot tell the two periods apart" }
+        val party = newId(st.addParty("عميل الإحصاء", null, true, false))
+        check(st.addPayment(party, Side.RECEIVABLE, currency, 500_000, null, today.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        check(st.addPayment(party, Side.RECEIVABLE, currency, 1_000_000, null, beforeThisMonth.toString()) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        val monthFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(500_000L), currency)
+        val yearFig = app.qayyid.ui.formatMinor(app.qayyid.export.Unsigned.magnitude(1_500_000L), currency)
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            // Month is the default: the face carries today's collection and not the year's total.
+            val monthFace = textsUnder("home_month").joinToString(" ")
+            check(monthFace.contains(monthFig)) { "the month face does not carry this month's collection " + monthFig + ": " + monthFace }
+            check(!monthFace.contains(yearFig)) { "the month face already carries the year's total, so the case proves nothing: " + monthFace }
+            click("home_month"); waitTag("stats_period_month"); settle()
+            click("stats_period_year"); settle()
+            pressBack(); settle()
+            val yearFace = textsUnder("home_month").joinToString(" ")
+            check(yearFace.contains(app.qayyid.P.periodThisYear)) { "the face does not say «هذه السنة»: " + yearFace }
+            check(yearFace.contains(yearFig)) { "«هذه السنة» sits over a figure that is not the year's " + yearFig + ": " + yearFace }
+        } finally { runCatching { sc.close() } }
+    }
+
 }
