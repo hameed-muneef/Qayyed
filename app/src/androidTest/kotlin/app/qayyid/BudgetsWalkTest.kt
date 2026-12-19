@@ -1585,4 +1585,70 @@ class BudgetsWalkTest {
         }
     }
 
+    /**
+     * A delete says which failure it was, and only removes the budget when the write really happened.
+     *
+     * Three outcomes, one case: the file cannot be read, the file reads and the write does not happen, and the write works. The first two
+     * leave the card on the screen and the file byte-identical; the third takes the card away. Before the three-way outcome both failures
+     * said the same sentence, so he could not tell a corrupt file from a write that simply did not happen - one is worth retrying and the
+     * other never will be (audit, 19 Dec 2026).
+     */
+    @Test fun aDeleteSaysWhichFailureItWasAndOnlyRemovesTheBudgetWhenItWorked() {
+        deviceShape("deleteoutcomes")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the budget this case deletes is not on screen after the save")
+        val qApp = ctx as QayyidApp
+        val mode = qApp.mode()
+        val book = app.qayyid.data.BudgetBook.of(qApp, mode)
+        val file = java.io.File(qApp.noBackupFilesDir, mode.budgetStem + ".enc")
+
+        // 1. The file cannot be read: nothing is written and the card stays.
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(0x51, 0x41, 0x59, 0x59, 0x49, 0x44, 0x01))
+        val beforeUnreadable = file.readBytes()
+        click("budget_delete_" + id)
+        waitTag("budget_delete_confirm")
+        click("budget_delete_confirm")
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the delete removed the budget over a file it could not read, so the screen and the file disagree")
+        check(beforeUnreadable.contentEquals(file.readBytes())) {
+            "the delete wrote over a file it could not read: " + beforeUnreadable.size + " -> " + file.length() + " bytes"
+        }
+
+        // 2. The file reads and the write does not happen: the directory is made unwritable, so the store's temp file cannot be created.
+        val stored = book.load() ?: emptyList()
+        check(stored.isNotEmpty()) { "the app's own store does not hold the budget this case just made, so the next step would prove nothing" }
+        check(book.save(stored)) { "the readable file could not be written back, so the write-failure step would prove nothing" }
+        val beforeFailedWrite = file.readBytes()
+        val dir = qApp.noBackupFilesDir
+        check(dir.setWritable(false)) { "the budgets directory could not be made unwritable, so the write-failure step cannot be set up" }
+        try {
+            click("budget_delete_" + id)
+            waitTag("budget_delete_confirm")
+            click("budget_delete_confirm")
+            settle()
+            rule.expectTagExists("budget_card_" + id, "a delete whose write did not happen removed the budget from the screen")
+            check(beforeFailedWrite.contentEquals(file.readBytes())) {
+                "a delete whose write did not happen changed the file: " + beforeFailedWrite.size + " -> " + file.length() + " bytes"
+            }
+        } finally {
+            dir.setWritable(true)
+        }
+
+        // 3. The write works: the budget goes, and the file no longer holds it.
+        click("budget_delete_" + id)
+        waitTag("budget_delete_confirm")
+        click("budget_delete_confirm")
+        rule.waitUntil(20_000) { !has("budget_card_" + id) }
+        settle()
+        val afterDelete = book.load() ?: emptyList()
+        check(afterDelete.none { it.id == id }) { "the delete said it worked and the file still holds the budget" }
+    }
+
+
 }
