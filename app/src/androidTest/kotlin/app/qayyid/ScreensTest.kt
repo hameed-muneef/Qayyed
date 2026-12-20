@@ -5451,7 +5451,9 @@ class ScreensTest {
             // them - not on «ابدأ» (owner, 20 Dec 2026: the first entry opens Home, not the add-person screen). This case used to wait
             // for «ابدأ» here, which was the behaviour he reversed; the wait now asks for the screen he asked for, and says plainly that
             // «ابدأ» is not it. What this reopen is here to prove is still WHICH book is open, asked of the app as well as the screen.
-            val again = unlocked("start")
+            // unlocked() waits for the tag it is given, so the argument is the screen the reopen is expected on: this book is empty
+            // and its Home now draws the add-person card, the same wait the other empty-book cases use (ScreensTest.kt:2985).
+            val again = unlocked("add_first")
             try {
                 check(qApp.mode() == app.qayyid.data.Mode.PERSONAL) { "the reopened app is not on the personal book" }
                 check(qApp.store().snapshot().parties.isEmpty()) { "the reopened personal book is not the empty one the switch made" }
