@@ -112,6 +112,13 @@ class BudgetPropagationTest {
         val named = app.qayyid.data.BudgetAlerts.run(qApp)
         assertEquals("the warning did not name a line in each book", 2, named)
 
+        // The post is asynchronous. BudgetAlerts.run returns once both warnings are handed to NotificationManager, and the service
+        // registers them a moment later, so a single read here saw one notification on the phone while "named == 2" sat on the line
+        // above it: this case failed that way on identical code twice (runs 50587855160 on feature/home-first-run and 50601884791 on
+        // main 92f7cce1) and passed on the two runs between them. The wait is bounded at ten seconds and changes nothing the case
+        // asserts: still two notifications, two distinct ids, two distinct titles. If the second never lands, this fails as before.
+        val deadline = System.currentTimeMillis() + 10_000L
+        while (nm.activeNotifications.size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(200L)
         val active = nm.activeNotifications
         val ids = active.map { it.id }
         assertEquals("two books warned and the phone is holding " + ids.size + " notification(s) " + ids + ", so one replaced the other", 2, ids.size)
