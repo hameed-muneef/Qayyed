@@ -1182,12 +1182,12 @@ class BudgetsWalkTest {
         rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedName, "the empty dialog's reason for a dead save button")
         type("budget_name", budgetName)
         settle()
-        rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedLine, "the reason once the name is typed and no line is in the list")
-        // A category with no amount is not a line anywhere in this dialog - «إضافة بند» refuses it too - so it does not change the reason,
-        // and it must not block a budget that is otherwise complete.
+        // A budget is saved by name now (his shape, 19 Dec 2026): with the name typed and no line in the list nothing is missing, so the
+        // line under the button is gone. The old «أضف البند أولاً» described the gate that used to sit here.
+        check(!has("budget_save_reason")) { "the dialog still names a missing line after the name is typed, but a budget is saved by name now" }
         clearAndType("budget_line_category", "إيجار")
         settle()
-        rule.expectTextIs("budget_save_reason", app.qayyid.S.budgetNeedLine, "a category with no amount must not change the reason")
+        check(!has("budget_save_reason")) { "a category with no amount drew a reason line over a budget that can already be saved" }
         // An amount with no category is a real half-line, and the sheet names the half that is missing.
         clearAndType("budget_line_category", "")
         clearAndType("budget_line_amount", "1000")
@@ -1354,6 +1354,10 @@ class BudgetsWalkTest {
         click("budget_line_add")
         settle()
         rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_" + catA) }.getOrDefault(false) }
+        // The staged row is drawn under the fields he just typed in, and the keyboard is up: a row below the fold is in the tree and not
+        // on the glass, which is what the zero bounds in run 50529965878 were. Scrolled to before it is asserted, not assumed visible.
+        runCatching { rule.scrollToTag("budget_line_remove_" + catA, "budgets") }
+        settle()
         rule.expectTagShown("budget_line_remove_" + catA, "the staged line was not added from a grouped amount")
     }
 
@@ -1411,12 +1415,14 @@ class BudgetsWalkTest {
         click("budget_view_people")
         settle()
         click(editTag)
-        waitTag("budget_lines_add_shortcut")
+        waitTag("budget_line_amount")
         settle()
-        rule.expectTagShown("budget_lines_add_shortcut", "at font scale 2.0 there is no on-screen way to the add row")
-        click("budget_lines_add_shortcut")
-        settle()
-        rule.expectTagShown("budget_line_amount", "pressing the add shortcut at font scale 2.0 did not bring the amount field on screen")
+        // The shortcut beside «البنود» is gone, so what this asserts is the dialog itself at 2.0: the add row's amount field and the save
+        // control have to be on the glass without scrolling. "Reachable by scrolling" is true of every control in every scrollable sheet,
+        // so it says nothing (owner's audit, 19 Dec 2026). If either fails, that is a finding about the dialog at large text, not a case to
+        // soften.
+        rule.expectTagShown("budget_line_amount", "at font scale 2.0 the editor's amount field is below the fold, so he cannot find it")
+        rule.expectTagShown("budget_save", "at font scale 2.0 the editor's save control is below the fold, so he cannot find it")
     }
 
     /**
@@ -1457,6 +1463,224 @@ class BudgetsWalkTest {
         click("stats_period_month")
         settle()
         rule.expectTextContains("stats_subtitle", app.qayyid.S.periodThisMonth, "pressing شهر did not bring the block back to this month")
+    }
+
+    /**
+     * A budget saved by name alone, then its lines added from the card, two of them in one visit.
+     *
+     * He asked for the split himself - «او ممكن اضافة اسم الميزانية وحده وبعد ذلك إضافة البنود في خطوة منفصلة», and then that more than one
+     * line can go in that step: «ايوة يمكن إضافة اكثر من بند في خطورة منفصلة» (19 Dec 2026). So this case creates the budget with no line at
+     * all, adds two lines through the card's own «إضافة بند» without closing the step, and asserts both lines and the total afterwards.
+     *
+     * The failure this shape can have is the first line disappearing when the second is added, so that is asserted between the two adds,
+     * and again on the card after the step closes.
+     */
+    @Test fun aBudgetSavedByNameTakesItsLinesFromTheCardTwoAtATime() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        // No line at all: the create step finishes with a name, a currency and a person.
+        val id = createBudgetIn(currency, emptyList())
+        settle()
+        // A budget with no lines draws no figures: «0 / 0» would claim a line that is not there.
+        check(!hasSafe("budget_spent_" + id)) { "a budget with no lines drew a spent/budgeted figure on its card" }
+        val addTag = "budget_add_line_action_" + id
+        rule.scrollToTag(addTag, "a saved budget's card has no «إضافة بند» of its own")
+        rule.expectTagShown(addTag, "a saved budget's card has no «إضافة بند» of its own")
+        click(addTag)
+        waitTag("budget_add_line_amount")
+        settle()
+        val first = "إيجار"
+        val second = "كهرباء"
+        clearAndType("budget_add_line_category", first)
+        clearAndType("budget_add_line_amount", major(5_000L, currency))
+        clearAndType("budget_add_line_who", "")
+        click("budget_add_line_save")
+        settle()
+        rule.expectTagShown("budget_add_line_row_0", "the first line did not appear in the step that added it")
+        // The step stays open with its fields: the second line is the next thing he types, not a second visit.
+        rule.expectTagShown("budget_add_line_amount", "the step closed or lost its fields after the first line")
+        clearAndType("budget_add_line_category", second)
+        clearAndType("budget_add_line_amount", major(3_000L, currency))
+        clearAndType("budget_add_line_who", "")
+        click("budget_add_line_save")
+        settle()
+        rule.expectTagShown("budget_add_line_row_1", "the second line did not appear in the step that added it")
+        rule.expectTagShown("budget_add_line_row_0", "adding the second line lost the first one")
+        click("budget_add_line_close")
+        settle()
+        // What the FILE holds, before what the card draws. A line that was never written and a card that did not redraw look identical
+        // on the glass, and the run that first showed this could not tell them apart (run 50535654284, where all three saves reported
+        // fresh=true and the row still never appeared). The dump goes to the device as well, so the artifact carries the answer either way.
+        val qApp = ctx as QayyidApp
+        val mode = qApp.mode()
+        val store = app.qayyid.data.BudgetStore(qApp, mode, app.qayyid.database.AndroidKeyWrapper("qayyid_budget_wrap"))
+        val storedNow = store.load()
+        saveFile("budgets_after_step.txt", storedNow.map { b -> b.id + " lines=" + b.lines.map { it.category + ":" + it.budgetedMinor } }.joinToString("\n").toByteArray())
+        check(storedNow.firstOrNull { it.id == id }?.lines?.size == 2) {
+            "the step's two lines are not in the file the card reads, so the card had nothing to draw: " +
+                storedNow.firstOrNull { it.id == id }?.lines
+        }
+        // The card is drawn from the list the save's answer sets, not from the step's own rows, so the row on the card is the answer's
+        // evidence and asking for it before the answer comes back is asking too early (run 50529965878). The card is scrolled to first:
+        // the cards are LazyColumn items (BudgetsScreen.kt:222, items(budgets, key = it.id)), so a card below the fold is not composed at
+        // all, and its rows cannot be found until it is - a scroll to the row itself has nothing to match on.
+        waitTag("budget_card_" + id)
+        settle()
+        // Unmerged, because the row's Column is clickable and a clickable parent merges its descendants: in the merged tree the row's
+        // own tag does not exist at all, which is what three runs of "0 nodes" and then a 30-second wait were saying (runs 50529965878,
+        // 50535654284, 50550415978). Every other case in this file reads these tags with tapUnmerged or unmerged = true.
+        rule.waitUntil(30_000) { hasUnmerged("budget_line_" + id + "_" + first) }
+        rule.expectTagShown("budget_line_" + id + "_" + first, "the first line is not on the card after the step closed", unmerged = true)
+        rule.waitUntil(30_000) { hasUnmerged("budget_line_" + id + "_" + second) }
+        // Present and counted, not necessarily on the glass: a card with two lines and the actions under them is taller than a 320x640
+        // window, so its last row can sit below the fold while the card itself is on screen (run 50556358824, zero bounds on the second
+        // row). What the case is about is that the second line was written and the card draws it, so the row's own text is asserted, and
+        // the spent figure under the card is asserted separately as the arithmetic of both lines.
+        rule.expectTagExists("budget_line_" + id + "_" + second, "the second line is not on the card after the step closed", unmerged = true)
+        rule.expectTextIs(
+            "budget_line_" + id + "_" + second,
+            formatMoney(0L, currency) + " / " + formatMoney(3_000L, currency),
+            "the second line's own figures",
+            unmerged = true,
+        )
+        waitTag("budget_spent_" + id)
+        settle()
+        rule.expectTextContains(
+            "budget_spent_" + id,
+            formatMoney(8_000L, currency),
+            "the card's total is not the two lines that were added through the step",
+        )
+
+        // The same at 2.0: a fifth action in that row and the step's own fields have to survive the largest font.
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        // The action is reached the way he reaches it: the list scrolls, and click() scrolls before it taps. What this case does not claim
+        // is that the card's action row is on the glass without scrolling at 2.0 - on a 320x640 window the card is taller than the screen
+        // (run 50567592491: the action existed with zero bounds, which is off-screen, not missing), and that is a layout question for him,
+        // not a behaviour this case can settle. The on-glass claim that survives is the one about the step: its fields must be visible once
+        // it opens.
+        click(addTag)
+        waitTag("budget_add_line_amount")
+        settle()
+        rule.expectTagShown("budget_add_line_amount", "at font scale 2.0 the step has no amount field on the glass")
+        rule.expectTagShown("budget_add_line_save", "at font scale 2.0 the step has no add control on the glass")
+    }
+
+    /**
+     * A budget saved by name alone survives a reopen.
+     *
+     * The flow he asked for is "name first, lines later", so the durability of the name-only budget is its own claim: the case above adds
+     * the lines and restarts only afterwards, which would pass even if a name-only budget vanished (audit, 19 Dec 2026).
+     */
+    @Test fun aBudgetSavedByNameIsStillThereAfterAReopen() {
+        deviceShape("nameonly")
+        freshPersonalBook()
+        val (currency, _, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudgetIn(currency, emptyList())
+        settle()
+        relaunch()
+        walkToBudgets()
+        settle()
+        rule.expectTagShown("budget_card_" + id, "a budget saved by name alone was gone after the app was reopened")
+        check(!hasSafe("budget_spent_" + id)) { "the reopened budget drew a spent/budgeted figure although it has no lines" }
+        rule.expectTagShown("budget_add_line_action_" + id, "the reopened name-only budget has no «إضافة بند» to add its lines with")
+    }
+
+    /**
+     * The step refuses a category the budget already has, with the editor's own sentence.
+     *
+     * Spend is merged by category anyway, so a second row would give him two «إيجار» lines and an editor that can only reach the first
+     * (audit, 19 Dec 2026). The refusal is the point: it must not silently add a second row.
+     */
+    @Test fun theAddLineStepRefusesACategoryTheBudgetAlreadyHas() {
+        deviceShape("dupline")
+        freshPersonalBook()
+        val (currency, _, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudgetIn(currency, emptyList())
+        settle()
+        click("budget_add_line_action_" + id)
+        waitTag("budget_add_line_amount")
+        settle()
+        val cat = "إيجار"
+        clearAndType("budget_add_line_category", cat)
+        clearAndType("budget_add_line_amount", major(5_000L, currency))
+        click("budget_add_line_save")
+        settle()
+        rule.expectTagShown("budget_add_line_row_0", "the first line did not land in the step")
+        // The same category again, a different amount: refused, and no second row.
+        clearAndType("budget_add_line_category", cat)
+        clearAndType("budget_add_line_amount", major(9_000L, currency))
+        click("budget_add_line_save")
+        settle()
+        rule.expectTagShown("budget_add_line_duplicate", "a second line on a category the budget already has was not refused")
+        check(!hasSafe("budget_add_line_row_1")) { "the duplicate category was written as a second line anyway" }
+    }
+
+    /**
+     * The same line through the editor instead of the card's step: is the card re-reading after a save at all?
+     *
+     * Run 50516473093 failed the step case at BudgetsWalkTest.kt:1502 - a line added through the card's «إضافة بند» step was not on the card
+     * after the step closed. That leaves two very different causes: the step's write does not land where the card reads, or the card does not
+     * re-read after any save. This case answers it by adding the line the other way, through the editor the card already had, and asserting
+     * the card shows it. If this passes and the step case fails, the fault is in the step's write; if both fail, the card is the fault and
+     * that is a bigger defect than the step (main's question, 19 Dec 2026).
+     */
+    @Test fun aLineAddedThroughTheEditorIsOnTheCardAfterTheSave() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudgetIn(currency, emptyList())
+        settle()
+        rule.expectTagExists("budget_card_" + id, "the budget this case edits is not on screen after the save")
+        click("budget_edit_" + id)
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", major(5_000L, currency))
+        clearAndType("budget_line_who", "")
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        settle()
+        // The write's own evidence first: the saved banner is drawn from the answer the save returned, not from the dialog's draft
+        // (budget_line_saved is only the local draft and proves nothing about the file). Then the card, scrolled to - a row below the fold
+        // is not composed, and "zero nodes" would then mean not composed rather than not written (audit, 19 Dec 2026).
+        rule.expectTagShown(savedBannerTag, "the editor closed without the save answering that it worked")
+        // The file first, for the reason the step case says: written and not drawn are two different defects, and the screen cannot
+        // tell them apart (run 50535654284).
+        val qApp = ctx as QayyidApp
+        val mode = qApp.mode()
+        val storedNow = app.qayyid.data.BudgetStore(qApp, mode, app.qayyid.database.AndroidKeyWrapper("qayyid_budget_wrap")).load()
+        saveFile("budgets_after_editor.txt", storedNow.map { b -> b.id + " lines=" + b.lines.map { it.category + ":" + it.budgetedMinor } }.joinToString("\n").toByteArray())
+        check(storedNow.firstOrNull { it.id == id }?.lines?.any { it.category == catA } == true) {
+            "the line the editor saved is not in the file the card reads, so the card had nothing to draw: " +
+                storedNow.firstOrNull { it.id == id }?.lines
+        }
+        // The banner is not this save's own witness: the previous save's banner is still up while its delay runs, so a banner on screen
+        // does not say this save has answered. The card's row is the witness, and it is drawn from the list that answer sets - so wait
+        // for it, scrolled to (run 50529965878).
+        waitTag("budget_card_" + id)
+        settle()
+        // Unmerged for the reason the step case gives: the row sits under a clickable Column, so its tag is not in the merged tree.
+        rule.waitUntil(30_000) { hasUnmerged("budget_line_" + id + "_" + catA) }
+        rule.expectTagShown("budget_line_" + id + "_" + catA, "a line added through the editor is not on the card either, so the card is not re-reading after a save", unmerged = true)
+        // The row's own words, not just its tag: the amount he typed is on it.
+        rule.expectTextContains("budget_line_" + id + "_" + catA, formatMoney(5_000L, currency), "the saved line does not carry the amount that was typed", unmerged = true)
+        // And it survives a reopen: a line that lives only in this session is a line he loses overnight.
+        relaunchAndReachTheScreen()
+        settle()
+        rule.preciseScrollTo("budget_card_" + id, "the card is gone after a reopen")
+        rule.waitUntil(30_000) { hasUnmerged("budget_line_" + id + "_" + catA) }
+        rule.expectTagShown("budget_line_" + id + "_" + catA, "the line the editor saved is gone after a reopen", unmerged = true)
     }
 
     /**

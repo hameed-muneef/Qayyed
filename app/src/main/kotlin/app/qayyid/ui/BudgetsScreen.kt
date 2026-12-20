@@ -134,6 +134,12 @@ fun BudgetsScreen(
     // What the screen says after a save. It is set only when the save came back true, so a failed save never claims success; a failure
     // keeps the dialog open and puts the reason in it instead.
     var savedLine by remember { mutableStateOf<String?>(null) }
+    // The saved budget whose «إضافة بند» step is open, if any: lines are added there one at a time, and the list under the fields shows
+    // each one as it lands (owner, 19 Dec 2026).
+    var addLineTo by remember { mutableStateOf<Budgets.Budget?>(null) }
+    // The step's own outcome, in the same three-way shape the editor uses: a file that cannot be read and a write that did not happen
+    // are different sentences, and the step writes through the same onEdit the editor does (merged from main, 20 Dec 2026).
+    var addLineOutcome by remember { mutableStateOf(app.qayyid.data.BUDGET_SAVED) }
     var saveOutcome by remember { mutableStateOf(app.qayyid.data.BUDGET_SAVED) }
     // The entries behind one line: the figure a merchant trusts is the one he can open. Null when nothing is open.
     var drill by remember { mutableStateOf<Pair<Budgets.Budget, Budgets.Line>?>(null) }
@@ -210,7 +216,18 @@ fun BudgetsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (byPerson) {
-                items(linesByPerson(progresses), key = { "who_" + it.name + "_" + it.currency }) { group ->
+                val groups = linesByPerson(progresses)
+                // A view with nothing in it says so: a blank screen under the two chips reads as broken (his words, 19 Dec 2026). Two
+                // sentences because the two states are different - no budgets at all, or budgets nobody is linked to.
+                if (groups.isEmpty()) item(key = "people_empty") {
+                    Text(
+                        if (budgets.isEmpty()) S.budgetNoneYet else S.budgetNoLinkedBudgets,
+                        color = LocalTokens.current.textSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("budget_people_empty"),
+                    )
+                }
+                items(groups, key = { "who_" + it.name + "_" + it.currency }) { group ->
                     PersonCard(group, onEdit = { editing = it })
                 }
             } else {
@@ -224,6 +241,7 @@ fun BudgetsScreen(
                         onQuickExpense = onQuickExpense,
                         onExport = { exporting = p },
                         onEdit = { editing = b },
+                        onAddLine = { addLineTo = b },
                         onDelete = { doomed = b },
                     )
                 }
@@ -316,6 +334,24 @@ fun BudgetsScreen(
             },
         )
     }
+    addLineTo?.let { b0 ->
+        // The step he asked for: the saved budget's own lines, added one at a time and visible under the fields as they land (owner,
+        // 19 Dec 2026). The budget is read back from the list, so a line that has just been saved is the one drawn here.
+        val current = budgets.firstOrNull { it.id == b0.id } ?: b0
+        BudgetAddLinesDialog(
+            budget = current,
+            categories = categories,
+            saveOutcome = addLineOutcome,
+            onAddLine = { line, done ->
+                addLineOutcome = app.qayyid.data.BUDGET_SAVED
+                onEdit(current.id, current.name, current.currency, current.period, current.lines + line) { outcome ->
+                    done(outcome)
+                    if (outcome == app.qayyid.data.BUDGET_SAVED) savedLine = S.budgetLineAdded else addLineOutcome = outcome
+                }
+            },
+            onDismiss = { addLineTo = null; addLineOutcome = app.qayyid.data.BUDGET_SAVED },
+        )
+    }
     exporting?.let { p ->
         BudgetExportDialog(
             progress = p,
@@ -400,6 +436,8 @@ private fun BudgetCard(
     onQuickExpense: ((category: String?, currency: String) -> Unit)?,
     onExport: () -> Unit,
     onEdit: () -> Unit,
+    /** «إضافة بند» on the card itself: the separate step in which lines are added one at a time (owner, 19 Dec 2026). */
+    onAddLine: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val t = LocalTokens.current
@@ -495,6 +533,24 @@ private fun BudgetCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
+                // «إضافة بند» where he looks for it. He said the way through «تعديل الميزانية» is not what he wants (19 Dec 2026), so this
+                // is its own action in the same row, in the accent colour the quick-expense control uses rather than the plain one the
+                // editor control wears: it opens the step where lines are added one at a time.
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = t.tealTint,
+                    border = BorderStroke(1.dp, t.teal.copy(alpha = 0.35f)),
+                    modifier = Modifier.testTag("budget_add_line_action_" + b.id).clickable(onClick = onAddLine),
+                ) {
+                    Text(
+                        S.budgetAddLine,
+                        color = t.teal,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
                 TextButton(
                     onClick = onEdit,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
@@ -506,6 +562,14 @@ private fun BudgetCard(
                     modifier = Modifier.testTag("budget_delete_" + b.id),
                 ) { Text(S.budgetDelete, color = t.rust, fontSize = 12.sp, maxLines = 1) }
             }
+            // Whether there was anything to count at all: an expense row in this budget's own currency inside its own period. A currency the
+            // cashbook has no rows in made the card say «0 / X» and «لم يُنفق شيء بعد», which is a claim about his spending that the app
+            // cannot support (audit round 2, 17 Dec 2026). It says what is true instead.
+            val counted = items.any { it.kind == CashKind.EXPENSE && !it.cancelled && it.currency == b.currency && b.period.contains(it.dateIso) }
+            // A budget saved by name alone has no figures to draw: «0 / 0» and a bar at zero would say a line exists and nothing was spent
+            // against it, which is a claim about a line that is not there. Until the first line lands, the card is its name, its period, its
+            // currency and its actions (owner, 19 Dec 2026).
+            if (b.lines.isNotEmpty()) {
             // Spent of budgeted, then what is left - or how much past it he is, as a clear label rather than a hidden sign.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(formatMoney(p.spentMinor, b.currency) + " / " + formatMoney(p.budgetedMinor, b.currency), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("budget_spent_" + b.id))
@@ -541,10 +605,6 @@ private fun BudgetCard(
                 }
             }
             BudgetBar(spentPermille = p.spentPermille, elapsedPermille = p.elapsedPermille)
-            // Whether there was anything to count at all: an expense row in this budget's own currency inside its own period. A currency the
-            // cashbook has no rows in made the card say «0 / X» and «لم يُنفق شيء بعد», which is a claim about his spending that the app
-            // cannot support (audit round 2, 17 Dec 2026). It says what is true instead.
-            val counted = items.any { it.kind == CashKind.EXPENSE && !it.cancelled && it.currency == b.currency && b.period.contains(it.dateIso) }
             // The clock, said in words as well as drawn: 80% spent in week one is a different message from 80% on the 28th.
             Text(
                 if (!counted) S.budgetNoRowsInCurrency
@@ -558,6 +618,7 @@ private fun BudgetCard(
                 fontSize = 12.sp,
                 modifier = Modifier.testTag("budget_state_" + b.id),
             )
+            }
             for (line in p.lines) {
                 val linePermille = if (line.budgetedMinor <= 0L) {
                     if (line.spentMinor > 0L) 1000 else 0
@@ -731,7 +792,6 @@ private fun BudgetDialog(
     // The sheet scrolls; this is the same state the content column uses, so the shortcut beside «البنود» can bring the add row into view
     // without him hunting for it at a large font. The merchant who cannot find the control is the one who is actually harmed (19 Dec 2026).
     val sheetScroll = rememberScrollState()
-    val sheetScope = rememberCoroutineScope()
     // Leaving with unsaved changes asks first, the way the entry form next door already does (audit round 2, 17 Dec 2026).
     var confirmDiscard by remember { mutableStateOf(false) }
     val period = runCatching { Budgets.Period(start, end) }.getOrNull()
@@ -750,6 +810,8 @@ private fun BudgetDialog(
     // decision was to lock it rather than rescale it or warn about it).
     // A staged amount locks it too: parseAmount reads the amount against the selected currency, so 1,000 typed under YER and then switched
     // to KWD is stored as 1.000 KWD (audit round 2, 17 Dec 2026).
+    // The named function main already tests (BudgetCurrencyLockTest), not the same expression inlined: inlining it here made the branch
+    // compile only because its base predated that test, and the merge would have broken the app module's test source set (audit, 19 Dec 2026).
     val currencyLocked = budgetCurrencyLocked(hasSpending, lines.size, amount)
     // The save button's own condition, said in words, in the order the dialog asks for it. One place decides both, so the line under the
     // button and the button cannot disagree, and no gate is silent.
@@ -762,7 +824,6 @@ private fun BudgetDialog(
         stagedDuplicate -> S.budgetLineDuplicate
         stagedPending && category.isBlank() -> S.budgetNeedLineCategory
         stagedPending && stagedAmount == null -> S.budgetNeedLineAmount
-        lines.isEmpty() && !stagedComplete -> S.budgetNeedLine
         else -> ""
     }
     // The lines a save writes: the list as it stands, plus the staged line when the fields hold a complete one. Save and «إضافة بند» share
@@ -823,53 +884,10 @@ private fun BudgetDialog(
                     OutlinedTextField(end, { end = it }, label = { Text(S.budgetTo) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_to"))
                 }
                 if (period == null) Text(S.budgetPeriodBad, color = LocalTokens.current.rust, fontSize = 12.sp)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    // A way to the add row that does not depend on finding it: at font scale 2.0 the fields sit below the first screenful,
-                    // and «لا يوجد هناك خيار» was the report. The control scrolls the sheet to the row it names; it does not add a second
-                    // add button, so there is still one place a line is written.
-                    TextButton(
-                        onClick = { sheetScope.launch { sheetScroll.animateScrollTo(sheetScroll.maxValue) } },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                        modifier = Modifier.testTag("budget_lines_add_shortcut"),
-                    ) { Text(S.budgetAddLine, fontSize = 11.5.sp, maxLines = 1) }
-                }
-                lines.forEachIndexed { index, l ->
-                    // Every saved line can be changed or taken out here, not only added: he asked to edit a line and its amount after
-                    // saving, and a list that only grows is half a feature. Editing loads the line into the fields below; adding while a
-                    // line is loaded replaces that line instead of appending a second one.
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            l.category + " · " + formatMoney(l.budgetedMinor, currency) + (if (l.responsible.isNotBlank()) " · " + l.responsible else ""),
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = {
-                            category = l.category
-                            // Grouped like a typed amount: a saved line arriving as 60000 while the field groups what he types is the same figure
-                            // written two ways on one screen (audit, 19 Dec 2026).
-                            amount = app.qayyid.domain.amountText(l.budgetedMinor, currency)
-                            amountSel = TextRange(amount.length)
-                            who = l.responsible
-                            editingLine = index
-                            lineAdded = false
-                            lineReplaced = false
-                        }, modifier = Modifier.testTag("budget_line_edit_" + l.category)) { Text(S.budgetEditLine, fontSize = 12.sp) }
-                        TextButton(onClick = {
-                            // The index the fields below are editing has to follow the list. Removing a line above the loaded one
-                            // shifts every line after it down, and a stale index then wrote the loaded line over a different
-                            // category's amount with only a confirmation to show for it (audit, 17 Dec 2026). Removing the line being
-                            // edited clears the edit instead.
-                            lines = lines.filterIndexed { i, _ -> i != index }
-                            editingLine = when {
-                                editingLine == null -> null
-                                editingLine == index -> { amount = ""; who = ""; lineAdded = false; lineReplaced = false; null }
-                                editingLine!! > index -> editingLine!! - 1
-                                else -> editingLine
-                            }
-                        }, modifier = Modifier.testTag("budget_line_remove_" + l.category)) { Text(S.budgetRemoveLine, fontSize = 12.sp) }
-                    }
-                }
+                // «البنود» as a heading and nothing beside it: the shortcut that used to sit here carried the same «إضافة بند» label as the
+                // real control below while all it did was scroll, so on a sheet that already fitted it did nothing at all, and in edit mode
+                // it said Add next to a control that said Edit. Two controls with one label on one surface is a lie about which one acts
+                // (owner's audit, 19 Dec 2026). The card's own «إضافة بند» step is where a line is added now.
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_category"))
                     // The same formatter every other amount field in the app uses (groupedAmountInput): a figure groups with the ASCII
@@ -932,6 +950,47 @@ private fun BudgetDialog(
                 ) else if (shownOutcome == app.qayyid.data.BUDGET_WRITE_FAILED) Text(
                     S.budgetSaveFailed, color = LocalTokens.current.rust, fontSize = 12.sp, modifier = Modifier.testTag("budget_save_failed"),
                 )
+                // The rows he has already saved come last, under the fields he is typing in: at font scale 2.0 the amount field sat below
+                // the fold behind them and he could not find it (run 50516473093, BudgetsWalkTest.kt:1412). Fields first is the same
+                // order the add-line step was given, so one screen does not teach two habits (audit, 19 Dec 2026).
+                Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                lines.forEachIndexed { index, l ->
+                    // Every saved line can be changed or taken out here, not only added: he asked to edit a line and its amount after
+                    // saving, and a list that only grows is half a feature. Editing loads the line into the fields below; adding while a
+                    // line is loaded replaces that line instead of appending a second one.
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            l.category + " · " + formatMoney(l.budgetedMinor, currency) + (if (l.responsible.isNotBlank()) " · " + l.responsible else ""),
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = {
+                            category = l.category
+                            // Grouped like a typed amount: a saved line arriving as 60000 while the field groups what he types is the same figure
+                            // written two ways on one screen (audit, 19 Dec 2026).
+                            amount = app.qayyid.domain.amountText(l.budgetedMinor, currency)
+                            amountSel = TextRange(amount.length)
+                            who = l.responsible
+                            editingLine = index
+                            lineAdded = false
+                            lineReplaced = false
+                        }, modifier = Modifier.testTag("budget_line_edit_" + l.category)) { Text(S.budgetEditLine, fontSize = 12.sp) }
+                        TextButton(onClick = {
+                            // The index the fields below are editing has to follow the list. Removing a line above the loaded one
+                            // shifts every line after it down, and a stale index then wrote the loaded line over a different
+                            // category's amount with only a confirmation to show for it (audit, 17 Dec 2026). Removing the line being
+                            // edited clears the edit instead.
+                            lines = lines.filterIndexed { i, _ -> i != index }
+                            editingLine = when {
+                                editingLine == null -> null
+                                editingLine == index -> { amount = ""; who = ""; lineAdded = false; lineReplaced = false; null }
+                                editingLine!! > index -> editingLine!! - 1
+                                else -> editingLine
+                            }
+                        }, modifier = Modifier.testTag("budget_line_remove_" + l.category)) { Text(S.budgetRemoveLine, fontSize = 12.sp) }
+                    }
+                }
+
             }
         },
         confirmButton = {
@@ -1291,6 +1350,130 @@ private fun BudgetExportDialog(
         dismissButton = {},
     )
 }
+
+
+/**
+ * «إضافة بند» for a saved budget: the separate step he asked for (owner, 19 Dec 2026).
+ *
+ * One line at a time - category, amount, person - and the budget's lines are listed above the fields, so a line he adds is visible where
+ * he is typing and the step does not have to be closed and reopened for the next one. Each add is written through the same onEdit the
+ * editor uses, so there is one place a budget is written and no second save path.
+ *
+ * No new wording: the title and the button are his own «إضافة بند», the confirmation is «تمت إضافة البند», and the close is «رجوع».
+ */
+@Composable
+private fun BudgetAddLinesDialog(
+    budget: Budgets.Budget,
+    categories: List<String>,
+    saveOutcome: Int,
+    onAddLine: (Budgets.Line, done: (Int) -> Unit) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val t = LocalTokens.current
+    var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
+    var amount by remember { mutableStateOf("") }
+    var amountSel by remember { mutableStateOf(TextRange(0)) }
+    var who by remember { mutableStateOf("") }
+    var bad by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
+    // The write is in flight: the action is dead until it answers. Without this, two taps before the first write returns both build from
+    // the same list and the first line is lost - the editor locks its button the same way (audit, 19 Dec 2026).
+    var saving by remember { mutableStateOf(false) }
+    // A category already in this budget is refused here, with the editor's own sentence: spend is merged by category anyway, and two rows
+    // for one category give him a line the editor can only ever reach the first of (audit, 19 Dec 2026).
+    var duplicate by remember { mutableStateOf(false) }
+    // Closing with a line typed but not saved asks first, like the editor does; the saved lines are already on disk.
+    var confirmClose by remember { mutableStateOf(false) }
+    val parsed = parseAmount(amount, budget.currency)?.takeIf { it > 0 }
+    // A typed line is an amount or a person in the fields; a category alone is not a line anywhere in this app, so it does not warn.
+    val typedInTheFields = amount.isNotBlank() || who.isNotBlank()
+    val askClose: () -> Unit = { if (typedInTheFields) confirmClose = true else onDismiss() }
+    QayyidDialog(
+        onDismiss = askClose,
+        title = S.budgetAddLine,
+        content = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The fields come first and the saved rows under them: at large text the row he is typing in has to be the first thing on
+                // the sheet, not the third (audit, 19 Dec 2026).
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("budget_add_line_category"))
+                    OutlinedTextField(
+                        value = TextFieldValue(amount, amountSel),
+                        onValueChange = { v ->
+                            val g = groupedAmountInput(v.text, budget.currency, v.selection.end)
+                            amount = g.text
+                            amountSel = TextRange(g.cursor)
+                        },
+                        label = { Text(S.budgetAmount) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("budget_add_line_amount"),
+                    )
+                }
+                OutlinedTextField(who, { who = it }, label = { Text(S.budgetResponsible) }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("budget_add_line_who"))
+                if (bad) Text(
+                    if (saveOutcome == app.qayyid.data.BUDGET_UNREADABLE) S.budgetsUnreadableSave
+                    else if (saveOutcome == app.qayyid.data.BUDGET_WRITE_FAILED) S.budgetSaveFailed
+                    else S.errAmount,
+                    color = t.rust, fontSize = 12.sp,
+                    modifier = Modifier.testTag("budget_add_line_bad"))
+                if (duplicate) Text(S.budgetLineDuplicate, color = t.rust, fontSize = 12.sp,
+                    modifier = Modifier.testTag("budget_add_line_duplicate"))
+                if (saved && !bad) Text(S.budgetLineAdded, color = t.teal, fontSize = 12.sp,
+                    modifier = Modifier.testTag("budget_add_line_saved"))
+                // The lines already in this budget, in the order they were added: the first line stays where it is when the second lands.
+                budget.lines.forEachIndexed { i, l ->
+                    Text(
+                        l.category + " · " + formatMoney(l.budgetedMinor, budget.currency) + (if (l.responsible.isNotBlank()) " · " + l.responsible else ""),
+                        color = t.textSecondary,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.fillMaxWidth().testTag("budget_add_line_row_" + i),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (saving) return@TextButton
+                    val a = parsed
+                    if (a == null || category.isBlank()) { bad = true; saved = false; return@TextButton }
+                    if (budget.lines.any { it.category == category.trim() }) { duplicate = true; saved = false; bad = false; return@TextButton }
+                    duplicate = false
+                    saving = true
+                    onAddLine(Budgets.Line(category.trim(), a, who.trim(), null)) { outcome ->
+                        saving = false
+                        if (outcome == app.qayyid.data.BUDGET_SAVED) {
+                            // Every field clears, the category too: a leftover category would let the next amount land on a category he did
+                            // not choose in this entry (audit, 19 Dec 2026). The step stays open for the next line.
+                            category = ""; amount = ""; amountSel = TextRange(0); who = ""; bad = false; saved = true
+                        } else {
+                            bad = true; saved = false
+                        }
+                    }
+                },
+                enabled = !saving,
+                modifier = Modifier.testTag("budget_add_line_save"),
+            ) { Text(S.budgetAddLine) }
+        },
+        dismissButton = {
+            TextButton(onClick = askClose, modifier = Modifier.testTag("budget_add_line_close")) { Text(S.back) }
+        },
+    )
+    if (confirmClose) QayyidDialog(
+        onDismiss = { confirmClose = false },
+        title = S.budgetDiscardAsk,
+        content = {},
+        confirmButton = {
+            TextButton(onClick = { confirmClose = false; onDismiss() }, modifier = Modifier.testTag("budget_add_line_discard_confirm")) { Text(S.budgetDiscard) }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmClose = false }, modifier = Modifier.testTag("budget_add_line_discard_cancel")) { Text(S.budgetKeepEditing) }
+        },
+    )
+}
+
 
 /**
  * Whether the dialog's currency is locked: spending has been counted against the saved budget, a line exists (its amount is
