@@ -160,13 +160,16 @@ jobs:
           fi
       - name: Encrypted database tests on an emulator (API 36)
         uses: reactivecircus/android-emulator-runner@v2
-        # Leave time for boot, the full connected suite and release smoke.
-        timeout-minutes: 90
+        # Leave time for boot, the full connected suite and release smoke. Above the wrapper's own limit on purpose: the wrapper stops
+        # the run at QAYYID_REPEAT_TIMEOUT_MINUTES and still uploads its reports, and if this step's limit came first GitHub would kill it
+        # with the evidence unread (20 Dec 2026: four runs lost their tail to a 45-minute wrapper limit that predated a 204-case suite).
+        timeout-minutes: 95
         env:
           QAYYID_TEST_FILTER: ${{ env.QAYYID_TEST_FILTER }}
           QAYYID_REPEAT: ${{ inputs.repeat36 || '1' }}
           # Per repeat, not per job: a repeat past this is stopped, its reports are kept, and the step exits 124 (see ci/emulator.sh).
-          QAYYID_REPEAT_TIMEOUT_MINUTES: "45"
+          # 80, not 45: the suite is 204 device cases and takes 45-50 minutes, so the old number cut the last 30 cases off every run.
+          QAYYID_REPEAT_TIMEOUT_MINUTES: "80"
         with:
           api-level: 36
           arch: x86_64

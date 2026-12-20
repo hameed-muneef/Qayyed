@@ -48,7 +48,8 @@ uninstall_and_verify app.qayyed.test || exit 1
 REPEAT="${QAYYID_REPEAT:-1}"
 case "$REPEAT" in ''|*[!0-9]*) REPEAT=1 ;; esac
 [ "$REPEAT" -lt 1 ] && REPEAT=1
-# One repeat gets QAYYID_REPEAT_TIMEOUT_MINUTES (default 45; a green full run took about 30). A repeat that sits past it is
+# One repeat gets QAYYID_REPEAT_TIMEOUT_MINUTES (default 45; that was a 30-minute suite, and the suite is now 204 device cases at
+# 45-50 minutes, so ci.yml sets 80 - the default here is only the fallback for a caller that sets nothing). A repeat that sits past it is
 # stopped, its reports and logcat are still pulled, and the job gives up with exit 124 instead of waiting for the job cap.
 # A timeout is not a test failure: it has its own line in repeat-results/times.txt, its own file (timeout.txt) and its own
 # annotation, so nobody reads a hang as a failing test.
