@@ -2011,7 +2011,12 @@ class BudgetsWalkTest {
         check(onGlass(totalText)) {
             "the sheet's total is not on the glass after " + moves + " swipe(s), so a busy budget's figure cannot be read; the last lines the sheet holds are " + textsUnder("budget_drill").takeLast(3)
         }
-        check(onGlass("بند 30")) { "the last row behind the spend is not on the glass at the end of the sheet; the sheet's last lines are " + textsUnder("budget_drill").takeLast(3) }
+        // And a row from the batch he scrolled past is there with it. Not "بند 30" by name: rows are sorted by date alone and the
+        // thirty share a date, so which one ends up last is the cashbook's order and not this case's to assume (run 50627239755
+        // failed on exactly that assumption, with the total already on the glass).
+        check((1..30).any { onGlass("بند " + it) }) {
+            "no row from the seeded batch is on the glass beside the total; the sheet's last lines are " + textsUnder("budget_drill").takeLast(3)
+        }
     }
 
 }
