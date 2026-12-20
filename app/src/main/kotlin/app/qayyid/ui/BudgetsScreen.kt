@@ -126,7 +126,6 @@ fun BudgetsScreen(
     unreadable: Boolean = false,
     onBack: () -> Unit,
     bookName: String = S.appName,
-    onQuickExpense: ((category: String?, currency: String) -> Unit)? = null,
 ) {
     var adding by remember { mutableStateOf(false) }
     // The budget being changed, if any. Editing reuses the same dialog prefilled, so there is one place a budget is written.
@@ -142,7 +141,7 @@ fun BudgetsScreen(
     var addLineOutcome by remember { mutableStateOf(app.qayyid.data.BUDGET_SAVED) }
     var saveOutcome by remember { mutableStateOf(app.qayyid.data.BUDGET_SAVED) }
     // The entries behind one line: the figure a merchant trusts is the one he can open. Null when nothing is open.
-    var drill by remember { mutableStateOf<Pair<Budgets.Budget, Budgets.Line>?>(null) }
+    var drill by remember { mutableStateOf<BudgetDrill?>(null) }
     // A budget can be removed. It holds no entries of its own - it is a lens over the cashbook - so deleting one never touches money.
     var doomed by remember { mutableStateOf<Budgets.Budget?>(null) }
     // The budget whose statement export sheet is open, if any.
@@ -237,8 +236,8 @@ fun BudgetsScreen(
                         p = p,
                         today = today,
                         items = items,
-                        onOpenLine = { line -> drill = b to line },
-                        onQuickExpense = onQuickExpense,
+                        onOpenLine = { line -> drill = BudgetDrill(b, listOf(line.category), line.category) },
+                        onOpenBudget = { drill = BudgetDrill(b, Budgets.mergedLines(b).map { it.category }, b.name) },
                         onExport = { exporting = p },
                         onEdit = { editing = b },
                         onAddLine = { addLineTo = b },
@@ -263,18 +262,21 @@ fun BudgetsScreen(
             dismissButton = { TextButton(onClick = { doomed = null }, modifier = Modifier.testTag("budget_delete_cancel")) { Text(S.back) } },
         )
     }
-    drill?.let { (b, line) ->
-        val rows = itemsInCategory(items, b.currency, b.period, line.category)
+    drill?.let { d ->
+        val b = d.budget
+        // Every entry that counts toward this budget, not just one line's: the same set BudgetSpending sums - the budget's own currency,
+        // inside its own period, in each of its categories, with the aggregator's automatic collection and settlement rows included.
+        val rows = d.categories.flatMap { c -> itemsInCategory(items, b.currency, b.period, c) }.distinctBy { it.id }.sortedBy { it.dateIso }
         QayyidDialog(
             onDismiss = { drill = null },
-            title = line.category,
+            title = d.title,
             content = {
                 Column(Modifier.fillMaxWidth().testTag("budget_drill"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (rows.isEmpty()) Text(S.budgetDrillEmpty, fontSize = 13.sp)
                     for (r in rows) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(app.qayyid.export.StatementCsv.dateText(r.dateIso), color = LocalTokens.current.textSecondary, fontSize = 12.sp)
-                            Text(r.note ?: line.category, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                            Text(r.note ?: r.category, modifier = Modifier.weight(1f), fontSize = 13.sp)
                             Text(formatMoney(r.amountMinor, b.currency), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -282,14 +284,7 @@ fun BudgetsScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { drill = null }, modifier = Modifier.testTag("budget_drill_close")) { Text(S.back) } },
-            dismissButton = {
-                if (onQuickExpense != null) {
-                    TextButton(
-                        onClick = { drill = null; onQuickExpense(line.category, b.currency) },
-                        modifier = Modifier.testTag("budget_drill_quick_exp"),
-                    ) { Text(S.budgetQuickExpense, color = LocalTokens.current.teal, fontWeight = FontWeight.Bold) }
-                }
-            },
+            dismissButton = {},
         )
     }
     if (adding) {
@@ -425,7 +420,10 @@ private fun PersonCard(group: PersonLines, onEdit: (Budgets.Budget) -> Unit) {
     }
 }
 
-/** One budget as he reads it: clean 2-row header (full-width name + period + remaining days + currency badge, then actions), daily allowance, progress bar, per-line mini bars & quick expense, and unbudgeted spending indicator. */
+/** One open drill-down: the budget, the categories whose entries count toward it, and the title the sheet carries. */
+private data class BudgetDrill(val budget: Budgets.Budget, val categories: List<String>, val title: String)
+
+/** One budget as he reads it: clean 2-row header (full-width name + period + remaining days + currency badge, then actions), the line saying its spend comes from the cashbox, daily allowance, progress bar, per-line mini bars, and the unbudgeted spending indicator. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BudgetCard(
@@ -433,7 +431,7 @@ private fun BudgetCard(
     today: String,
     items: List<CashItem>,
     onOpenLine: (Budgets.Line) -> Unit,
-    onQuickExpense: ((category: String?, currency: String) -> Unit)?,
+    onOpenBudget: () -> Unit,
     onExport: () -> Unit,
     onEdit: () -> Unit,
     /** «إضافة بند» on the card itself: the separate step in which lines are added one at a time (owner, 19 Dec 2026). */
@@ -501,23 +499,6 @@ private fun BudgetCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (onQuickExpense != null) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = t.tealTint,
-                        border = BorderStroke(1.dp, t.teal.copy(alpha = 0.35f)),
-                        modifier = Modifier.testTag("budget_quick_exp_" + b.id).clickable { onQuickExpense(null, b.currency) },
-                    ) {
-                        Text(
-                            S.budgetQuickExpense,
-                            color = t.teal,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = t.bg,
@@ -572,7 +553,13 @@ private fun BudgetCard(
             if (b.lines.isNotEmpty()) {
             // Spent of budgeted, then what is left - or how much past it he is, as a clear label rather than a hidden sign.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(formatMoney(p.spentMinor, b.currency) + " / " + formatMoney(p.budgetedMinor, b.currency), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("budget_spent_" + b.id))
+                // The figure he trusts is the one he can open: the spend half opens every cashbox entry that counts toward this budget
+                // (owner, 19 Dec 2026: «طيب اجعل الربط بينهم منطقي»). One tap, and the rows behind the number are on the glass.
+                Text(
+                    formatMoney(p.spentMinor, b.currency) + " / " + formatMoney(p.budgetedMinor, b.currency),
+                    color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("budget_spent_" + b.id).clickable(onClick = onOpenBudget),
+                )
                 Text(
                     if (p.remainingMinor >= 0) S.budgetRemaining + " " + formatMoney(p.remainingMinor, b.currency)
                     else S.budgetOver + " " + formatMoney(-p.remainingMinor, b.currency),
@@ -582,6 +569,8 @@ private fun BudgetCard(
                     modifier = Modifier.testTag("budget_remaining_" + b.id),
                 )
             }
+            // Where the figure comes from, in one line: a budget holds no money of its own, so the spend is the cashbox's.
+            Text(S.budgetSpendFromCashbook, color = t.textSecondary, fontSize = 11.5.sp, modifier = Modifier.testTag("budget_spend_source_" + b.id))
             // Daily safe allowance when the period is active and budget still has money remaining
             if (daysLeft > 0 && p.remainingMinor > 0L) {
                 Surface(
@@ -672,21 +661,6 @@ private fun BudgetCard(
                             )
                         }
                         BudgetBar(spentPermille = linePermille, elapsedPermille = p.elapsedPermille, barHeight = 5.dp)
-                    }
-                    if (onQuickExpense != null) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = t.bg,
-                            border = BorderStroke(1.dp, t.border),
-                            modifier = Modifier
-                                .size(30.dp)
-                                .testTag("budget_quick_exp_" + b.id + "_" + line.line.category)
-                                .clickable { onQuickExpense(line.line.category, b.currency) },
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("+", color = t.teal, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
                     }
                 }
             }

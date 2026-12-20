@@ -1173,7 +1173,6 @@ fun QayyidRoot(
                 },
                 onBack = { pop() },
                 bookName = sn.business?.name ?: S.appName,
-                onQuickExpense = { cat, cur -> push(Route.AddCash(CashKind.EXPENSE, cat, cur)) },
             )
         }
         Route.SharedBox -> SharedBoxScreen(sn, s, onChanged = { io({ Unit }) { _, fresh -> snap = fresh } }, onBack = { pop() })

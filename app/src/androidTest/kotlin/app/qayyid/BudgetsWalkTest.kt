@@ -58,6 +58,10 @@ class BudgetsWalkTest {
     private val spendA1 = 40_000L
     private val spendA2 = 5_000L
     private val spendB = 10_000L
+    // The rows the spend-sheet case seeds on top of the fixture: one that counts toward its budget and two that do not.
+    private val insideAmount = 1_000L
+    private val otherCategoryAmount = 2_000L
+    private val otherMonthAmount = 3_000L
     private val budgetA = 30_000L
     private val budgetB = 20_000L
     private val who = "حامد"
@@ -1901,5 +1905,61 @@ class BudgetsWalkTest {
         check(afterDelete.none { it.id == id }) { "the delete said it worked and the file still holds the budget" }
     }
 
+
+
+    /**
+     * The spend figure on a budget card opens the cashbox entries that count toward it, and only those.
+     *
+     * «طيب اجعل الربط بينهم منطقي» (owner, 19 Dec 2026): a budget holds no money of its own, so the figure he reads is a claim about
+     * his cashbook, and the claim has to be openable. The set is the one the arithmetic already sums - the budget's own currency,
+     * inside its own period, in its own categories, nothing voided - so this case seeds one row inside every one of those and two
+     * outside: one in a category the budget does not have, and one in its own category but dated outside the period. The sheet must
+     * show the rows that count and neither of the others.
+     *
+     * What it does not do: the currency half of the filter is the same single predicate (`itemsInCategory`, BudgetSpending.kt:25)
+     * and this book only holds one currency, so a row in a second currency is not seeded here. The figure itself is not re-asserted:
+     * the arithmetic is untouched by this change and the case above already reads it off the card.
+     */
+    @Test fun theSpendFigureOpensTheCashboxEntriesThatCountTowardTheBudget() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        val qApp = ctx as QayyidApp
+        // One row that counts, one in a category this budget does not have, one in its own category but in a month that is not its own.
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catA, currency, insideAmount, today, "داخل الميزانية")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catB, currency, otherCategoryAmount, today, "خارج الميزانية")
+        qApp.cashbook.addEntry(CashKind.EXPENSE, catA, currency, otherMonthAmount, "2020-01-05", "شهر آخر")
+        walkToBudgets()
+        val id = createBudgetIn(currency, listOf(Triple(catA, budgetA, "")))
+        settle()
+        rule.scrollToTag("budget_spent_" + id, "budgets")
+        settle()
+        // The line that says where the figure comes from, before the tap: it is part of the ask, not a decoration.
+        rule.expectTextIs("budget_spend_source_" + id, S.budgetSpendFromCashbook, "the card does not say its spend is counted from the cashbook")
+        // The three write routes off a budget are gone: a budget may no longer spend on his behalf. Their tags are asserted absent
+        // rather than their handlers, because a route that still draws is a route he can still tap.
+        check(tagsUnder("budget_card_" + id).none { it.startsWith("budget_quick_exp_") }) {
+            "the budget card still carries a quick-expense control; its tags are " + tagsUnder("budget_card_" + id)
+        }
+        click("budget_spent_" + id)
+        waitTag("budget_drill")
+        settle()
+        val shown = textsUnder("budget_drill")
+        for (note in listOf("سوق الأسبوع", "خضار", "داخل الميزانية")) {
+            check(shown.any { it.contains(note) }) { "the entries behind the spend do not include \"" + note + "\"; the sheet shows " + shown }
+        }
+        check(shown.none { it.contains("خارج الميزانية") }) {
+            "the entries behind the spend include a row from a category this budget does not have; the sheet shows " + shown
+        }
+        check(shown.none { it.contains("شهر آخر") }) {
+            "the entries behind the spend include a row dated outside the budget's period; the sheet shows " + shown
+        }
+        check(shown.any { it == plain(S.budgetDrillTotal + " " + formatMoney(spendA1 + spendA2 + insideAmount, currency)) }) {
+            "the sheet's total is not " + S.budgetDrillTotal + " " + formatMoney(spendA1 + spendA2 + insideAmount, currency) + "; the sheet shows " + shown
+        }
+        check(rule.onAllNodesWithTag("budget_drill_quick_exp").fetchSemanticsNodes().isEmpty()) {
+            "the drill-down sheet still carries its quick-expense control"
+        }
+    }
 
 }
