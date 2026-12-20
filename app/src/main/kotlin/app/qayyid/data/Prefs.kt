@@ -50,8 +50,6 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     fun saveLanded(id: String): Boolean = sp.getString(k("save_landed_" + id), null) != null
     fun forgetSaveLanded(id: String) { sp.edit().remove(k("save_landed_" + id)).apply() }
 
-    private companion object { const val READ_TAG = "READFILE " }
-
     /** The last ten startup failures of THIS book (licence, reminders, nightly backup), newest first, same shape as [writeFailures], and a line that repeats the newest one apart from its time is not added. */
     val startupFailures: List<String>
         get() = sp.getString(k("startup_failures"), "").orEmpty().split("\n").filter { it.isNotBlank() }
@@ -337,6 +335,8 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
         sp.all.filterKeys { it.startsWith("box_seen_") }.mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("box_seen_") to it } }.toMap()
 
     private companion object {
+        /** The first word of a startup READ failure, before its time, so a repeat across launches still dedupes. */
+        const val READ_TAG = "READFILE "
         /** The install-wide cashbook key older builds wrote, and the marker that says it has been moved into a book. */
         const val LEGACY_CASHBOOK_ENABLED = "cashbook_enabled"
         const val CASHBOOK_SWITCH_MOVED = "cashbook_enabled_moved_v1"
