@@ -63,6 +63,10 @@ fun homeStatsGroups(
 ): List<HomeStatsGroup> {
     val currencies = LinkedHashSet<String>()
     cashItems.forEach { currencies.add(it.currency) }
+    // The book's own display currency gets its group whether or not a row mentions it: a book with no enabled currency row and no
+    // entries drew its three chips with nothing underneath them (audit, 20 Dec 2026). The filter below already keeps that group at
+    // zero on purpose; it could not, because the group was never built.
+    displayCurrency?.let { currencies.add(it) }
     receivable.keys.forEach { currencies.add(it) }
     payable.keys.forEach { currencies.add(it) }
     val ordered = currencies.sortedWith(

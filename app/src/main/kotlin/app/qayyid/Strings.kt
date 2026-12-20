@@ -1179,7 +1179,6 @@ object S {
     const val budgetExportCopied = "تم نسخ كشف الميزانية"
     const val budgetShareOther = "مشاركة الملف"
     fun sendBudgetReportWhatsapp(fmtLabel: String) = "إرسال كشف الميزانية عبر واتساب ($fmtLabel)"
-    const val budgetQuickExpense = "+ مصروف"
     /**
      * COMPOSED BY THE AGENT, not the owner's wording: it says where a budget's spend comes from, in one line on the card. It is here to be
      * reworded - the meaning is "the spending is counted from the cashbook", nothing more (20 Dec 2026).
