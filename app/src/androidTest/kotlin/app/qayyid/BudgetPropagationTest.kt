@@ -328,6 +328,10 @@ class BudgetPropagationTest {
             "the restore's result does not say the budgets file could not be read; it says " + lines,
             lines.contains(app.qayyid.S.budgetsRestoreRefused),
         )
+        // Left clean: this case made the book's budgets file undecodable on purpose, and a file left that way is a trap for the
+        // next case on the device - the write path now refuses to replace it, so any case that saves a budget afterwards fails
+        // with "the budget could not be saved" and looks like a defect in the guard (run 50640667620, shard 2).
+        check(file.delete() || !file.exists()) { "this case could not remove the unreadable budgets file it made" }
     }
 
     private fun shell(cmd: String) {

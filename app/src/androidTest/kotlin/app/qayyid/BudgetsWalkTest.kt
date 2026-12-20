@@ -1877,7 +1877,9 @@ class BudgetsWalkTest {
         }
 
         // 2. The file reads and the write does not happen: a directory at the temp path makes the write fail, every time.
-        check(book.save(stored)) { "the readable file could not be written back, so the write-failure step would prove nothing" }
+        // replaceUnreadable: the file was just made undecodable on purpose, and the write path refuses to overwrite one of those
+        // unless the caller says so (BudgetStore.save, 20 Dec 2026). Writing the readable list back is exactly that case.
+        check(book.save(stored, replaceUnreadable = true)) { "the readable file could not be written back, so the write-failure step would prove nothing" }
         val beforeFailedWrite = file.readBytes()
         // The failure is produced where it is meant to happen: the store writes "<stem>.enc.part" and renames it over the real file, so a
         // DIRECTORY sitting at that exact path makes the write fail every time, on every device, at that line - no chmod window over a
