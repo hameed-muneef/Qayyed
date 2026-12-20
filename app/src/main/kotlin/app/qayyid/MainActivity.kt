@@ -640,7 +640,10 @@ fun QayyidRoot(
                     )
                     if (kept.isNotEmpty()) { stack.clear(); stack.addAll(kept) }
                 }
-                if (stack.isEmpty()) stack.add(if (sn.business == null) Route.Welcome else Route.Main)
+                // The book question, not the name question: `sn.business` is the shop's NAME row, and a book made by a switch (the
+                // Personal book) never has one, so asking it sent every Personal cold start to «ابدأ» instead of Home (20 Dec 2026).
+                // `freshInstall` is the only state with no book behind it, and it is the only one that belongs on Welcome.
+                if (stack.isEmpty()) stack.add(if (freshInstall) Route.Welcome else Route.Main)
             }
             // The budget warning is decided and remembered in domain, and posted so it reaches him without opening the screen. It runs
             // AFTER the first screen, off the launch path, on purpose: to count what is due it opens the budget file, the cashbook and
