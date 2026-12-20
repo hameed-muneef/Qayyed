@@ -560,59 +560,6 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     /** Retained for callers from older builds; deletion now records a cancellation instead. */
     fun deleteEntry(id: String): CashbookSnapshot = cancelEntry(id)
 
-    /**
-     * Writes a day's close for one date and currency, as a new revision on top of any close already stored there.
-     *
-     * Kept as it is, and deliberately not deleted: the day close is no longer shown anywhere in the app (owner's decision, 13 Dec
-     * 2026), but existing close records stay in the book and in every backup, so the reader, the codec and this writer stay too. No
-     * migration is needed and none was written. Nothing in the UI reaches this any more; the only caller left is the handler in
-     * MainActivity.kt, which the other side owns.
-     */
-    @Synchronized fun closeDay(
-        ledger: Snapshot,
-        dateIso: String,
-        currency: String,
-        countedMinor: Long,
-        note: String?,
-        correctionReason: String? = null,
-        closedAt: Long = System.currentTimeMillis(),
-    ): CashbookSnapshot {
-        require(app.qayyid.domain.IsoDate.isValid(dateIso)) { "closing date is not a valid date" }
-        require(dateIso <= LocalClock.today().toString()) { "closing date is in the future" }
-        require(currency.isNotBlank()) { "closing currency is empty" }
-        require(countedMinor in 0L..app.qayyid.domain.Ledger.MAX_UNITS) { "counted cash is outside the allowed range" }
-        require((note?.length ?: 0) <= 500) { "closing note is too long" }
-        require((correctionReason?.length ?: 0) <= 300) { "closing correction reason is too long" }
-        require(currency in CashbookAggregator.currencies(ledger, snapshot())) { "closing currency is not in this book" }
-        return mutate { current ->
-            val existing = current.dailyClosings.firstOrNull { it.dateIso == dateIso && it.currency == currency }
-            if (existing == null) {
-                require(correctionReason.isNullOrBlank()) { "a correction needs an existing closing record" }
-            } else {
-                require(!correctionReason.isNullOrBlank()) { "this date and currency are already closed; a correction reason is required" }
-            }
-            val items = CashbookAggregator.unifiedItems(ledger, current)
-            val revision = CashbookClosingRules.snapshot(
-                items = items,
-                dateIso = dateIso,
-                currency = currency,
-                countedMinor = countedMinor,
-                note = note,
-                closedAt = closedAt,
-                revision = (existing?.revisions?.size ?: 0) + 1,
-                correctionReason = correctionReason,
-            )
-            val updated = if (existing == null) {
-                current.dailyClosings + CashbookClosing(dateIso, currency, listOf(revision))
-            } else {
-                current.dailyClosings.map {
-                    if (it.dateIso == dateIso && it.currency == currency) it.copy(revisions = it.revisions + revision) else it
-                }
-            }
-            current.copy(dailyClosings = updated)
-        }
-    }
-
     /** Records how a ledger payment was paid. Cash is the default, so only non-cash payments are remembered. */
     fun setPaymentCash(paymentId: String, cash: Boolean): CashbookSnapshot = mutate { cur ->
         cur.copy(nonCashPaymentIds = if (cash) cur.nonCashPaymentIds - paymentId else cur.nonCashPaymentIds + paymentId)

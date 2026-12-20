@@ -1279,7 +1279,6 @@ fun CashbookScreen(
     cash: CashbookSnapshot,
     onAddCash: (CashKind) -> Unit,
     onDeleteManual: (String) -> Unit,
-    onCloseDay: (dateIso: String, currency: String, countedMinor: Long, note: String?, correctionReason: String?) -> Unit,
     onOpenLinkedEntry: (String) -> Unit,
     onBack: () -> Unit,
 ) {

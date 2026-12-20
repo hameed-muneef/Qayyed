@@ -17,9 +17,7 @@ import app.qayyid.data.CashKind
 import app.qayyid.data.CashSource
 import app.qayyid.database.DbSlot
 import app.qayyid.data.CashbookAggregator
-import app.qayyid.data.CashbookClosing
 import app.qayyid.data.CashbookDayRules
-import app.qayyid.data.CashbookClosingRules
 import app.qayyid.data.Mode
 import app.qayyid.data.StatementExport
 import app.qayyid.domain.Side
@@ -328,9 +326,6 @@ class ScenarioSuite {
     private fun cashParts(dateIso: String, currency: String = "YER") =
         CashbookDayRules.parts(CashbookAggregator.unifiedItems(led(), cb().snapshot()), dateIso, currency)
 
-    private fun closingOf(dateIso: String, currency: String = "YER"): CashbookClosing? =
-        cb().snapshot().dailyClosings.firstOrNull { it.dateIso == dateIso && it.currency == currency }
-
     // ---------- the cases ----------
 
     @Test fun merchantCases() {
@@ -454,30 +449,18 @@ class ScenarioSuite {
                 c.addEntry(CashKind.INCOME, "مبيعات", "YER", 30_000, "2026-12-10", "the day's income")
                 val incomeId = c.snapshot().entries.single { it.dateIso == "2026-12-10" && it.kind == CashKind.INCOME }.id
                 c.addEntry(CashKind.EXPENSE, "نقل", "YER", 12_000, "2026-12-10", "expense")
-                c.closeDay(led(), "2026-12-10", "YER", 118_000, null)
                 val before = cashParts("2026-12-10")
                 expect("opening before", 100_000, before.openingMinor, "case 4, oracle")
                 expect("inflow before", 30_000, before.inflowMinor, "case 4, oracle")
                 expect("outflow before", 12_000, before.outflowMinor, "case 4, oracle")
                 expect("movement before", 18_000, before.movementMinor, "case 4, oracle")
                 expect("closing before", 118_000, before.closingMinor, "case 4, oracle")
-                val saved = closingOf("2026-12-10")?.latest ?: throw AssertionError("the close was not saved")
-                expect("saved close expected balance", 118_000, saved.expectedBalanceMinor, "case 4, oracle")
-                expect("saved close counted", 118_000, saved.countedMinor, "case 4, oracle")
-                expect("saved close difference", 0, saved.differenceMinor, "case 4, oracle")
-                expectTrue("saved close status", saved.status.name == "BALANCED", "status is " + saved.status.name, "case 4, oracle")
-                expectTrue("the close is not stale before the cancellation", !CashbookClosingRules.isStale(closingOf("2026-12-10")!!, CashbookAggregator.unifiedItems(led(), cb().snapshot())), "the close reads stale with nothing changed", "case 4, oracle")
                 c.cancelEntry(incomeId)
                 val after = cashParts("2026-12-10")
                 expect("inflow after the cancellation", 0, after.inflowMinor, "case 4, oracle")
                 expect("movement after", -12_000, after.movementMinor, "case 4, oracle")
                 expect("closing after", 88_000, after.closingMinor, "case 4, oracle")
                 expect("opening after (unchanged)", 100_000, after.openingMinor, "case 4, oracle")
-                val kept = closingOf("2026-12-10")?.latest ?: throw AssertionError("the close disappeared")
-                expect("saved close keeps its expected balance", 118_000, kept.expectedBalanceMinor, "case 4, oracle (a close records what was counted)")
-                expect("saved close keeps its income", 30_000, kept.incomeMinor, "case 4, oracle")
-                expect("saved close keeps its difference", 0, kept.differenceMinor, "case 4, oracle")
-                expectTrue("the cancellation marks the close stale", CashbookClosingRules.isStale(closingOf("2026-12-10")!!, CashbookAggregator.unifiedItems(led(), cb().snapshot())), "the close does not read stale after its day changed", "case 4, oracle")
                 restart("card_receivable")
                 click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); settle()
                 runCatching { rule.preciseScrollTo("cash_card_balance", "scenario") }; settle()
@@ -511,12 +494,6 @@ class ScenarioSuite {
                 expect("USD outflow", 1_500, usd.outflowMinor, "case 5, oracle")
                 expect("USD movement", -1_500, usd.movementMinor, "case 5, oracle")
                 expect("USD closing", 2_500, usd.closingMinor, "case 5, oracle")
-                c.closeDay(led(), "2026-12-11", "YER", 148_025, null)
-                val items = CashbookAggregator.unifiedItems(led(), cb().snapshot())
-                expectTrue("one close is not a fully closed day", CashbookDayRules.dayFullyClosed(cb().snapshot().dailyClosings, items, "2026-12-11") != true, "dayFullyClosed read true with only YER closed", "case 5, oracle (true only when both closes exist)")
-                c.closeDay(led(), "2026-12-11", "USD", 2_500, null)
-                val items2 = CashbookAggregator.unifiedItems(led(), cb().snapshot())
-                expectTrue("both closes make the day fully closed", CashbookDayRules.dayFullyClosed(cb().snapshot().dailyClosings, items2, "2026-12-11") == true, "dayFullyClosed is " + CashbookDayRules.dayFullyClosed(cb().snapshot().dailyClosings, items2, "2026-12-11"), "case 5, oracle")
                 // The person card: two rows, two currencies, never one number.
                 val s = led()
                 expect("the person's YER balance", 100_000, s.balance(pid, Side.RECEIVABLE, "YER"), "case 5, oracle")
@@ -572,8 +549,6 @@ class ScenarioSuite {
                 c.addEntry(CashKind.INCOME, "مبيعات", "YER", 50_000, "2026-11-29", "nov 29")
                 c.addEntry(CashKind.INCOME, "مبيعات", "YER", 20_000, "2026-11-30", "nov 30")
                 c.addEntry(CashKind.EXPENSE, "نقل", "YER", 10_000, "2026-12-01", "dec 1")
-                c.closeDay(led(), "2026-11-30", "YER", 70_000, null)
-                c.closeDay(led(), "2026-12-01", "YER", 60_000, null)
                 val d29 = cashParts("2026-11-29")
                 val d30 = cashParts("2026-11-30")
                 val d01 = cashParts("2026-12-01")
@@ -592,13 +567,6 @@ class ScenarioSuite {
                 expect("11-30 closing after", 65_000, a30.closingMinor, "case 7, oracle")
                 expect("12-01 opening after", 65_000, a01.openingMinor, "case 7, oracle")
                 expect("12-01 closing after", 55_000, a01.closingMinor, "case 7, oracle")
-                val items = CashbookAggregator.unifiedItems(led(), cb().snapshot())
-                expectTrue("the 11-30 close is stale", CashbookClosingRules.isStale(closingOf("2026-11-30")!!, items), "11-30 does not read stale after a row dated before it", "case 7, oracle")
-                expectTrue("the 12-01 close is stale", CashbookClosingRules.isStale(closingOf("2026-12-01")!!, items), "12-01 does not read stale after a row dated before it", "case 7, oracle")
-                val kept30 = closingOf("2026-11-30")!!.latest
-                expect("the stored 11-30 closing is not overwritten", 70_000, kept30.expectedBalanceMinor, "case 7, oracle (a stored close keeps what it was given)")
-                val kept01 = closingOf("2026-12-01")!!.latest
-                expect("the stored 12-01 closing is not overwritten", 60_000, kept01.expectedBalanceMinor, "case 7, oracle")
             }
 
 
@@ -837,15 +805,12 @@ class ScenarioSuite {
                 c.addEntry(CashKind.INCOME, "مبيعات", "YER", 30_000, "2026-12-10", "the day's income")
                 val incomeId = c.snapshot().entries.single { it.dateIso == "2026-12-10" && it.kind == CashKind.INCOME }.id
                 c.addEntry(CashKind.EXPENSE, "نقل", "YER", 12_000, "2026-12-10", "expense")
-                c.closeDay(led(), "2026-12-10", "YER", 118_000, null)
                 val before = cashParts("2026-12-10")
                 expect("opening before", 100_000, before.openingMinor, "case 4, oracle (personal cashbook)")
                 expect("closing before", 118_000, before.closingMinor, "case 4, oracle")
                 c.cancelEntry(incomeId)
                 val after = cashParts("2026-12-10")
                 expect("closing after the cancellation", 88_000, after.closingMinor, "case 4, oracle")
-                expectTrue("the close is stale after the cancellation", CashbookClosingRules.isStale(closingOf("2026-12-10")!!, CashbookAggregator.unifiedItems(led(), cb().snapshot())), "the personal book's close does not read stale", "case 4, oracle")
-                expect("the saved close keeps its counted cash", 118_000, closingOf("2026-12-10")!!.latest.countedMinor, "case 4, oracle")
             }
 
             scenario("C5", "personal") {

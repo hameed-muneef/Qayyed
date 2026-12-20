@@ -1014,27 +1014,6 @@ fun QayyidRoot(
                     fresh
                 }, label = "cancelCashEntry")
             },
-            onCloseDay = { dateIso, currency, countedMinor, note, correctionReason ->
-                cashRun({
-                    val before = cashSnap.dailyClosings.firstOrNull { it.dateIso == dateIso && it.currency == currency }?.latest
-                    val fresh = app.cashbook.closeDay(sn, dateIso, currency, countedMinor, note, correctionReason)
-                    val after = fresh.dailyClosings.first { it.dateIso == dateIso && it.currency == currency }.latest
-                    try {
-                        s.auditCashbook(
-                            if (before == null) "cashbook.close" else "cashbook.close.correct",
-                            "close:$dateIso:$currency",
-                            before?.let(CashAudit::closing),
-                            CashAudit.closing(after),
-                        )
-                    } catch (e: Exception) {
-                        val line = WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            android.widget.Toast.makeText(app, line, android.widget.Toast.LENGTH_LONG).show()
-                        }
-                    }
-                    fresh
-                }, label = "cashbookClose")
-            },
             onOpenLinkedEntry = { id -> push(Route.Details(id)) },
             onBack = { pop() },
         )

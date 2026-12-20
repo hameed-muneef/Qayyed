@@ -543,34 +543,12 @@ object S {
     const val cashSourceManualShort = "يدوي"
     const val cashSourceCustomerShort = "تحصيل عميل"
     const val cashSourceSupplierShort = "سداد مورد"
-    const val cashClosingTitle = "إقفال يومية الصندوق"
-    const val cashClosingDate = "تاريخ الإقفال"
-    const val cashClosingExpected = "الرصيد المتوقع"
     /**
      * The day close's parts, named separately (Fateh's review, 12 Dec 2026): what the day opened with, what moved, what it closed
      * with. These three labels are MINE, not the owner's words: they are written here for his approval, and no other screen uses them.
      */
-    const val cashClosingOpening = "رصيد أول اليوم"
-    const val cashClosingMovement = "حركة اليوم"
-    const val cashClosingClosing = "رصيد آخر اليوم"
-    const val cashClosingCounted = "النقد المعدود"
-    const val cashClosingDifference = "الفرق"
-    const val cashClosingIncome = "مدخول اليوم"
-    const val cashClosingExpense = "مصروف اليوم"
-    const val cashClosingCollections = "تحصيل العملاء"
-    const val cashClosingSupplierPayments = "سداد الموردين"
-    const val cashClosingNote = "ملاحظة الإقفال (اختيارية)"
-    const val cashClosingReason = "سبب التصحيح"
     const val cashClosingSave = "حفظ الإقفال"
     const val cashClosingCorrect = "حفظ تصحيح جديد"
-    const val cashClosingBalanced = "متطابق"
-    const val cashClosingShortage = "عجز"
-    const val cashClosingSurplus = "زيادة"
-    const val cashClosingStale = "تغيّرت حركات هذا التاريخ بعد الإقفال. راجعها ثم احفظ تصحيحًا مسببًا؛ السجل السابق محفوظ."
-    const val cashClosingStaleShort = "تغيّرت الحركات"
-    const val cashClosingHistory = "سجل الإقفالات"
-    const val cashClosingCorrectionHint = "هذا اليوم مقفل بالفعل. أدخل سببًا لحفظ تصحيح جديد دون استبدال السجل السابق."
-    const val cashClosingInvalid = "أدخل مبلغًا صحيحًا وتاريخًا صالحًا قبل اليوم أو في يومه."
     // ---- Added by Fateh's side, 13 Dec 2026: the period summary that replaces the day close. Every string we add is inside
     // this one block, in this one place, so it can be resolved as a whole when this file is merged. Nothing outside the block
     // was changed by us. The card reuses existing keys instead of repeating them: dateToday («اليوم»), cashPeriodWeek
@@ -1448,8 +1426,6 @@ object P {
     /** The cashbook's two automatic lines, named by the debt instead of by a customer or a supplier. Both words are the ones
      *  the personal cash rows already use («تحصيل دين», «سداد دين»); the closing card and the source filter need the short form
      *  without «تلقائي · » in front of it. */
-    const val cashClosingCollections = "تحصيل دين"
-    const val cashClosingSupplierPayments = "سداد دين"
     const val cashSourceDebt = "تلقائي · تحصيل دين"
     const val cashSourcePayment = "تلقائي · سداد دين"
     fun peopleOweMeCount(n: Long) = S.counted(n, "شخص واحد عليه دين", "شخصان عليهما دين", "أشخاص عليهم دين", "شخصًا عليهم دين", zero = "لا يوجد أشخاص عليهم دين")
