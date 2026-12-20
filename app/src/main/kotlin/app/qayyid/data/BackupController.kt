@@ -311,9 +311,13 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
                 val oldReadable = book.readable()
                 // Null is the clear: the backup carried no budgets record, so the old file goes with the book it described.
                 val restored = budgetsForRestore(staged.summary)
-                // save() refuses on its own when the file there cannot be read, so this line cannot replace one it could not read
-                // whatever a caller does with the result (BudgetStore.save, 20 Dec 2026).
-                val ok = if (restored != null) book.budgetStore().save(restored) else book.budgetStore().save(emptyList())
+                // replaceUnreadable: this is the caller the store's own guard anticipates. A budgets file that cannot be read has
+                // no other exit inside the app - every ordinary write refuses it, and with a plain save the restore refused it too,
+                // so a merchant whose file will not open could not get his own backup back (audit, 20 Dec 2026). The file being
+                // replaced is unreadable and the replacement is his own backup, and the confirm step says so in words before he
+                // taps, so the overwrite is deliberate and not silent. The guard still refuses every other caller.
+                val ok = if (restored != null) book.budgetStore().save(restored, replaceUnreadable = true)
+                         else book.budgetStore().save(emptyList(), replaceUnreadable = true)
                 // The merchant is told on the restore result, where he is looking when it happens, not on a screen he may
                 // never open: a note that waited for the budgets screen was a restore that quietly emptied his budgets.
                 if (!ok && !oldReadable) {

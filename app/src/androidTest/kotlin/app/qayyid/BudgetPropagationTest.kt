@@ -265,17 +265,18 @@ class BudgetPropagationTest {
 
 
     /**
-     * Pins the last silent replacement on the restore path: a budgets file this build cannot read is not overwritten by a
-     * restore, and the refusal reaches the merchant instead of a log nothing reads.
+     * Pins the way out of a budgets file that cannot be read: the restore replaces it, deliberately and in words.
      *
-     * BudgetStore.save had no guard of its own (BudgetStore.kt:53-58) and applyBackupRecord called it directly (:71), so a
-     * valid backup's budgets replaced a file that could not be parsed and the only copy of his budgets went with it; the event
-     * was written to Prefs.startupFailures, which nothing in production reads (audit, 20 Dec 2026). The write path refuses
-     * now and the refusal is carried to the restore result. RED on the code before it: the file's bytes change.
+     * The guard added on 20 Dec refuses every write over a file it cannot decode, and that was right - it caught two real
+     * silent replacements. But the notice for that state (S.budgetsUnreadable, Strings.kt:634) told the merchant to restore a
+     * backup, and the restore went through the same guard with the same default, so the one route the app named for him was
+     * shut (audit, 20 Dec 2026). The restore is the caller the store's comment anticipates: the file it replaces is unreadable
+     * and the replacement is his own backup, and the confirm step says so before he taps.
+     *
+     * Both halves are asserted here: an ordinary save still refuses, and the restore writes.
      */
-    @Test fun aRestoreCannotReplaceABudgetsFileItCouldNotRead() {
+    @Test fun aRestoreIsTheWayOutOfABudgetsFileThatCannotBeRead() {
         val qApp = ctx as QayyidApp
-        // Its own book, on the book it names: a case that leans on another case having run cannot be sharded (20 Dec 2026).
         if (!qApp.modeExists(Mode.BUSINESS)) { qApp.createMode(Mode.BUSINESS); madeBusiness = true }
         val mode = Mode.BUSINESS
         val currency = seedCurrency(qApp, mode)
@@ -284,13 +285,21 @@ class BudgetPropagationTest {
         assertTrue("the budget could not be saved", storeFor(mode).save(listOf(budget("kept", currency, category, 10_000L))))
         val file = java.io.File(qApp.noBackupFilesDir, mode.budgetStem + ".enc")
         assertTrue("this case needs a budgets file to protect and there is none", file.isFile)
-        // Not deleted and not empty: the merchant's own budgets, in a file this build cannot decode.
         val unreadableBytes = ByteArray(64) { (it * 7 + 3).toByte() }
         file.writeBytes(unreadableBytes)
         assertTrue(
             "the case needs an unreadable budgets file and this one still decodes",
             !app.qayyid.data.BudgetBook.of(qApp, mode).readable(),
         )
+        // The confirm step keys on exactly this, and the merchant is told before he taps.
+        val ctl = app.qayyid.data.BackupController(qApp, mode)
+        assertTrue("the confirmation would not say the current budgets file cannot be read", ctl.currentBudgetsUnreadable())
+        // The negative that must not regress: an ordinary write still refuses that file, and changes nothing.
+        assertTrue(
+            "an ordinary save wrote over a budgets file it could not read",
+            !storeFor(mode).save(listOf(budget("plain", currency, category, 10_000L))),
+        )
+        assertTrue("the refused save changed the unreadable file", unreadableBytes.contentEquals(file.readBytes()))
         // A valid backup, carrying a budgets record this build reads without complaint.
         val good = mapOf(
             "version" to 1,
@@ -302,7 +311,6 @@ class BudgetPropagationTest {
                 ),
             ),
         )
-        val ctl = app.qayyid.data.BackupController(qApp, mode)
         val pw = "كلمة-سر-قوية-1".toCharArray()
         val rk = ctl.newRecoveryKey()
         val buf = java.io.ByteArrayOutputStream()
@@ -312,26 +320,19 @@ class BudgetPropagationTest {
             mode = mode.backup,
         )
         val staged = ctl.stage(buf.toByteArray(), app.qayyid.backup.Secret.Recovery(app.qayyid.backup.RecoveryKey.format(rk)))
-        assertTrue("the restore did not commit", ctl.commit(staged))
+        assertTrue("the restore was refused", ctl.commit(staged))
         assertTrue(
-            "the restore did not record that it refused the budgets write, so nothing on the result can tell him",
-            ctl.lastBudgetsRefusedUnreadable,
+            "the restore recorded a refusal on a file it meant to replace, so the result would tell him it was not written",
+            !ctl.lastBudgetsRefusedUnreadable,
         )
-        val after = file.readBytes()
-        assertTrue(
-            "a restore replaced a budgets file it could not read: " + unreadableBytes.size + " -> " + after.size + " bytes",
-            unreadableBytes.contentEquals(after),
+        val after = storeFor(mode).loadOrNull()
+        assertTrue("the budgets file still cannot be read after the restore, so the way out is still shut", after != null)
+        assertEquals(
+            "the restore did not write the backup's budgets",
+            listOf("from-backup"), after!!.map { it.id },
         )
-        // And the sentence the result screen shows with that flag, held here the way the budgets-cleared line is held.
-        val lines = app.qayyid.ui.restoreDoneLines(cashbookApplied = true, budgetsCleared = false, budgetsRefusedUnreadable = ctl.lastBudgetsRefusedUnreadable)
-        assertTrue(
-            "the restore's result does not say the budgets file could not be read; it says " + lines,
-            lines.contains(app.qayyid.S.budgetsRestoreRefused),
-        )
-        // Left clean: this case made the book's budgets file undecodable on purpose, and a file left that way is a trap for the
-        // next case on the device - the write path now refuses to replace it, so any case that saves a budget afterwards fails
-        // with "the budget could not be saved" and looks like a defect in the guard (run 50640667620, shard 2).
-        check(file.delete() || !file.exists()) { "this case could not remove the unreadable budgets file it made" }
+        // Left clean: no unreadable file for the next case on this device.
+        check(file.delete() || !file.exists()) { "this case could not remove the budgets file it left" }
     }
 
     private fun shell(cmd: String) {

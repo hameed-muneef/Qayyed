@@ -1142,7 +1142,7 @@ object S {
 
     // COMPOSED BY THE AGENT (20 Dec 2026) for the owner to reword: the budgets file that is there now cannot be read, so a restore
     // leaves it exactly as it is instead of replacing it with the backup's budgets. Said at the confirm step, before the tap.
-    const val restoreBudgetsUnreadable = "ملف الميزانيات الحالي لا يمكن قراءته، فلن يُستبدل بميزانيات هذه النسخة وسيبقى كما هو."
+    const val restoreBudgetsUnreadable = "ميزانياتك الحالية لا يمكن قراءتها، والاسترجاع سيستبدلها بميزانيات هذه النسخة."
     // COMPOSED BY THE AGENT (20 Dec 2026) for the owner to reword: the same refusal, said on the restore's result.
     const val budgetsRestoreRefused = "استُعيدت النسخة، لكن ملف الميزانيات الحالي لا يمكن قراءته فلم يُستبدل وبقي كما هو، وميزانيات النسخة لم تُكتب."
     const val budgetDiscardAsk = "تُلغى التعديلات غير المحفوظة؟"
