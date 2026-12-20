@@ -1539,7 +1539,7 @@ class BudgetsWalkTest {
         // window, so its last row can sit below the fold while the card itself is on screen (run 50556358824, zero bounds on the second
         // row). What the case is about is that the second line was written and the card draws it, so the row's own text is asserted, and
         // the spent figure under the card is asserted separately as the arithmetic of both lines.
-        rule.expectTagExists("budget_line_" + id + "_" + second, "the second line is not on the card after the step closed")
+        rule.expectTagExists("budget_line_" + id + "_" + second, "the second line is not on the card after the step closed", unmerged = true)
         rule.expectTextIs(
             "budget_line_" + id + "_" + second,
             formatMoney(0L, currency) + " / " + formatMoney(3_000L, currency),
