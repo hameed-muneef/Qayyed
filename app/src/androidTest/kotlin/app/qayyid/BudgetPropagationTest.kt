@@ -263,6 +263,73 @@ class BudgetPropagationTest {
         )
     }
 
+
+    /**
+     * Pins the last silent replacement on the restore path: a budgets file this build cannot read is not overwritten by a
+     * restore, and the refusal reaches the merchant instead of a log nothing reads.
+     *
+     * BudgetStore.save had no guard of its own (BudgetStore.kt:53-58) and applyBackupRecord called it directly (:71), so a
+     * valid backup's budgets replaced a file that could not be parsed and the only copy of his budgets went with it; the event
+     * was written to Prefs.startupFailures, which nothing in production reads (audit, 20 Dec 2026). The write path refuses
+     * now and the refusal is carried to the restore result. RED on the code before it: the file's bytes change.
+     */
+    @Test fun aRestoreCannotReplaceABudgetsFileItCouldNotRead() {
+        val qApp = ctx as QayyidApp
+        // Its own book, on the book it names: a case that leans on another case having run cannot be sharded (20 Dec 2026).
+        if (!qApp.modeExists(Mode.BUSINESS)) { qApp.createMode(Mode.BUSINESS); madeBusiness = true }
+        val mode = Mode.BUSINESS
+        val currency = seedCurrency(qApp, mode)
+        val category = qApp.cashbookOf(mode).snapshot().categoriesFor(CashKind.EXPENSE).first()
+        qApp.cashbookOf(mode).addEntry(CashKind.EXPENSE, category, currency, 4_000L, today, "بقالة")
+        assertTrue("the budget could not be saved", storeFor(mode).save(listOf(budget("kept", currency, category, 10_000L))))
+        val file = java.io.File(qApp.noBackupFilesDir, mode.budgetStem + ".enc")
+        assertTrue("this case needs a budgets file to protect and there is none", file.isFile)
+        // Not deleted and not empty: the merchant's own budgets, in a file this build cannot decode.
+        val unreadableBytes = ByteArray(64) { (it * 7 + 3).toByte() }
+        file.writeBytes(unreadableBytes)
+        assertTrue(
+            "the case needs an unreadable budgets file and this one still decodes",
+            !app.qayyid.data.BudgetBook.of(qApp, mode).readable(),
+        )
+        // A valid backup, carrying a budgets record this build reads without complaint.
+        val good = mapOf(
+            "version" to 1,
+            "budgets" to listOf(
+                mapOf(
+                    "id" to "from-backup", "name" to "ميزانية", "currency" to currency,
+                    "start" to period.start, "end" to period.end,
+                    "lines" to listOf(mapOf("category" to category, "budgeted_minor" to 10_000L)),
+                ),
+            ),
+        )
+        val ctl = app.qayyid.data.BackupController(qApp, mode)
+        val pw = "كلمة-سر-قوية-1".toCharArray()
+        val rk = ctl.newRecoveryKey()
+        val buf = java.io.ByteArrayOutputStream()
+        app.qayyid.database.BackupService(qApp.db(mode), clock = { qApp.store(mode).now() }).export(
+            buf, pw, rk, "case",
+            extras = listOf(app.qayyid.database.ExtraRecord(app.qayyid.database.BackupService.BUDGETS, good)),
+            mode = mode.backup,
+        )
+        val staged = ctl.stage(buf.toByteArray(), app.qayyid.backup.Secret.Recovery(app.qayyid.backup.RecoveryKey.format(rk)))
+        assertTrue("the restore did not commit", ctl.commit(staged))
+        assertTrue(
+            "the restore did not record that it refused the budgets write, so nothing on the result can tell him",
+            ctl.lastBudgetsRefusedUnreadable,
+        )
+        val after = file.readBytes()
+        assertTrue(
+            "a restore replaced a budgets file it could not read: " + unreadableBytes.size + " -> " + after.size + " bytes",
+            unreadableBytes.contentEquals(after),
+        )
+        // And the sentence the result screen shows with that flag, held here the way the budgets-cleared line is held.
+        val lines = app.qayyid.ui.restoreDoneLines(cashbookApplied = true, budgetsCleared = false, budgetsRefusedUnreadable = ctl.lastBudgetsRefusedUnreadable)
+        assertTrue(
+            "the restore's result does not say the budgets file could not be read; it says " + lines,
+            lines.contains(app.qayyid.S.budgetsRestoreRefused),
+        )
+    }
+
     private fun shell(cmd: String) {
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
     }

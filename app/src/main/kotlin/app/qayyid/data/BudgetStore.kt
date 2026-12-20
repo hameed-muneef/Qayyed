@@ -50,12 +50,27 @@ class BudgetStore(
      * all, with the new list sitting in a .part nothing ever reads. Every edit rewrites the whole list, so that window sat on the
      * path he uses to correct a budget.
      */
-    fun save(budgets: List<Budgets.Budget>): Boolean = runCatching {
-        dir.mkdirs()
-        val bytes = wrapper.wrap(write(budgets).toString().toByteArray(Charsets.UTF_8))
-        temp.writeBytes(bytes)
-        temp.renameTo(file)
-    }.getOrDefault(false)
+    fun save(budgets: List<Budgets.Budget>, replaceUnreadable: Boolean = false): Boolean {
+        // A file that is there and cannot be decoded is the merchant's own budgets. Replacing it because it would not parse is
+        // the one write in this class that destroys the only copy, so it is refused here and not only on the screens that
+        // happen to ask first (audit, 20 Dec 2026). A caller with a reason to overwrite says so.
+        if (!replaceUnreadable && unreadable()) return false
+        return runCatching {
+            dir.mkdirs()
+            val bytes = wrapper.wrap(write(budgets).toString().toByteArray(Charsets.UTF_8))
+            // Synced before the rename: a rename that lands while the bytes are still in the page cache survives a process kill
+            // and not a power loss, and the whole point of the rename is that the file is either the old list or the new one.
+            java.io.FileOutputStream(temp).use { out ->
+                out.write(bytes)
+                out.flush()
+                out.fd.sync()
+            }
+            temp.renameTo(file)
+        }.getOrDefault(false)
+    }
+
+    /** True when a budgets file is there and cannot be decoded: "no budgets" and "budgets I could not read" are not the same thing. */
+    fun unreadable(): Boolean = file.isFile && loadOrNull() == null
 
     /**
      * The budgets as a backup record, or null when this book has no budget file. Throws when the file is there and cannot be read: a
@@ -68,7 +83,7 @@ class BudgetStore(
     }
 
     /** Replaces the whole file with the budgets a backup carried, the same whole-list write every edit uses. */
-    fun applyBackupRecord(record: Map<String, Any?>): Boolean = save(fromMap(record))
+    fun applyBackupRecord(record: Map<String, Any?>, replaceUnreadable: Boolean = false): Boolean = save(fromMap(record), replaceUnreadable)
 
     companion object {
         /** The JSON shape, kept here so the file format has one owner. Versioned from the first write: a later field can be added without guessing. */
