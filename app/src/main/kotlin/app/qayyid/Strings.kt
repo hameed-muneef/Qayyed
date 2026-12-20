@@ -629,6 +629,22 @@ object S {
     const val reminderBlockedApp = "الإشعارات مغلقة لهذا التطبيق، فلن يظهر تذكير التحصيل. شغّلها من إعدادات إشعارات التطبيق."
     const val reminderBlockedChannel = "إشعارات التحصيل مكتومة لهذا التطبيق، فلن يظهر التذكير. أعد تشغيلها من إعدادات إشعارات التطبيق." 
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
+    // Composed by the agent (19 Dec 2026) and reported to him for rewording: the budgets file exists and could not be opened, so the
+    // screen says that instead of drawing an empty book over it. Nothing is written while it is shown.
+    const val budgetsUnreadable = "تعذرت قراءة الميزانيات. الملف موجود لكن لم نتمكن من فتحه، ولم يتغير شيء فيه. الإضافة متوقفة حتى تتم قراءة الملف. يمكنك استرجاع نسخة احتياطية من شاشة النسخ الاحتياطي، والاسترجاع يستبدل ملف الميزانيات."
+    // Composed by the agent (19 Dec 2026), reported for rewording. A delete is not an addition, so it gets its own clause.
+    const val budgetsUnreadableDelete = "لم يُحذف شيء: تعذرت قراءة الميزانيات، ولم يُكتب شيء."
+    // Composed by the agent (19 Dec 2026), reported for rewording: a save is not a delete, so it gets its own clause, and it says which
+    // failure it was so he is not told to retry something that will keep failing.
+    const val budgetsUnreadableSave = "لم تُحفظ الميزانية. تعذرت قراءة الملف، ولم يُكتب شيء."
+    // Composed by the agent (19 Dec 2026), reported for rewording: the read worked and the write did not, which is a different thing to
+    // tell him than a file he cannot read.
+    const val budgetDeleteFailed = "لم يُحذف شيء. بياناتك كما هي. حاول مرة أخرى."
+    // Composed by the agent (19 Dec 2026), reported for rewording. A rename is not an addition, so the clause fits what was refused.
+    const val budgetsUnreadableRename = "لم يتغير الاسم: تعذرت قراءة الميزانيات، ولم يُكتب شيء."
+    // Composed by the agent (19 Dec 2026), reported for rewording: the rename failed, the cashbox went back, and putting the budgets back
+    // failed too, so the two are out of step and he has to see it rather than be told the rename failed cleanly.
+    const val renameRollbackFailed = "فشلت إعادة التسمية، وتعذر إرجاع الميزانيات. راجع أسماء البنود في الصندوق والميزانية."
     /** Composed by the agent, for Hameed to reword: the cashbook movement was NOT deleted, because its log row could not be written. */
     const val errCashLogNotWritten = "لم يُحذف شيء: تعذّر تسجيل الحركة في سجل التعديلات. حاول مرة أخرى."
     const val errAmount = "اكتب مبلغًا أكبر من صفر"
@@ -807,6 +823,12 @@ object S {
     const val restoredDone = "تم الاسترجاع"
     const val restoreHasCashbook = "تحتوي هذه النسخة على الصندوق، وسيُستبدل الصندوق الحالي."
     const val restoreNoCashbook = "لا تحتوي هذه النسخة على الصندوق، وسيُترك الصندوق الحالي كما هو."
+    // Composed by the agent (19 Dec 2026), reported for rewording. The confirmation is where he decides, so the budgets file is named
+    // here and not only on a banner afterwards: a restore replaces it, and a backup with no budgets clears it.
+    const val restoreHasBudgets = "هذه النسخة تحتوي على الميزانيات، وسيُستبدل ملف الميزانيات الحالي."
+    const val restoreNoBudgets = "هذه النسخة لا تحتوي على الميزانيات، وسيُحذف ملف الميزانيات الحالي، فلن تبقى ميزانياتك."
+    // His words (19 Dec 2026): the destructive choice on the button itself, for a backup that carries no budgets.
+    const val restoreAndDeleteBudgets = "استعادة وحذف الميزانيات"
     const val restoredCashNotApplied = "تمت الاستعادة، لكن الصندوق لم يُطبَّق."
     const val cashPendingUnreadable = "تعذّر فتح نسخة الصندوق على هذا الجهاز، ولن تُعاد المحاولة تلقائيًا."
     const val backupKeptUnread = "تعذّرت قراءة الملف الموجود، ولم يُغيَّر شيء. اختر اسمًا آخر."
