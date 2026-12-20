@@ -6903,6 +6903,18 @@ class ScreensTest {
             rule.expectTagShown("add_first", "the empty-book card has no way to add the first person")
             // The screen behind it is Home: its tiles list is composed, which is the thing the old early return prevented.
             check(rule.onAllNodesWithTag("home_tiles").fetchSemanticsNodes().isNotEmpty()) { "the tiles list is not on an empty Personal book's Home, so the screen is still the empty state" }
+            // And the figures block under them: one group, for the book's own display currency, at zero. The chips drew with nothing
+            // under them because homeStatsGroups built its currency set from the rows alone and an empty book has no rows (audit,
+            // 20 Dec 2026). Asserted as the function the screen calls, with the book's own display currency, which is the exact call
+            // Screens.kt:897 makes with oneBase ?: baseCur; RED before the fix, where this returns no group at all.
+            val display = app.qayyid.ui.baseCurrency(qApp.store().snapshot())
+            val groups = app.qayyid.data.homeStatsGroups(
+                emptyList(), emptyMap(), emptyMap(), listOf(display), display, "2026-01-01", "2026-01-31",
+            )
+            check(groups.size == 1 && groups[0].currency == display) {
+                "an empty Personal book draws " + groups.size + " currency group(s) " + groups.map { it.currency } + " under its figures instead of one for " + display
+            }
+            check(groups[0].cashOutMinor == 0L && groups[0].cashInMinor == 0L) { "the one group an empty book draws is not at zero: " + groups[0] }
         } finally { runCatching { sc.close() } }
     }
 
