@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -1964,6 +1966,51 @@ class BudgetsWalkTest {
         check(rule.onAllNodesWithTag("budget_drill_quick_exp").fetchSemanticsNodes().isEmpty()) {
             "the drill-down sheet still carries its quick-expense control"
         }
+    }
+
+
+    /**
+     * The spend sheet reaches its total when the budget has more entries behind it than the sheet can draw.
+     *
+     * The walk case above seeds three rows, so its sheet never overflows and it could not see this: QayyidDialog hands its content
+     * straight to AlertDialog's text slot (Surfaces.kt:593-604), which does not scroll, so with a busy month the last rows and the
+     * total line were not drawn at all (owner's audit, 20 Dec 2026). Thirty rows in one category is an ordinary month for a shop.
+     *
+     * What it proves: the sheet's body is scrollable and the total is reachable inside it. On the code before the fix,
+     * performScrollToNode has no scrollable ancestor and the case fails at that line; the total is the last child, so nothing else in
+     * the sheet can be scrolled to it.
+     */
+    @Test fun theSpendSheetReachesItsTotalWhenTheBudgetHasMoreRowsThanFit() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        val qApp = ctx as QayyidApp
+        for (n in 1..30) qApp.cashbook.addEntry(CashKind.EXPENSE, catA, currency, 1_000L, today, "بند " + n)
+        relaunch()
+        walkToBudgets()
+        val id = createBudgetIn(currency, listOf(Triple(catA, budgetA, "")))
+        settle()
+        rule.scrollToTag("budget_spent_" + id, "budgets")
+        settle()
+        click("budget_spent_" + id)
+        waitTag("budget_drill")
+        settle()
+        val total = spendA1 + spendA2 + 30_000L
+        val totalText = S.budgetDrillTotal + " " + formatMoney(total, currency)
+        // Swipes, not performScrollToNode: this harness stopped using that call after it left a Home tile out of composition and
+        // wedged the interrogation on API 36 (HarnessActions.kt:267-288). A bounded series of swipes only moves the sheet, and the
+        // tree is read between moves.
+        fun onGlass(text: String): Boolean = runCatching { rule.onNode(hasText(text)).assertIsDisplayed(); true }.getOrDefault(false)
+        var moves = 0
+        while (moves < 8 && !onGlass(totalText)) {
+            rule.onNodeWithTag("budget_drill").performTouchInput { swipeUp(startY = bottom - 120f, endY = top + 120f) }
+            settle()
+            moves++
+        }
+        check(onGlass(totalText)) {
+            "the sheet's total is not on the glass after " + moves + " swipe(s), so a busy budget's figure cannot be read; the last lines the sheet holds are " + textsUnder("budget_drill").takeLast(3)
+        }
+        check(onGlass("بند 30")) { "the last row behind the spend is not on the glass at the end of the sheet; the sheet's last lines are " + textsUnder("budget_drill").takeLast(3) }
     }
 
 }
