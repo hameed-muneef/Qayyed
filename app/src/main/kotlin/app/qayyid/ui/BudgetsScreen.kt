@@ -271,7 +271,12 @@ fun BudgetsScreen(
             onDismiss = { drill = null },
             title = d.title,
             content = {
-                Column(Modifier.fillMaxWidth().testTag("budget_drill"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // A budget can have more entries behind it than a dialog can draw: thirty qualifying rows in one month is an ordinary
+                // shop's month, and QayyidDialog passes its content straight into AlertDialog's text slot (Surfaces.kt:593-604), which
+                // does not scroll for you. Without this the last rows and the total line were not drawn at all rather than scrolled
+                // away (owner's audit, 20 Dec 2026). The same modifier the budget editor, the export sheet and the add-lines step
+                // already carry.
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("budget_drill"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (rows.isEmpty()) Text(S.budgetDrillEmpty, fontSize = 13.sp)
                     for (r in rows) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
