@@ -115,10 +115,15 @@ fun BudgetsScreen(
     currencies: List<String>,
     /** The personal cashbook's rows: the one source of "spent", and what a line opens to when he taps it. */
     items: List<CashItem>,
-    onAdd: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Boolean) -> Unit) -> Unit,
+    onAdd: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Int) -> Unit) -> Unit,
     /** Replace a saved budget in place. Same fields, same save path; the id is what makes it an edit rather than a second budget. */
-    onEdit: (id: String, name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Boolean) -> Unit) -> Unit,
+    onEdit: (id: String, name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Int) -> Unit) -> Unit,
     onDelete: (id: String) -> Unit,
+    /**
+     * True when the budgets file is there and could not be read. It is not an empty book: the screen says so and offers no way to write,
+     * because a save would replace the file it could not read (audit, 19 Dec 2026).
+     */
+    unreadable: Boolean = false,
     onBack: () -> Unit,
     bookName: String = S.appName,
     onQuickExpense: ((category: String?, currency: String) -> Unit)? = null,
@@ -132,7 +137,10 @@ fun BudgetsScreen(
     // The saved budget whose «إضافة بند» step is open, if any: lines are added there one at a time, and the list under the fields shows
     // each one as it lands (owner, 19 Dec 2026).
     var addLineTo by remember { mutableStateOf<Budgets.Budget?>(null) }
-    var saveFailed by remember { mutableStateOf(false) }
+    // The step's own outcome, in the same three-way shape the editor uses: a file that cannot be read and a write that did not happen
+    // are different sentences, and the step writes through the same onEdit the editor does (merged from main, 20 Dec 2026).
+    var addLineOutcome by remember { mutableStateOf(app.qayyid.data.BUDGET_SAVED) }
+    var saveOutcome by remember { mutableStateOf(app.qayyid.data.BUDGET_SAVED) }
     // The entries behind one line: the figure a merchant trusts is the one he can open. Null when nothing is open.
     var drill by remember { mutableStateOf<Pair<Budgets.Budget, Budgets.Line>?>(null) }
     // A budget can be removed. It holds no entries of its own - it is a lens over the cashbook - so deleting one never touches money.
@@ -180,7 +188,18 @@ fun BudgetsScreen(
                 savedLine = null
             }
         }
-        if (budgets.isEmpty()) {
+        if (unreadable) {
+            // The file is there and could not be read. Said plainly, and nothing here writes: the empty state below belongs to a book that
+            // genuinely has no budgets, and drawing it here would offer «ميزانية جديدة» over a file that already holds his budgets.
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    S.budgetsUnreadable,
+                    color = LocalTokens.current.rust,
+                    fontSize = 14.sp,
+                    modifier = Modifier.testTag("budgets_unreadable"),
+                )
+            }
+        } else if (budgets.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(S.budgetsEmpty, fontSize = 14.sp, modifier = Modifier.testTag("budgets_empty"))
             }
@@ -228,7 +247,8 @@ fun BudgetsScreen(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 16.dp)) {
+        // No New Budget while the file could not be read: that button is the write that would replace it.
+        if (!unreadable) Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 16.dp)) {
             BigButton(S.budgetNew, "budget_new", Modifier.fillMaxWidth()) { adding = true }
         }
     }
@@ -279,13 +299,13 @@ fun BudgetsScreen(
             currencies = currencies,
             existing = null,
             hasSpending = false,
-            saveFailed = saveFailed,
-            onDismiss = { adding = false; saveFailed = false },
+            saveOutcome = saveOutcome,
+            onDismiss = { adding = false; saveOutcome = app.qayyid.data.BUDGET_SAVED },
             onSave = { name, currency, period, lines, done ->
-                saveFailed = false
-                onAdd(name, currency, period, lines) { ok ->
-                    done(ok)
-                    if (ok) { adding = false; savedLine = S.budgetSaved } else saveFailed = true
+                saveOutcome = app.qayyid.data.BUDGET_SAVED
+                onAdd(name, currency, period, lines) { outcome ->
+                    done(outcome)
+                    if (outcome == app.qayyid.data.BUDGET_SAVED) { adding = false; savedLine = S.budgetSaved } else saveOutcome = outcome
                 }
             },
         )
@@ -303,13 +323,13 @@ fun BudgetsScreen(
             currencies = currencies,
             existing = b,
             hasSpending = spentForLock > 0,
-            saveFailed = saveFailed,
-            onDismiss = { editing = null; saveFailed = false },
+            saveOutcome = saveOutcome,
+            onDismiss = { editing = null; saveOutcome = app.qayyid.data.BUDGET_SAVED },
             onSave = { name, currency, period, lines, done ->
-                saveFailed = false
-                onEdit(b.id, name, currency, period, lines) { ok ->
-                    done(ok)
-                    if (ok) { editing = null; savedLine = S.budgetSaved } else saveFailed = true
+                saveOutcome = app.qayyid.data.BUDGET_SAVED
+                onEdit(b.id, name, currency, period, lines) { outcome ->
+                    done(outcome)
+                    if (outcome == app.qayyid.data.BUDGET_SAVED) { editing = null; savedLine = S.budgetSaved } else saveOutcome = outcome
                 }
             },
         )
@@ -321,15 +341,15 @@ fun BudgetsScreen(
         BudgetAddLinesDialog(
             budget = current,
             categories = categories,
-            saveFailed = saveFailed,
+            saveOutcome = addLineOutcome,
             onAddLine = { line, done ->
-                saveFailed = false
-                onEdit(current.id, current.name, current.currency, current.period, current.lines + line) { ok ->
-                    done(ok)
-                    if (ok) savedLine = S.budgetLineAdded else saveFailed = true
+                addLineOutcome = app.qayyid.data.BUDGET_SAVED
+                onEdit(current.id, current.name, current.currency, current.period, current.lines + line) { outcome ->
+                    done(outcome)
+                    if (outcome == app.qayyid.data.BUDGET_SAVED) savedLine = S.budgetLineAdded else addLineOutcome = outcome
                 }
             },
-            onDismiss = { addLineTo = null; saveFailed = false },
+            onDismiss = { addLineTo = null; addLineOutcome = app.qayyid.data.BUDGET_SAVED },
         )
     }
     exporting?.let { p ->
@@ -742,11 +762,13 @@ private fun BudgetDialog(
     existing: Budgets.Budget?,
     /** True once spending has been counted against the saved budget: its currency is then shown and locked, with the reason under it. */
     hasSpending: Boolean,
-    /** Set by the caller when the last save came back false: the dialog stays open and says so. */
-    saveFailed: Boolean,
+    /** What the last save answered: saved, unreadable, or a write that failed. The dialog stays open and says which. */
+    saveOutcome: Int,
     onDismiss: () -> Unit,
-    onSave: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Boolean) -> Unit) -> Unit,
+    onSave: (name: String, currency: String, period: Budgets.Period, lines: List<Budgets.Line>, done: (Int) -> Unit) -> Unit,
 ) {
+    // The outcome this dialog is showing: the caller's answer, and then whatever the save it just made answers.
+    var shownOutcome by remember(saveOutcome) { mutableStateOf(saveOutcome) }
     var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
     var currency by remember(existing) { mutableStateOf(existing?.currency ?: currencies.firstOrNull().orEmpty()) }
     var start by remember(existing) { mutableStateOf(existing?.period?.start ?: Budgets.monthOf(today).start) }
@@ -922,7 +944,12 @@ private fun BudgetDialog(
                     color = LocalTokens.current.rust, fontSize = 12.sp,
                     modifier = Modifier.testTag("budget_line_duplicate"),
                 )
-                if (saveFailed) Text(S.budgetSaveFailed, color = LocalTokens.current.rust, fontSize = 12.sp, modifier = Modifier.testTag("budget_save_failed"))
+                // Two failures, two sentences: a file that cannot be read will not be fixed by trying again, and a write that failed may be.
+                if (shownOutcome == app.qayyid.data.BUDGET_UNREADABLE) Text(
+                    S.budgetsUnreadableSave, color = LocalTokens.current.rust, fontSize = 12.sp, modifier = Modifier.testTag("budget_save_failed"),
+                ) else if (shownOutcome == app.qayyid.data.BUDGET_WRITE_FAILED) Text(
+                    S.budgetSaveFailed, color = LocalTokens.current.rust, fontSize = 12.sp, modifier = Modifier.testTag("budget_save_failed"),
+                )
                 // The rows he has already saved come last, under the fields he is typing in: at font scale 2.0 the amount field sat below
                 // the fold behind them and he could not find it (run 50516473093, BudgetsWalkTest.kt:1412). Fields first is the same
                 // order the add-line step was given, so one screen does not teach two habits (audit, 19 Dec 2026).
@@ -980,7 +1007,7 @@ private fun BudgetDialog(
                             // complete must produce that line (owner, 17 Dec 2026). A staged edit is committed the same way.
                             val committed = withStagedLine(lines)
                             lines = committed
-                            onSave(name.trim(), currency, period, committed) { ok -> saving = false; if (!ok) bad = false }
+                            onSave(name.trim(), currency, period, committed) { outcome -> saving = false; shownOutcome = outcome; if (outcome != app.qayyid.data.BUDGET_SAVED) bad = false }
                         }
                     },
                     modifier = Modifier.testTag("budget_save"),
@@ -1338,8 +1365,8 @@ private fun BudgetExportDialog(
 private fun BudgetAddLinesDialog(
     budget: Budgets.Budget,
     categories: List<String>,
-    saveFailed: Boolean,
-    onAddLine: (Budgets.Line, done: (Boolean) -> Unit) -> Unit,
+    saveOutcome: Int,
+    onAddLine: (Budgets.Line, done: (Int) -> Unit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val t = LocalTokens.current
@@ -1385,7 +1412,11 @@ private fun BudgetAddLinesDialog(
                 }
                 OutlinedTextField(who, { who = it }, label = { Text(S.budgetResponsible) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("budget_add_line_who"))
-                if (bad) Text(if (saveFailed) S.budgetSaveFailed else S.errAmount, color = t.rust, fontSize = 12.sp,
+                if (bad) Text(
+                    if (saveOutcome == app.qayyid.data.BUDGET_UNREADABLE) S.budgetsUnreadableSave
+                    else if (saveOutcome == app.qayyid.data.BUDGET_WRITE_FAILED) S.budgetSaveFailed
+                    else S.errAmount,
+                    color = t.rust, fontSize = 12.sp,
                     modifier = Modifier.testTag("budget_add_line_bad"))
                 if (duplicate) Text(S.budgetLineDuplicate, color = t.rust, fontSize = 12.sp,
                     modifier = Modifier.testTag("budget_add_line_duplicate"))
@@ -1411,9 +1442,9 @@ private fun BudgetAddLinesDialog(
                     if (budget.lines.any { it.category == category.trim() }) { duplicate = true; saved = false; bad = false; return@TextButton }
                     duplicate = false
                     saving = true
-                    onAddLine(Budgets.Line(category.trim(), a, who.trim(), null)) { ok ->
+                    onAddLine(Budgets.Line(category.trim(), a, who.trim(), null)) { outcome ->
                         saving = false
-                        if (ok) {
+                        if (outcome == app.qayyid.data.BUDGET_SAVED) {
                             // Every field clears, the category too: a leftover category would let the next amount land on a category he did
                             // not choose in this entry (audit, 19 Dec 2026). The step stays open for the next line.
                             category = ""; amount = ""; amountSel = TextRange(0); who = ""; bad = false; saved = true
