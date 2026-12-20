@@ -548,10 +548,13 @@ private fun BudgetCard(
                     modifier = Modifier.testTag("budget_delete_" + b.id),
                 ) { Text(S.budgetDelete, color = t.rust, fontSize = 12.sp, maxLines = 1) }
             }
-            // Whether there was anything to count at all: an expense row in this budget's own currency inside its own period. A currency the
-            // cashbook has no rows in made the card say «0 / X» and «لم يُنفق شيء بعد», which is a claim about his spending that the app
-            // cannot support (audit round 2, 17 Dec 2026). It says what is true instead.
-            val counted = items.any { it.kind == CashKind.EXPENSE && !it.cancelled && it.currency == b.currency && b.period.contains(it.dateIso) }
+            // Whether there was anything to count at all, asked with the same predicate the drill opens with: a row in this budget's
+            // own currency, inside its own period, in one of its own categories. It used to ask for any category, so a budget whose
+            // lines are all groceries and whose only spend this month was fuel said «لم يُنفق شيء بعد» was not the case while its sheet
+            // opened empty - the card implying rows the drill did not have (audit, 20 Dec 2026). A currency the cashbook has no rows in
+            // made the card say «0 / X» and «لم يُنفق شيء بعد», which is a claim about his spending the app cannot support
+            // (audit round 2, 17 Dec 2026).
+            val counted = b.lines.any { line -> itemsInCategory(items, b.currency, b.period, line.category).isNotEmpty() }
             // A budget saved by name alone has no figures to draw: «0 / 0» and a bar at zero would say a line exists and nothing was spent
             // against it, which is a claim about a line that is not there. Until the first line lands, the card is its name, its period, its
             // currency and its actions (owner, 19 Dec 2026).
