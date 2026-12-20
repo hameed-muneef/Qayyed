@@ -5447,14 +5447,19 @@ class ScreensTest {
             waitTag("backup_prompt_later"); click("backup_prompt_later")
             // the personal book really opens: reopen the app on it
             sc.close()
-            // A book that was just made has no shop name yet, so a cold open lands on the welcome screen and not on the home (the switch
-            // itself stays on the home, which is why the first open showed add_first). What this reopen is here to prove is WHICH book is
-            // open, and that is asked of the app rather than read off a screen this book has not reached yet.
+            // A book that was just made is empty, and an empty Personal book now opens on Home - the tiles with the add-person card in
+            // them - not on «ابدأ» (owner, 20 Dec 2026: the first entry opens Home, not the add-person screen). This case used to wait
+            // for «ابدأ» here, which was the behaviour he reversed; the wait now asks for the screen he asked for, and says plainly that
+            // «ابدأ» is not it. What this reopen is here to prove is still WHICH book is open, asked of the app as well as the screen.
             val again = unlocked("start")
             try {
                 check(qApp.mode() == app.qayyid.data.Mode.PERSONAL) { "the reopened app is not on the personal book" }
                 check(qApp.store().snapshot().parties.isEmpty()) { "the reopened personal book is not the empty one the switch made" }
-                waitTag("start")
+                waitTag("home_tiles")
+                waitTag("add_first")
+                check(rule.onAllNodesWithTag("start").fetchSemanticsNodes().isEmpty()) {
+                    "the reopened empty personal book drew «ابدأ» instead of Home"
+                }
             } finally { again.close() }
         } finally { runCatching { sc.close() } }
     }
