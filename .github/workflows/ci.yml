@@ -296,17 +296,21 @@ jobs:
         run: |
           set -u
           FLOOR=212
-          TOTAL=0
           EMPTY=0
-          for f in $(find shards -name 'TEST-*.xml' -path '*app/build/outputs/androidTest-results*'); do
-            N=$(grep -c '<testcase' "$f" || true)
-            echo "$f: $N case(s)"
-            TOTAL=$(( TOTAL + N ))
-          done
+          # Counted with grep over the files themselves, not a shell loop over their names: the result file is
+          # "TEST-emulator-5554 - 16-_app-.xml" and its spaces split a `for f in $(find ...)` into fragments, which counted 0
+          # on the first sharded run (50627451879) while the three artifacts held 72 + 59 + 81 cases.
+          count_cases() {
+            find "$1" -name 'TEST-*.xml' -path '*app/build/outputs/androidTest-results*' -print0 \
+              | xargs -0 -r grep -ho '<testcase' | wc -l | tr -d ' '
+          }
+          TOTAL=0
           for d in shards/instrumented-reports-api36-shard-*; do
             [ -d "$d" ] || { echo "::error title=Missing shard reports::no reports were downloaded for $d, so the split cannot be checked"; EMPTY=1; continue; }
-            COUNT=$(find "$d" -name 'TEST-*.xml' -path '*app/build/outputs/androidTest-results*' | wc -l | tr -d ' ')
-            [ "$COUNT" -gt 0 ] || { echo "::error title=A shard ran no app cases::$d holds no app result XML; a shard that runs nothing is a broken split"; EMPTY=1; }
+            N=$(count_cases "$d")
+            echo "$d: $N case(s)"
+            [ "$N" -gt 0 ] || { echo "::error title=A shard ran no app cases::$d holds no app result XML; a shard that runs nothing is a broken split"; EMPTY=1; }
+            TOTAL=$(( TOTAL + N ))
           done
           echo "device cases across the shards: $TOTAL (floor $FLOOR)"
           if [ "$EMPTY" != 0 ]; then exit 1; fi
