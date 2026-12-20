@@ -65,33 +65,4 @@ class CashbookDayPartsTest {
         assertEquals(148_025L, CashbookDayRules.parts(withCancelled, day, "YER").closingMinor)
     }
 
-    @Test fun aSavedCloseIsFlaggedStaleAndKeepsItsNumbers() {
-        val original = book()
-        val saved = CashbookClosing(
-            dateIso = day, currency = "YER",
-            revisions = listOf(CashbookClosingRules.snapshot(original, day, "YER", 148_025, null, 1L, 1)),
-        )
-        assertFalse("nothing changed yet", CashbookClosingRules.isStale(saved, original))
-        val withBackdated = original + item("back", CashKind.EXPENSE, "YER", 2_500, before)
-        assertTrue("a backdated row behind the day makes the saved close stale", CashbookClosingRules.isStale(saved, withBackdated))
-        assertEquals("the saved figures are kept as they were saved", 148_025L, saved.latest.expectedBalanceMinor)
-        assertEquals("the recalculated close is what the rule now says", 145_525L, CashbookDayRules.parts(withBackdated, day, "YER").closingMinor)
-    }
-
-    @Test fun aDayIsClosedOnlyWhenEveryCurrencyThatNeedsOneHasOne() {
-        val items = book()
-        assertEquals(listOf("USD", "YER"), CashbookDayRules.currenciesNeedingAClose(items, day))
-        val yerOnly = listOf(CashbookClosing(dateIso = day, currency = "YER", revisions = listOf(
-            CashbookClosingRules.snapshot(items, day, "YER", 148_025, null, 1L, 1))))
-        assertEquals("USD still has no close, so the day is not closed", false, CashbookDayRules.dayFullyClosed(yerOnly, items, day))
-        val both = yerOnly + CashbookClosing(dateIso = day, currency = "USD", revisions = listOf(
-            CashbookClosingRules.snapshot(items, day, "USD", 0L, null, 1L, 1)))
-        assertEquals("every currency that moved that day has a close", true, CashbookDayRules.dayFullyClosed(both, items, day))
-    }
-
-    @Test fun aDayWithNoMovementNeedsNoCloseAndHasNoStatus() {
-        assertTrue(CashbookDayRules.currenciesNeedingAClose(book(), "2026-12-01").isEmpty())
-        // The owner's call: an inactive day is neither closed nor unclosed, so there is no status to show.
-        assertNull(CashbookDayRules.dayFullyClosed(emptyList(), book(), "2026-12-01"))
-    }
 }

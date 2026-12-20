@@ -136,6 +136,28 @@ class CashbookStorageTest {
         assertEquals(s, CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.json(s)), mode = Mode.BUSINESS))
     }
 
+    /**
+     * Format 3 is cancellations as well as closes, and the decoder refuses a format-3 file with no dailyClosings array.
+     *
+     * The closing writer was deleted on 20 Dec 2026. If the field went with it, a file this build writes and an older build reads
+     * would be rejected on a file that merely holds a cancelled row - data loss by format, not by intent. So the array is still
+     * written, empty, and this case pins both halves: what this build writes carries it, and a format-3 map that has it empty
+     * with a cancelled row still decodes.
+     */
+    @Test fun aFormatThreeFileStillCarriesAnEmptyClosingsArrayAndStillDecodes() {
+        val s = store(dir())
+        val entry = s.addEntry(CashKind.INCOME, "مبيعات", "YER", 500, LocalClock.today().toString(), "note").entries.single()
+        val cancelled = s.cancelEntry(entry.id, at = 100L)
+        assertEquals("this case needs a cancelled row to be format 3", 3L, CashbookCodec.toMap(cancelled)["format"])
+        val map = CashbookCodec.toMap(cancelled)
+        assertTrue("a file this build writes no longer carries the dailyClosings array", map.containsKey("dailyClosings"))
+        assertEquals("the closings array this build writes is not empty", emptyList<Any?>(), map["dailyClosings"])
+        val back = CashbookCodec.fromMap(map, mode = Mode.BUSINESS)
+        assertEquals("a format-3 map with an empty closings array and a cancelled row did not decode", cancelled.entries.size, back.entries.size)
+        assertTrue("the cancelled row came back live", back.entries.single().cancelled)
+        assertTrue("a decoded file grew closings out of nothing", back.dailyClosings.isEmpty())
+    }
+
     @Test fun manualCashCancellationIsPreservedAsTombstoneAndExcludedFromTotals() {
         val s = store(dir())
         val entry = s.addEntry(CashKind.INCOME, "مبيعات", "YER", 500, LocalClock.today().toString(), "note").entries.single()

@@ -138,13 +138,6 @@ object CashbookDayRules {
      * Whether the day is closed as a whole: every currency that needs a close on it has one. A day with one currency closed and
      * another still open is not a closed day, which is what "the day is closed" has to mean now that a book can hold several.
      */
-    fun dayFullyClosed(closings: List<CashbookClosing>, items: List<CashItem>, dateIso: String): Boolean? {
-        val needed = currenciesNeedingAClose(items, dateIso)
-        // A day with no movement is not an open day: the question does not apply, and answering "not closed" would tell the person to go
-        // and close a day that has nothing in it (the owner's call, 12 Dec 2026). Null is "no status", not "unclosed".
-        if (needed.isEmpty()) return null
-        return needed.all { c -> closings.any { it.dateIso == dateIso && it.currency == c } }
-    }
 }
 
 /** The four periods the cashbook summary names. Each one is the current period and ends today: no period runs into the future. */
@@ -244,75 +237,6 @@ object CashbookPeriodSummaryRules {
     ): List<CashbookPeriodTotals> {
         val b = CashbookPeriodBounds(fromIso, toIso)
         return currencies.map { totalsBetween(items, it, b) }
-    }
-}
-
-object CashbookClosingRules {
-    fun snapshot(
-        items: List<CashItem>,
-        dateIso: String,
-        currency: String,
-        countedMinor: Long,
-        note: String?,
-        closedAt: Long,
-        revision: Int,
-        correctionReason: String? = null,
-    ): CashCloseRevision {
-        require(revision > 0) { "closing revision must be positive" }
-        require(countedMinor >= 0L) { "counted cash must not be negative" }
-        require(closedAt > 0L) { "closing time must be positive" }
-        val relevant = items.filter { it.currency == currency && it.dateIso <= dateIso }
-        val live = relevant.filterNot { it.cancelled }
-        val dayItems = live.filter { it.dateIso == dateIso }
-        fun sum(items: List<CashItem>): Long = items.fold(0L) { total, item ->
-            Math.addExact(total, item.amountMinor)
-        }
-        val income = sum(dayItems.filter { it.kind == CashKind.INCOME })
-        val expense = sum(dayItems.filter { it.kind == CashKind.EXPENSE })
-        val customerCollections = sum(dayItems.filter { it.source == CashSource.AUTO_CUSTOMER })
-        val supplierPayments = sum(dayItems.filter { it.source == CashSource.AUTO_SUPPLIER })
-        val expected = live.fold(0L) { total, item ->
-            Math.addExact(total, if (item.kind == CashKind.INCOME) item.amountMinor else -item.amountMinor)
-        }
-        val difference = Math.subtractExact(countedMinor, expected)
-        return CashCloseRevision(
-            revision = revision,
-            closedAt = closedAt,
-            expectedBalanceMinor = expected,
-            incomeMinor = income,
-            expenseMinor = expense,
-            customerCollectionsMinor = customerCollections,
-            supplierPaymentsMinor = supplierPayments,
-            countedMinor = countedMinor,
-            differenceMinor = difference,
-            status = when {
-                difference == 0L -> CashCloseStatus.BALANCED
-                difference < 0L -> CashCloseStatus.SHORTAGE
-                else -> CashCloseStatus.SURPLUS
-            },
-            note = note?.trim()?.takeIf { it.isNotEmpty() },
-            correctionReason = correctionReason?.trim()?.takeIf { it.isNotEmpty() },
-            transactionFingerprint = fingerprint(relevant),
-        )
-    }
-
-    fun isStale(closing: CashbookClosing, items: List<CashItem>): Boolean =
-        closing.latest.transactionFingerprint != fingerprint(
-            items.filter { it.currency == closing.currency && it.dateIso <= closing.dateIso },
-        )
-
-    private fun fingerprint(items: List<CashItem>): String {
-        val canonical = items.sortedBy { it.id }.joinToString("\n") { item ->
-            listOf(
-                item.id, item.kind.name, item.source.name, item.category, item.currency,
-                item.amountMinor.toString(), item.dateIso, item.note.orEmpty(),
-                item.partyName.orEmpty(), item.linkedEntryId.orEmpty(), item.reference.orEmpty(),
-                item.transactionType.orEmpty(), item.cancelled.toString(),
-            ).joinToString("\u001F")
-        }
-        return MessageDigest.getInstance("SHA-256")
-            .digest(canonical.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
     }
 }
 

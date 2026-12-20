@@ -39,6 +39,27 @@ class RestoreConfirmInstrumentedTest {
         rule.expectTagGone("restore_no_rates", "restore")
     }
 
+    /**
+     * The sentence that makes a restore the way out of a budgets file that cannot be read, asserted as drawn.
+     *
+     * The controller refuses to overwrite an unreadable budgets file for every ordinary caller and allows it for the restore;
+     * the state that decides this line is currentBudgetsUnreadable(), which
+     * BudgetPropagationTest.aRestoreIsTheWayOutOfABudgetsFileThatCannotBeRead pins on a real unreadable file. This is the other
+     * end of that chain: the confirmation draws it before the tap. The file picker is still walked by hand, as this class's own
+     * note says, so what is proved here is the screen after it.
+     */
+    @Test fun anUnreadableBudgetsFileSaysTheRestoreWillReplaceIt() {
+        rule.setContent { QayyidTheme { Column { RestoreConfirmBody(summary(3), true, budgetsUnreadable = true) {} } } }
+        rule.expectTagShown("restore_budgets_unreadable", "restore")
+        rule.expectTextIs("restore_budgets_unreadable", S.restoreBudgetsUnreadable, "restore")
+    }
+
+    /** And a readable one says nothing about replacing: the sentence is about the unreadable file, not about restoring. */
+    @Test fun aReadableBudgetsFileSaysNothingAboutReplacingIt() {
+        rule.setContent { QayyidTheme { Column { RestoreConfirmBody(summary(3), true) {} } } }
+        rule.expectTagGone("restore_budgets_unreadable", "restore")
+    }
+
     @Test fun theReplaceWarningIsStillSaidOnItsOwn() {
         rule.setContent { QayyidTheme { Column { RestoreConfirmBody(summary(3), true) {} } } }
         rule.expectTagShown("replace_warning", "restore"); rule.expectTextIs("replace_warning", S.replaceWarning, "restore")
