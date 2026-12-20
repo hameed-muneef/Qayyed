@@ -26,3 +26,15 @@ fun backupWarningLines(on: Boolean, lastStatus: String?, lastOkAt: Long, now: Lo
     if (AutoBackup.backupsStopped(lastOkAt, now)) lines += S.autoBackupStale(AutoBackup.overdueDays(lastOkAt, now))
     return lines
 }
+
+/**
+ * The one line Home says when a file this book owns could not be read at launch, or null.
+ *
+ * Read from the tagged startup failure rather than the ring's newest line: the ring also holds restores, exports, reminders and
+ * scheduled backups, and saying "your budgets could not be read" because an export failed is the same class of mistake as a
+ * sentence that named a door it had locked (audit, 20 Dec 2026). It names the restore route because that is the way back.
+ */
+fun startupReadWarning(prefs: Prefs?): String? {
+    val line = prefs?.startupReadFailure ?: return null
+    return if (line.contains(" budgets")) S.homeStartupReadBudgets else null
+}

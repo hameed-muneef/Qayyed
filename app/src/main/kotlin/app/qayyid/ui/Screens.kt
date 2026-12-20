@@ -510,6 +510,9 @@ fun HomeScreen(
         // The backups say nothing on Home until they go wrong, and then they say it here: the merchant who never opens
         // Settings still learns that his copies stopped. Both lines are the ones that section already uses.
         val backupWarnings = backupWarningLines(prefs)
+        // The same place, one line: a file this book owns could not be read at launch. Read from the tagged startup read failure and
+        // not from the ring's newest line, which also holds restores, exports, reminders and mode switches (audit, 20 Dec 2026).
+        val startupReadLine = startupReadWarning(prefs)
         val rawCurs = snap.activeCurrencies()
         val baseCur = baseCurrency(snap)
         val curs = currencyOrder(rawCurs, snap.currencyUsage)
@@ -1143,6 +1146,12 @@ modifier = mod.testTag("home_cashbook"),
                             modifier = Modifier.testTag(if (i == 0) "home_backup_first" else "home_backup_more"))
                     }
                 }
+            }
+            // Directly under the backup warning and above the cards: what happened, that nothing changed, and where the way out is.
+            // No button and no toast - the sentence is the whole notice.
+            if (startupReadLine != null) item {
+                Text(startupReadLine, color = t.rust, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("home_startup_read_warning"))
             }
             squareTileGrid(homeTiles)
         }

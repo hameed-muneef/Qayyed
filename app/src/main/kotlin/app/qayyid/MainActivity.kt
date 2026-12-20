@@ -1111,7 +1111,9 @@ fun QayyidRoot(
             val budgetsUnreadable = loadedBudgets == null
             var budgets by remember { mutableStateOf(loadedBudgets ?: emptyList()) }
             LaunchedEffect(loadedBudgets) {
-                if (loadedBudgets == null) app.prefs.recordStartupFailure("budgets file unreadable")
+                // Recorded as a startup READ failure so Home can say one plain line about it, and cleared the moment the file reads
+                // again: a notice about a read that now works would be a lie about the present (audit, 20 Dec 2026).
+                if (loadedBudgets == null) app.prefs.recordStartupReadFailure("budgets") else app.prefs.clearStartupReadFailures()
             }
             // Read once per snapshot rather than once per line: a budget of eight lines would otherwise walk the cashbook eight times.
             val cashItems = remember(sn, cashSnap) { CashbookAggregator.unifiedItems(sn, cashSnap) }

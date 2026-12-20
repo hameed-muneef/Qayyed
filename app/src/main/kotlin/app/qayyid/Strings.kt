@@ -547,6 +547,10 @@ object S {
      * The day close's parts, named separately (Fateh's review, 12 Dec 2026): what the day opened with, what moved, what it closed
      * with. These three labels are MINE, not the owner's words: they are written here for his approval, and no other screen uses them.
      */
+    // Not part of the closing screen that was deleted on 20 Dec 2026: these two label real entry sources in the cashbook
+    // (CashbookScreens.kt:1896-1897), and the cashbook keeps them.
+    const val cashClosingCollections = "تحصيل العملاء"
+    const val cashClosingSupplierPayments = "سداد الموردين"
     const val cashClosingSave = "حفظ الإقفال"
     const val cashClosingCorrect = "حفظ تصحيح جديد"
     // ---- Added by Fateh's side, 13 Dec 2026: the period summary that replaces the day close. Every string we add is inside
@@ -750,6 +754,9 @@ object S {
     const val backupDone = "تم حفظ النسخة"
     const val verifiedBadge = "تم التحقق: الملف سليم ويمكن فتحه"
     const val notVerified = "تم الحفظ لكن لم نتمكن من التحقق من الملف. احفظ نسخة جديدة."
+    // COMPOSED BY THE AGENT (20 Dec 2026) for the owner to reword: Home's one line when a file this book owns could not be read
+    // at launch. It names the restore route because that is the way back, and it does not claim the data is lost.
+    const val homeStartupReadBudgets = "تعذّرت قراءة ملف الميزانيات ولم يتغيّر. إذا كانت لديك نسخة، يمكنك استعادتها من «النسخ الاحتياطي»."
     const val backupFailed = "لم يتم حفظ النسخة. بياناتك كما هي."
     const val chooseFile = "اختر ملف النسخة"
     const val restoreIntro = "اختر ملف النسخة ثم اكتب كلمة السر أو مفتاح الاسترداد."
@@ -1362,6 +1369,9 @@ object S {
  * Approved by the owner (2026-12-07): the wording is final, and it is not to be changed without him.
  */
 object P {
+    // The personal book's own words for the same two entry sources (CashbookScreens.kt:1896-1897).
+    const val cashClosingCollections = "تحصيل دين"
+    const val cashClosingSupplierPayments = "سداد دين"
     /** The party tabs, named for the debt and not for a customer or a supplier: «عليهم دين» is the receivable side and «لهم دين» the
      *  payable one. The owner's words (2026-12-07): only the names change in the personal book, every feature stays. */
     /** The owner's own labels for the personal bar (12 Dec 2026): «الديون» and «الصندوق», in his words as he wrote them. */

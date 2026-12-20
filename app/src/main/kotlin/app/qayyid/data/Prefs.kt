@@ -50,12 +50,36 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     fun saveLanded(id: String): Boolean = sp.getString(k("save_landed_" + id), null) != null
     fun forgetSaveLanded(id: String) { sp.edit().remove(k("save_landed_" + id)).apply() }
 
+    private companion object { const val READ_TAG = "READFILE " }
+
     /** The last ten startup failures of THIS book (licence, reminders, nightly backup), newest first, same shape as [writeFailures], and a line that repeats the newest one apart from its time is not added. */
     val startupFailures: List<String>
         get() = sp.getString(k("startup_failures"), "").orEmpty().split("\n").filter { it.isNotBlank() }
     fun recordStartupFailure(line: String) {
         val next = WriteFailure.appended(startupFailures, line)
         sp.edit().putString(k("startup_failures"), next.joinToString("\n")).apply()
+    }
+
+    /**
+     * A file this book owns could not be read at launch, tagged so it can be told apart from everything else the ring holds.
+     *
+     * The ring is not only startup reads: restores, exports, reminders, mode switches and scheduled backups all write into it, and
+     * QayyidApp deliberately writes a Personal-book event into the Business ring. Rendering its newest line would tell a merchant
+     * his file could not be read when what happened was an export (audit, 20 Dec 2026). The tag is the first word, before the time,
+     * so WriteFailure.appended still recognises a repeat of the same failure across launches.
+     */
+    fun recordStartupReadFailure(kind: String) {
+        recordStartupFailure(READ_TAG + System.currentTimeMillis() + " " + kind)
+    }
+
+    /** The newest startup READ failure this book recorded, or null. The kind is the word after the time. */
+    val startupReadFailure: String?
+        get() = startupFailures.firstOrNull { it.startsWith(READ_TAG) }
+
+    /** Forgotten once the file reads again: a notice about a read that now works is a lie about the present. */
+    fun clearStartupReadFailures() {
+        val kept = startupFailures.filterNot { it.startsWith(READ_TAG) }
+        sp.edit().putString(k("startup_failures"), kept.joinToString("\n")).apply()
     }
 
     private fun isFxKey(k: String) = k.startsWith("fx_") && k != "fx_base" && k != "fx_rates_base"
