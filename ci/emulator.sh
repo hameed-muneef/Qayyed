@@ -15,7 +15,17 @@ if [ -n "$QAYYID_TEST_FILTER" ]; then
   FILTER_ARGS=(-Pandroid.testInstrumentationRunnerArguments.class="$QAYYID_TEST_FILTER")
   QUICK=1
 fi
-if [ "$QUICK" = 0 ]; then bash ci/release_smoke.sh; smoke=$?; else smoke=0; fi
+# The suite runs as three shards in parallel jobs (ci.yml, matrix shard 0..2). The split is the runner's own: numShards and
+# shardIndex, so no case is named by hand and none can be left out of a hand-written list. The workflow checks the three shards
+# together against the single job's case count, because a shard set that runs fewer cases is the failure that looks green.
+# The release smoke runs in shard 0 only: it installs and removes the release APK, and three devices doing that at once on three
+# separate runners gains nothing.
+SHARD_ARGS=()
+if [ -n "${QAYYID_SHARD_COUNT:-}" ] && [ -n "${QAYYID_SHARD_INDEX:-}" ]; then
+  SHARD_ARGS=(-Pandroid.testInstrumentationRunnerArguments.numShards="$QAYYID_SHARD_COUNT" -Pandroid.testInstrumentationRunnerArguments.shardIndex="$QAYYID_SHARD_INDEX")
+  echo "shard $QAYYID_SHARD_INDEX of $QAYYID_SHARD_COUNT: ${SHARD_ARGS[*]}"
+fi
+if [ "$QUICK" = 0 ] && { [ -z "${QAYYID_SHARD_INDEX:-}" ] || [ "$QAYYID_SHARD_INDEX" = "0" ]; }; then bash ci/release_smoke.sh; smoke=$?; else smoke=0; fi
 # The release smoke installs the release APK, which is signed with another key than the debug build the connected tasks
 # install. It removes it at its last line, but a smoke that stops earlier leaves it behind, and the debug install then
 # fails with INSTALL_FAILED_UPDATE_INCOMPATIBLE and the connected run starts zero tests. Whatever the smoke did, start
@@ -94,7 +104,7 @@ for i in $(seq 1 "$REPEAT"); do
     GRADLE_TASKS=(:core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}")
   fi
   timeout -k 60 "$LIMIT_SEC" ./gradlew "${GRADLE_TASKS[@]}" \
-    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" "${SHARD_ARGS[@]}" --stacktrace
   rc=$?
   elapsed=$(( $(date +%s) - start ))
   this_timeout=0

@@ -200,7 +200,12 @@ class BudgetPropagationTest {
      */
     @Test fun aRestoreWithABudgetsRecordThisBuildCannotReadLeavesTheFileExactlyAsItWas() {
         val qApp = ctx as QayyidApp
-        val mode = qApp.mode()
+        // Its own book, made here, on the book it names. It used to take qApp.mode(), which was the shop book only because an
+        // earlier case in the same job had created it: under sharding the suite is split across three devices and this case
+        // landed on a runner with no business database at all (run 50627451879, "mode business has no database"). A case that
+        // depends on another case having run is a case that can only be run in one order on one device.
+        if (!qApp.modeExists(Mode.BUSINESS)) { qApp.createMode(Mode.BUSINESS); madeBusiness = true }
+        val mode = Mode.BUSINESS
         val currency = seedCurrency(qApp, mode)
         val category = qApp.cashbookOf(mode).snapshot().categoriesFor(CashKind.EXPENSE).first()
         qApp.cashbookOf(mode).addEntry(CashKind.EXPENSE, category, currency, 4_000L, today, "بقالة")
