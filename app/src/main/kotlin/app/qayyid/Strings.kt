@@ -1139,6 +1139,12 @@ object S {
     // Leaving the sheet with unsaved changes, which the entry form next door already asks about.
     /** A restore whose backup carried no budgets: the backup worked, and the old file was cleared because it described a book that is gone. */
     const val budgetsRestoreCleared = "استُعيدت النسخة ولم تكن تحمل ميزانيات، فحُذفت ميزانيات الدفتر السابق لأنها كانت تصف دفترًا لم يعد موجودًا. النسخة نفسها سليمة."
+
+    // COMPOSED BY THE AGENT (20 Dec 2026) for the owner to reword: the budgets file that is there now cannot be read, so a restore
+    // leaves it exactly as it is instead of replacing it with the backup's budgets. Said at the confirm step, before the tap.
+    const val restoreBudgetsUnreadable = "ملف الميزانيات الحالي لا يمكن قراءته، فلن يُستبدل بميزانيات هذه النسخة وسيبقى كما هو."
+    // COMPOSED BY THE AGENT (20 Dec 2026) for the owner to reword: the same refusal, said on the restore's result.
+    const val budgetsRestoreRefused = "استُعيدت النسخة، لكن ملف الميزانيات الحالي لا يمكن قراءته فلم يُستبدل وبقي كما هو، وميزانيات النسخة لم تُكتب."
     const val budgetDiscardAsk = "تُلغى التعديلات غير المحفوظة؟"
     const val budgetDiscard = "إلغاء التعديلات"
     const val budgetKeepEditing = "متابعة التعديل"

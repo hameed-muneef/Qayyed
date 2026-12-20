@@ -23,10 +23,13 @@ class BudgetBook(
     /** Null when a file is there and cannot be read; the caller says which that is instead of drawing an empty book over it. */
     fun load(): List<Budgets.Budget>? = store.loadOrNull()
 
-    fun save(budgets: List<Budgets.Budget>): Boolean = store.save(budgets)
+    fun save(budgets: List<Budgets.Budget>, replaceUnreadable: Boolean = false): Boolean = store.save(budgets, replaceUnreadable)
 
     /** Whether the file can be read right now: the question a write has to ask before it replaces it. */
     fun readable(): Boolean = store.loadOrNull() != null
+
+    /** A budgets file that is there and cannot be decoded: what a restore must not replace without saying so. */
+    fun unreadable(): Boolean = store.unreadable()
 
     /** The file itself, for the two places that move it whole: a backup that carries it, and a restore that replaces it. */
     fun budgetStore(): BudgetStore = store

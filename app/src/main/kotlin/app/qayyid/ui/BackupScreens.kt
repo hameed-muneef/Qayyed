@@ -222,9 +222,12 @@ fun budgetsClearedByRestore(summary: RestoreSummary?): Boolean = summary?.budget
  * carried no budgets clears the budgets file, and the backup itself worked, so the result says what happened there and
  * then rather than leaving it to a screen he may never open.
  */
-fun restoreDoneLines(cashbookApplied: Boolean, budgetsCleared: Boolean = false): List<String> = buildList {
+fun restoreDoneLines(cashbookApplied: Boolean, budgetsCleared: Boolean = false, budgetsRefusedUnreadable: Boolean = false): List<String> = buildList {
     if (cashbookApplied) add(S.restoredDone) else { add(S.restoredCashNotApplied); add(S.cashFileKept) }
     if (budgetsCleared) add(S.budgetsRestoreCleared)
+    // The budgets file there could not be read, so the restore did not replace it: the one thing he must not learn later, on a
+    // screen he may never open (audit, 20 Dec 2026).
+    if (budgetsRefusedUnreadable) add(S.budgetsRestoreRefused)
 }
 
 /**
@@ -232,7 +235,7 @@ fun restoreDoneLines(cashbookApplied: Boolean, budgetsCleared: Boolean = false):
  * Split out of [RestoreScreen] so the warnings can be asserted as displayed, not only as chosen.
  */
 @Composable
-internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBox: Boolean = false, onCommit: () -> Unit) {
+internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBox: Boolean = false, budgetsUnreadable: Boolean = false, onCommit: () -> Unit) {
     val t = LocalTokens.current
     HeroCard(positive = true) {
         Text(S.restoreSummary, color = heroMuted(), fontSize = 13.sp)
@@ -255,6 +258,9 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
         if (summary.budgets != null) S.restoreHasBudgets else S.restoreNoBudgets,
         color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_budgets_line"),
     )
+    // And what will happen to the file that is there now: a file this build cannot read is not replaced, and he is told before the
+    // tap rather than after it (audit, 20 Dec 2026).
+    if (budgetsUnreadable) Text(S.restoreBudgetsUnreadable, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_budgets_unreadable"))
     if (summary.reactivated.isNotEmpty()) Text(restoreReactivatedLine(summary.reactivated)!!, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_reactivated"))
     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
     // A backup with no budgets deletes his, so the button says so and the choice is on the control he presses, not only in the line
@@ -510,7 +516,8 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                     BigButton(S.restoreNow, "rs_go", enabled = secret.isNotEmpty()) { run() }
                 }
                 RStep.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp) }
-                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, hasBox = app.mode() == Mode.BUSINESS && app.prefs.boxId != null, onCommit = {
+                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, hasBox = app.mode() == Mode.BUSINESS && app.prefs.boxId != null,
+                    budgetsUnreadable = runCatching { ctl.currentBudgetsUnreadable() }.getOrDefault(false), onCommit = {
                     step = RStep.WORKING
                     scope.launch {
                         val createdAt = summary!!.createdAt
@@ -536,7 +543,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                 })
                 RStep.DONE -> {
                     CheckDisc(t.teal)
-                    val lines = restoreDoneLines(cashApplied, budgetsCleared = budgetsClearedByRestore(summary))
+                    val lines = restoreDoneLines(cashApplied, budgetsCleared = budgetsClearedByRestore(summary), budgetsRefusedUnreadable = ctl.lastBudgetsRefusedUnreadable)
                     Text(lines.first(), color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
                     lines.drop(1).forEachIndexed { i, l -> Text(l, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("restored_note_$i")) }
                     BigButton(S.done, "rs_done", onClick = onRestored)

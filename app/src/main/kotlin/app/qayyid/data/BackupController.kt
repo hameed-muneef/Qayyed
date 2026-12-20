@@ -264,7 +264,20 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
      * [backupCreatedAt] is the backup's own timestamp, recorded in the new database so its audit trail says the
      * data came from a restore and which backup it was.
      */
+    /**
+     * Whether the last commit refused to write the budgets file because the one already there could not be read.
+     *
+     * A restore that replaced a budgets file it could not read destroyed the only copy and said so in a developer log nothing
+     * reads (audit, 20 Dec 2026). The write path now refuses; this is how the refusal reaches the screen the merchant is on.
+     */
+    var lastBudgetsRefusedUnreadable: Boolean = false
+        private set
+
+    /** True when this book holds a budgets file that cannot be decoded: the state a restore must not silently overwrite. */
+    fun currentBudgetsUnreadable(): Boolean = BudgetBook.of(app, mode).unreadable()
+
     fun commit(staged: StagedRestore, backupCreatedAt: Long = 0L): Boolean {
+        lastBudgetsRefusedUnreadable = false
         val dir: File = app.getDatabasePath(mode.slot.db).parentFile!!
         // The whole window — close, rename, reopen, finish — runs under the app's own monitor, which is the monitor store() and closeForSwap()
         // are synchronized on. A reminder or backup alarm lands in THIS process (ReminderReceiver and ScheduledBackupReceiver have no
@@ -298,14 +311,18 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
                 val oldReadable = book.readable()
                 // Null is the clear: the backup carried no budgets record, so the old file goes with the book it described.
                 val restored = budgetsForRestore(staged.summary)
+                // save() refuses on its own when the file there cannot be read, so this line cannot replace one it could not read
+                // whatever a caller does with the result (BudgetStore.save, 20 Dec 2026).
                 val ok = if (restored != null) book.budgetStore().save(restored) else book.budgetStore().save(emptyList())
                 // The merchant is told on the restore result, where he is looking when it happens, not on a screen he may
                 // never open: a note that waited for the budgets screen was a restore that quietly emptied his budgets.
-                if (!ok) app.prefsOf(mode).recordStartupFailure("restore: the budgets file was not written; the book was restored")
-                // A DEVELOPER RECORD, not a merchant notification: nothing in production reads Prefs.startupFailures, so this line is
-                // evidence for whoever is looking at the phone, not a sentence he will see. Said here so nobody reads it as a warning
-                // (audit, 19 Dec 2026).
-                else if (!oldReadable) app.prefsOf(mode).recordStartupFailure("restore: the budgets file could not be read before the restore; the backup's budgets replaced it")
+                if (!ok && !oldReadable) {
+                    // Not a log line he will never see: the restore's own result says this, in words, and the file is untouched.
+                    lastBudgetsRefusedUnreadable = true
+                    app.prefsOf(mode).recordStartupFailure("restore: the budgets file could not be read, so it was left exactly as it was and the backup's budgets were not written")
+                } else if (!ok) {
+                    app.prefsOf(mode).recordStartupFailure("restore: the budgets file was not written; the book was restored")
+                }
             }.onFailure { e ->
                 // The record the backup carried is refused whole by BudgetStore.fromMap rather than read as an empty book, so this is
                 // either a backup whose budgets cannot be read or a write that threw. Either way the old file is still there, describing
