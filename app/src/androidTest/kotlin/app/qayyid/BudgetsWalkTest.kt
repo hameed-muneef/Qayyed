@@ -1929,6 +1929,10 @@ class BudgetsWalkTest {
         qApp.cashbook.addEntry(CashKind.EXPENSE, catA, currency, insideAmount, today, "داخل الميزانية")
         qApp.cashbook.addEntry(CashKind.EXPENSE, catB, currency, otherCategoryAmount, today, "خارج الميزانية")
         qApp.cashbook.addEntry(CashKind.EXPENSE, catA, currency, otherMonthAmount, "2020-01-05", "شهر آخر")
+        // Reopened after seeding, the way every other case here seeds: the running screen reads its cashbook when it is built, and rows
+        // written straight into the store after that are not in it. The first run of this case opened a sheet with no rows for that
+        // reason (run 50588413096) - the fixture had not reached the screen, not the product.
+        relaunch()
         walkToBudgets()
         val id = createBudgetIn(currency, listOf(Triple(catA, budgetA, "")))
         settle()
