@@ -3324,7 +3324,10 @@ fun EntryDetailsScreen(
         QayyidDialog(
             onDismiss = { blockedBy = emptyList() }, title = S.cancelEntry,
             content = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Same sheet, same trap: one row per payment still holding the debt, and a debt can be paid against many times. The
+                // rows carry the only control that frees it, so a row past the fold with no scroll is an entry he cannot cancel
+                // (audit, 20 Dec 2026).
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(S.errHasPayments, color = t.text)
                     // One row per payment still holding this debt: its reference, date and amount, and the action that
                     // clears it. Reversing the payment voids its rows, which is what frees the debt.
