@@ -5447,14 +5447,21 @@ class ScreensTest {
             waitTag("backup_prompt_later"); click("backup_prompt_later")
             // the personal book really opens: reopen the app on it
             sc.close()
-            // A book that was just made has no shop name yet, so a cold open lands on the welcome screen and not on the home (the switch
-            // itself stays on the home, which is why the first open showed add_first). What this reopen is here to prove is WHICH book is
-            // open, and that is asked of the app rather than read off a screen this book has not reached yet.
-            val again = unlocked("start")
+            // A book that was just made is empty, and an empty Personal book now opens on Home - the tiles with the add-person card in
+            // them - not on «ابدأ» (owner, 20 Dec 2026: the first entry opens Home, not the add-person screen). This case used to wait
+            // for «ابدأ» here, which was the behaviour he reversed; the wait now asks for the screen he asked for, and says plainly that
+            // «ابدأ» is not it. What this reopen is here to prove is still WHICH book is open, asked of the app as well as the screen.
+            // unlocked() waits for the tag it is given, so the argument is the screen the reopen is expected on: this book is empty
+            // and its Home now draws the add-person card, the same wait the other empty-book cases use (ScreensTest.kt:2985).
+            val again = unlocked("add_first")
             try {
                 check(qApp.mode() == app.qayyid.data.Mode.PERSONAL) { "the reopened app is not on the personal book" }
                 check(qApp.store().snapshot().parties.isEmpty()) { "the reopened personal book is not the empty one the switch made" }
-                waitTag("start")
+                waitTag("home_tiles")
+                waitTag("add_first")
+                check(rule.onAllNodesWithTag("start").fetchSemanticsNodes().isEmpty()) {
+                    "the reopened empty personal book drew «ابدأ» instead of Home"
+                }
             } finally { again.close() }
         } finally { runCatching { sc.close() } }
     }
@@ -6848,6 +6855,55 @@ class ScreensTest {
             runCatching { sc.close() }
             listOf("", ".bak", ".tmp", ".corrupt").forEach { File(qApp.noBackupFilesDir, personalFile + it).delete() }
         }
+    }
+
+
+    /**
+     * A cold start into a Personal book opens on Home, not on «ابدأ».
+     *
+     * The opening route used to be decided by `sn.business == null` (MainActivity.kt:643), and that row is the shop's NAME, which a book
+     * made by a switch never has - so every Personal cold start drew the welcome screen, the screen a fresh install sees, with a book
+     * already behind it (owner, 20 Dec 2026). The saved screen stack lives only in the Activity's saved state, so a real cold start has
+     * none, which is exactly this case: the mode pref says Personal, nothing else is remembered.
+     */
+    @Test fun aPersonalBookColdStartOpensOnHomeNotOnTheWelcomeScreen() = runPart("cold_start_personal") {
+        val qApp = seedBook()
+        personalBookReady(qApp)
+        val st = qApp.store(app.qayyid.data.Mode.PERSONAL)
+        val party = newId(st.addParty("شخص البداية الباردة", null, true, false))
+        check(st.addDebt(party, Side.RECEIVABLE, "YER", 400_000, null, java.time.LocalDate.now().toString()) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        // The state a merchant is in after switching books, and nothing else remembered.
+        qApp.writeModePref(app.qayyid.data.Mode.PERSONAL)
+        val sc = unlockPad()
+        try {
+            waitTag("home_tiles")
+            settle()
+            check(rule.onAllNodesWithTag("start").fetchSemanticsNodes().isEmpty()) { "a cold start into a Personal book drew the welcome screen: «ابدأ» is on it, so the book he has was hidden from him" }
+            check(rule.onAllNodesWithTag("welcome_restore").fetchSemanticsNodes().isEmpty()) { "a cold start into a Personal book drew «استرجاع من نسخة» over the book he already has" }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * An empty Personal book draws Home, with «أضف أول شخص» as a card inside it rather than a screen in front of it.
+     *
+     * His words: «عند الدخول للتطبيق اول مرة مش اول شيء يظهر إضافة شخص، خليه يفتح على الرئيسية على طول» (19 Dec 2026). Until this change
+     * HomeScreen returned at the empty-book branch (Screens.kt:505-515) and the tiles were never composed on a book with nothing in it, so
+     * this case could not reach them at all.
+     */
+    @Test fun anEmptyPersonalBookDrawsHomeWithTheAddPersonCardInsideIt() = runPart("empty_personal_home") {
+        val qApp = seedBook()
+        personalBookReady(qApp)
+        qApp.writeModePref(app.qayyid.data.Mode.PERSONAL)
+        val sc = unlockPad()
+        try {
+            waitTag("home_tiles")
+            settle()
+            rule.expectTagShown("home_empty_card", "an empty Personal book has no «أضف أول شخص» card inside Home")
+            rule.expectTagShown("home_empty_sentence", "the empty-book card carries no sentence")
+            rule.expectTagShown("add_first", "the empty-book card has no way to add the first person")
+            // The screen behind it is Home: its tiles list is composed, which is the thing the old early return prevented.
+            check(rule.onAllNodesWithTag("home_tiles").fetchSemanticsNodes().isNotEmpty()) { "the tiles list is not on an empty Personal book's Home, so the screen is still the empty state" }
+        } finally { runCatching { sc.close() } }
     }
 
 }

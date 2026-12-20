@@ -500,17 +500,10 @@ fun HomeScreen(
                 { IconBadge(shop.take(1), t.barSurface, t.onBar, 36) }
             },
         )
-        if (snap.isEmptyShop && cashSnap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
-            // On an empty book the banner sits UNDER the empty state, not above it: above it, it pushed «أضف أول شخص» off the bottom of a
-            // 640dp screen and the button was laid out at zero size (runs 49011222794 and the walkthrough behind it).
-            Column(Modifier.fillMaxSize()) {
-                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
-                    EmptyState(if (personal) P.emptyHome else S.emptyHome, if (personal) P.addFirstPerson else S.addFirstCustomer, "add_first", onAddFirst)
-                }
-                banner?.invoke()
-            }
-            return@Column
-        }
+        // A book with nothing in it opens on Home, with «أضف أول شخص» as a card at the top of the tiles rather than a whole screen in
+        // front of him: «عند الدخول للتطبيق اول مرة مش اول شيء يظهر إضافة شخص، خليه يفتح على الرئيسية على طول» (owner, 19 Dec 2026). A
+        // supplier-only or archived-only shop has data and was never empty here.
+        val emptyBook = snap.isEmptyShop && cashSnap.entries.isEmpty()
         banner?.invoke()
         val monthStart = today.withDayOfMonth(1).toString()
         val prefs = (ctx.applicationContext as? app.qayyid.QayyidApp)?.prefs
@@ -1132,6 +1125,14 @@ modifier = mod.testTag("home_cashbook"),
         LazyColumn(Modifier.weight(1f).testTag("home_tiles"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // The one-currency mode is app-wide, so its control sits on every screen that draws a converted figure. On the lists and
             // the cashbook it was already here; without it on Home a converted card carried no marker and no way to the rates.
+            // The empty book's own card, first in the list and above the tiles: the sentence the full screen used to carry, and the same
+            // `add_first` control, so the way to add the first person is inside Home and not in front of it.
+            if (emptyBook) item {
+                Column(Modifier.fillMaxWidth().testTag("home_empty_card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (personal) P.emptyHome else S.emptyHome, color = t.textSecondary, fontSize = 15.sp, modifier = Modifier.testTag("home_empty_sentence"))
+                    BigButton(if (personal) P.addFirstPerson else S.addFirstCustomer, "add_first", Modifier.fillMaxWidth(), onClick = onAddFirst)
+                }
+            }
             if (curs.isNotEmpty()) item { OneCurrencyChip(snap.activeCurrencies(), "one_currency_home", bare = true) }
             // Above the tiles, because a chain that stopped is the one thing on this screen that is about the safety of
             // everything else on it. Same two sentences the auto-backup section prints, never a new one.
