@@ -1024,24 +1024,24 @@ private fun BudgetDialog(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             S.budgetIncomeOfPeriod + " " + formatMoney(incomeMinor, currency),
-                            color = dt.textSecondary, fontSize = 11.5.sp,
+                            color = dt.textSecondary, fontSize = 12.sp,
                             modifier = Modifier.testTag("budget_dialog_income"),
                         )
                         Text(
                             S.budgetPlanned + " " + formatMoney(plannedMinor, currency),
-                            color = dt.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                            color = dt.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("budget_dialog_planned"),
                         )
                     }
                     Text(
                         S.budgetIncomeLeft + " " + formatMoney(incomeMinor - plannedMinor, currency),
                         color = if (plannedMinor > incomeMinor) dt.rust else dt.teal,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         modifier = Modifier.testTag("budget_dialog_income_left"),
                     )
                     if (plannedMinor > incomeMinor) Text(
                         S.budgetOverIncome(formatMoney(plannedMinor - incomeMinor, currency)),
-                        color = dt.rust, fontSize = 11.5.sp,
+                        color = dt.rust, fontSize = 12.sp,
                         modifier = Modifier.testTag("budget_dialog_over_income"),
                     )
                 }
