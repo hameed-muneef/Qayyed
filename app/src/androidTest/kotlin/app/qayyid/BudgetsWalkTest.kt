@@ -2112,7 +2112,10 @@ class BudgetsWalkTest {
         check(qApp.cashbook.snapshot().entries.none { it.kind == CashKind.INCOME }) {
             "the book already holds income rows before this case typed any, so the figure below would not be the typed one"
         }
-        relaunchAndReachTheScreen()
+        // relaunch(), not relaunchAndReachTheScreen(): the app restores the route it was on, and that helper is allowed to leave it
+        // standing on the budget screen, where there is no tab bar to press at all. This case walks to the cashbook from the tab, so it
+        // needs the tab bar, and the wait for tab_4 timed out for exactly that reason (run 50918597486, BudgetsWalkTest.kt:2117).
+        relaunch()
         // The income, typed through the cashbook's own form: More -> cashbook -> «دخل» -> the amount -> its own save button.
         click("tab_4")
         waitTag("menu_cashbook")
