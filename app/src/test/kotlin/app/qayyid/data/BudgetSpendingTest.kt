@@ -13,8 +13,8 @@ class BudgetSpendingTest {
     private val budget = Budgets.Budget("b1", "shop", "YER", december, listOf(Budgets.Line("طعام", 100000L, "")))
     private val line = budget.lines.first()
 
-    private fun row(id: String, amount: Long, date: String, kind: CashKind = CashKind.EXPENSE, category: String = "طعام", currency: String = "YER", cancelled: Boolean = false) =
-        CashItem(id, kind, CashSource.MANUAL, category, currency, amount, date, cancelled = cancelled)
+    private fun row(id: String, amount: Long, date: String, kind: CashKind = CashKind.EXPENSE, category: String = "طعام", currency: String = "YER", cancelled: Boolean = false, source: CashSource = CashSource.MANUAL) =
+        CashItem(id, kind, source, category, currency, amount, date, cancelled = cancelled)
 
     @Test fun theFirstAndLastDayOfThePeriodCountAndTheNeighboursDoNot() {
         val items = listOf(row("a", 1000L, "2026-11-30"), row("b", 2000L, "2026-12-01"), row("c", 3000L, "2026-12-31"), row("d", 4000L, "2027-01-01"))
@@ -48,4 +48,43 @@ class BudgetSpendingTest {
         assertEquals(spentInCategory(items, budget.currency, budget.period, line.category), rows.sumOf { it.amountMinor })
         assertEquals(2000L, spentInCategory(items, budget.currency, budget.period, line.category))
     }
+    /**
+     * The income side is the spending side read the other way: the same rows, the same period, the same currency, the same cancellation
+     * rule, and kind INCOME instead of EXPENSE.
+     *
+     * Both kinds of income the app records are here on purpose - what he typed into the till, and a customer's collection that the cashbook
+     * already counts as cash - because a merchant whose till fills from customers paying debts would otherwise see an income of nothing
+     * beside a cashbook showing money arriving (21 Dec 2026).
+     */
+    @Test fun incomeIsTheSameRowsTheOtherWay() {
+        val items = listOf(
+            row("typed", 400_000L, "2026-12-03", kind = CashKind.INCOME, category = "دخل"),
+            row("collected", 600_000L, "2026-12-20", kind = CashKind.INCOME, category = "تحصيل عملاء", source = CashSource.AUTO_CUSTOMER),
+            row("before", 900_000L, "2026-11-30", kind = CashKind.INCOME, category = "دخل"),
+            row("after", 900_000L, "2027-01-01", kind = CashKind.INCOME, category = "دخل"),
+            row("cancelled", 900_000L, "2026-12-06", kind = CashKind.INCOME, category = "دخل", cancelled = true),
+            row("otherCurrency", 900_000L, "2026-12-06", kind = CashKind.INCOME, category = "دخل", currency = "SAR"),
+            row("supplierPayment", 900_000L, "2026-12-06", kind = CashKind.EXPENSE, category = "سداد موردين", source = CashSource.AUTO_SUPPLIER),
+        )
+        assertEquals(1_000_000L, incomeInPeriod(items, budget.currency, budget.period))
+        // And the spending side of the same list is unmoved by the income rows above.
+        assertEquals(0L, spentInCategory(items, budget.currency, budget.period, line.category))
+    }
+
+    /**
+     * His own example, with the arithmetic computed rather than typed: an income of ten thousand against four planned items of one thousand.
+     * Planned is the sum of the lines, and what is left is income minus planned - 4,000 and 6,000 here, in a currency of two decimals.
+     */
+    @Test fun aPlanOfFourLinesAgainstTenThousandLeavesSix() {
+        val items = listOf(row("income", 1_000_000L, "2026-12-02", kind = CashKind.INCOME, category = "دخل"))
+        val income = incomeInPeriod(items, budget.currency, budget.period)
+        val plannedLines = listOf(100_000L, 100_000L, 100_000L, 100_000L)
+        val planned = plannedLines.sumOf { it }
+        assertEquals(400_000L, planned)
+        assertEquals(600_000L, income - planned)
+        // And a plan above the income is the same two numbers with a negative remainder, which is what the card's warning reads.
+        val overPlanned = planned + 1_000_000L
+        assert(overPlanned > income)
+    }
+
 }
