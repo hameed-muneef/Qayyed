@@ -583,6 +583,65 @@ private fun BudgetCard(
                     modifier = Modifier.testTag("budget_remaining_" + b.id),
                 )
             }
+            // The lines come before the summary: they are the payload he reads and acts on, and on a 320dp screen a card that put
+            // the income figures, the bar and the elapsed sentence above them pushed every line row out of the window (runs
+            // 50918597486 and 50925702126, main's decision 22 Dec 2026). The figures and the bar stay on the card, below the lines.
+            for (line in p.lines) {
+                val linePermille = if (line.budgetedMinor <= 0L) {
+                    if (line.spentMinor > 0L) 1000 else 0
+                } else {
+                    ((line.spentMinor * 1000L) / line.budgetedMinor).toInt()
+                }
+                val level = app.qayyid.domain.BudgetWarnings.levelOf(line.spentMinor, line.budgetedMinor)
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        Modifier.weight(1f).clickable { onOpenLine(line.line) },
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(line.line.category, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                // Who is responsible for this line. A name he typed, not necessarily a customer in the book.
+                                if (line.line.responsible.isNotBlank()) Text(line.line.responsible, color = t.textSecondary, fontSize = 11.5.sp, modifier = Modifier.testTag("budget_who_" + b.id + "_" + line.line.category))
+                            }
+                            Text(
+                                formatMoney(line.spentMinor, b.currency) + " / " + formatMoney(line.budgetedMinor, b.currency),
+                                color = if (line.over) t.rust else t.text,
+                                fontSize = 13.sp,
+                                fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.testTag("budget_line_" + b.id + "_" + line.line.category),
+                            )
+                            // A line whose category has no rows behind it. The category is free text and the match is exact, so a typo and a
+                            // category he simply has not spent in look the same - and the card used to imply the whole amount was still to spend
+                            // (audit round 2, 17 Dec 2026). It says there is nothing behind the line instead.
+                            if (counted && itemsInCategory(items, b.currency, b.period, line.line.category).isEmpty()) Text(
+                                S.budgetLineNoRows,
+                                color = t.textSecondary,
+                                fontSize = 11.sp,
+                                modifier = Modifier.testTag("budget_norows_" + b.id + "_" + line.line.category),
+                            )
+                            // The warning on the card itself, at the same two thresholds the notification uses, from the same function: a card
+                            // that said "fine" while a notification said "passed" would be worse than either alone.
+                            if (level != app.qayyid.domain.BudgetWarnings.Level.NONE) Text(
+                                if (level == app.qayyid.domain.BudgetWarnings.Level.PASSED) S.budgetTagOver else S.budgetTagEighty,
+                                color = if (level == app.qayyid.domain.BudgetWarnings.Level.PASSED) t.rust else t.amber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("budget_warn_" + b.id + "_" + line.line.category),
+                            )
+                        }
+                        BudgetBar(spentPermille = linePermille, elapsedPermille = p.elapsedPermille, barHeight = 5.dp)
+                    }
+                }
+            }
             // Where the figure comes from, in one line: a budget holds no money of its own, so the spend is the cashbox's.
             Text(S.budgetSpendFromCashbook, color = t.textSecondary, fontSize = 11.5.sp, modifier = Modifier.testTag("budget_spend_source_" + b.id))
             // The three figures the plan is judged by, on the card itself: the period's income, the total planned, and what is left of the
@@ -651,67 +710,12 @@ private fun BudgetCard(
                     Budgets.State.AHEAD -> S.budgetStateAhead
                     Budgets.State.ON_PACE -> S.budgetStateOnPace
                     Budgets.State.NOT_STARTED -> S.budgetStateNotStarted
+                    Budgets.State.ENDED -> S.budgetStateEnded
                 },
                 color = if (counted && p.state == Budgets.State.OVER) t.rust else t.textSecondary,
                 fontSize = 12.sp,
                 modifier = Modifier.testTag("budget_state_" + b.id),
             )
-            }
-            for (line in p.lines) {
-                val linePermille = if (line.budgetedMinor <= 0L) {
-                    if (line.spentMinor > 0L) 1000 else 0
-                } else {
-                    ((line.spentMinor * 1000L) / line.budgetedMinor).toInt()
-                }
-                val level = app.qayyid.domain.BudgetWarnings.levelOf(line.spentMinor, line.budgetedMinor)
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        Modifier.weight(1f).clickable { onOpenLine(line.line) },
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(line.line.category, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                // Who is responsible for this line. A name he typed, not necessarily a customer in the book.
-                                if (line.line.responsible.isNotBlank()) Text(line.line.responsible, color = t.textSecondary, fontSize = 11.5.sp, modifier = Modifier.testTag("budget_who_" + b.id + "_" + line.line.category))
-                            }
-                            Text(
-                                formatMoney(line.spentMinor, b.currency) + " / " + formatMoney(line.budgetedMinor, b.currency),
-                                color = if (line.over) t.rust else t.text,
-                                fontSize = 13.sp,
-                                fontWeight = if (line.over) FontWeight.Bold else FontWeight.Normal,
-                                modifier = Modifier.testTag("budget_line_" + b.id + "_" + line.line.category),
-                            )
-                            // A line whose category has no rows behind it. The category is free text and the match is exact, so a typo and a
-                            // category he simply has not spent in look the same - and the card used to imply the whole amount was still to spend
-                            // (audit round 2, 17 Dec 2026). It says there is nothing behind the line instead.
-                            if (counted && itemsInCategory(items, b.currency, b.period, line.line.category).isEmpty()) Text(
-                                S.budgetLineNoRows,
-                                color = t.textSecondary,
-                                fontSize = 11.sp,
-                                modifier = Modifier.testTag("budget_norows_" + b.id + "_" + line.line.category),
-                            )
-                            // The warning on the card itself, at the same two thresholds the notification uses, from the same function: a card
-                            // that said "fine" while a notification said "passed" would be worse than either alone.
-                            if (level != app.qayyid.domain.BudgetWarnings.Level.NONE) Text(
-                                if (level == app.qayyid.domain.BudgetWarnings.Level.PASSED) S.budgetTagOver else S.budgetTagEighty,
-                                color = if (level == app.qayyid.domain.BudgetWarnings.Level.PASSED) t.rust else t.amber,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.testTag("budget_warn_" + b.id + "_" + line.line.category),
-                            )
-                        }
-                        BudgetBar(spentPermille = linePermille, elapsedPermille = p.elapsedPermille, barHeight = 5.dp)
-                    }
-                }
             }
             if (unbudgetedMinor > 0L) {
                 Surface(

@@ -71,7 +71,11 @@ object Budgets {
      * Where a budget stands. [OVER] is the only one that is a fact about the money; [AHEAD] and [ON_PACE] are the same money read
      * against the clock, which is the difference between 80% spent in week one and 80% spent on the 28th.
      */
-    enum class State { NOT_STARTED, ON_PACE, AHEAD, OVER }
+    /**
+     * Where a budget stands. [ENDED] is not a fact about the money at all: it says the period is over, so the figures are a record
+     * rather than a plan and no sentence about pace or progress belongs on it (S6, 22 Dec 2026).
+     */
+    enum class State { NOT_STARTED, ON_PACE, AHEAD, OVER, ENDED }
 
     /** One line's money. [remainingMinor] is negative when the line is over, which is the figure he needs to see as a minus. */
     data class LineProgress(val line: Line, val spentMinor: Long) {
@@ -81,7 +85,7 @@ object Budgets {
     }
 
     /** A whole budget at one moment: every line, the totals, how far through the period he is, and the state that follows. */
-    data class Progress(val budget: Budget, val lines: List<LineProgress>, val elapsedPermille: Int) {
+    data class Progress(val budget: Budget, val lines: List<LineProgress>, val elapsedPermille: Int, val ended: Boolean = false) {
         val budgetedMinor: Long get() = budget.lines.sumOf { it.budgetedMinor }
         val spentMinor: Long get() = lines.sumOf { it.spentMinor }
         val remainingMinor: Long get() = budgetedMinor - spentMinor
@@ -90,6 +94,8 @@ object Budgets {
         val spentPermille: Int get() = if (budgetedMinor <= 0L) (if (spentMinor > 0L) 1000 else 0) else ((spentMinor * 1000L) / budgetedMinor).toInt()
         val state: State
             get() = when {
+                // An ended period speaks in the past tense whatever the money did: last month's budget is a record, not a plan.
+                ended -> State.ENDED
                 over -> State.OVER
                 spentMinor == 0L -> State.NOT_STARTED
                 // Spending running faster than the calendar: the message that matters in week one.
@@ -129,7 +135,12 @@ object Budgets {
      * is counted that the cashbook did not record.
      */
     fun progress(budget: Budget, today: String, spentOf: (category: String) -> Long): Progress =
-        Progress(budget, mergedLines(budget).map { LineProgress(it, spentOf(it.category).coerceAtLeast(0L)) }, elapsedPermille(budget.period, today))
+        Progress(
+            budget,
+            mergedLines(budget).map { LineProgress(it, spentOf(it.category).coerceAtLeast(0L)) },
+            elapsedPermille(budget.period, today),
+            ended = budget.period.end < today,
+        )
 
     /**
      * The budget's lines with one line per category, because that is the only shape in which "spent" can be told once.

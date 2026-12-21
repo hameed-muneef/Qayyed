@@ -28,6 +28,16 @@ class BudgetWarningMemory(context: Context, private val mode: Mode) {
         return next
     }
 
+    /**
+     * Forgets one line's warning, which is how a line that fell back below its threshold is re-armed: the next crossing says it
+     * again. Forgetting is not "marking said", so it is safe before a notification is posted.
+     */
+    fun forget(entryKey: String) {
+        val cur = load()
+        if (!cur.containsKey(entryKey)) return
+        sp.edit().putString(key, BudgetWarnings.encode(cur - entryKey)).apply()
+    }
+
     /** Everything forgotten for this book. A restore calls this: the restored rows are not the rows the warnings were about. */
     fun clear() {
         sp.edit().remove(key).apply()

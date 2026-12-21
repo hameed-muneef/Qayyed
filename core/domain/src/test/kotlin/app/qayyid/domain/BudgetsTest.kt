@@ -131,4 +131,22 @@ class BudgetsTest {
         assertEquals(20_000L, merged.single().budgetedMinor)
     }
 
+    /**
+     * S6, 22 Dec 2026: a period that is over reads as ended, whatever the money did. Last month's budget is a record, not a plan,
+     * so it must not say «على المسار» or «تجاوزت» in the new month.
+     */
+    @Test fun anEndedPeriodReadsEndedWhateverTheMoneyDid() {
+        val october = Budgets.Period("2026-10-01", "2026-10-31")
+        val b = budget(Budgets.Line("طعام", 10_000L, ""), period = october)
+        val over = Budgets.progress(b, "2026-12-22") { 12_000L }
+        assertTrue(over.ended)
+        assertEquals(Budgets.State.ENDED, over.state)
+        // Inside its own period it is live and keeps the sentence about the money.
+        val live = Budgets.progress(b, "2026-10-15") { 12_000L }
+        assertEquals(false, live.ended)
+        assertEquals(Budgets.State.OVER, live.state)
+        // The last day of the period is still inside it.
+        val lastDay = Budgets.progress(b, "2026-10-31") { 1_000L }
+        assertEquals(false, lastDay.ended)
+    }
 }

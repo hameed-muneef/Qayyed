@@ -1110,6 +1110,8 @@ object S {
     const val budgetStateAhead = "الإنفاق أسرع من الفترة"
     const val budgetStateOnPace = "الإنفاق داخل الفترة"
     const val budgetStateNotStarted = "لم يُنفق شيء بعد"
+    /** Composed by the agent (22 Dec 2026) and reported for rewording: the period is over, so the card speaks in the past. */
+    const val budgetStateEnded = "انتهت الفترة"
     fun budgetElapsed(permille: Int) = "مضى " + (permille / 10) + "% من الفترة"
     const val budgetDrillEmpty = "لا توجد حركات في هذا البند بعد."
     const val budgetDrillTotal = "المجموع"

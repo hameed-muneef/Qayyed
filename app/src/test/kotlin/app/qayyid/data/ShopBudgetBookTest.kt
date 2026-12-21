@@ -74,16 +74,16 @@ class ShopBudgetBookTest {
             shopRows = listOf(row("s1", 85000L, "2026-12-03", "طعام")),
             personalRows = listOf(row("p1", 16000L, "2026-12-05", "طعام")),
         )
-        val shopDue = shop.due(today, emptyMap())
-        val personalDue = personal.due(today, emptyMap())
+        val shopDue = shop.due(today, emptyMap()).due
+        val personalDue = personal.due(today, emptyMap()).due
         assertEquals(listOf(BudgetWarnings.Level.EIGHTY), shopDue.map { it.level })
         assertEquals(listOf(BudgetWarnings.Level.EIGHTY), personalDue.map { it.level })
         assertEquals(85000L, shopDue.single().spentMinor)
         assertEquals(16000L, personalDue.single().spentMinor)
         // What the shop has already said has no say over the personal book: each book carries its own memory, keyed by its own budget.
         val shopSaid = mapOf(BudgetWarnings.key("s1", "طعام", december) to BudgetWarnings.Level.EIGHTY)
-        assertEquals(0, shop.due(today, shopSaid).size)
-        assertEquals(1, personal.due(today, shopSaid).size)
+        assertEquals(0, shop.due(today, shopSaid).due.size)
+        assertEquals(1, personal.due(today, shopSaid).due.size)
     }
 
     @Test fun aReplacedBookCanLeaveNoBudgetBehind() {
@@ -93,7 +93,7 @@ class ShopBudgetBookTest {
         assertTrue(shop.save(emptyList()))
         assertEquals(0, shop.load()!!.size)
         assertEquals(0, shop.progresses(today).size)
-        assertEquals(0, shop.due(today, emptyMap()).size)
+        assertEquals(0, shop.due(today, emptyMap()).due.size)
     }
     /**
      * Two stored lines on one category raise one warning, not two.
@@ -115,7 +115,7 @@ class ShopBudgetBookTest {
                 )
             )
         )
-        val due = shop.due(today, emptyMap())
+        val due = shop.due(today, emptyMap()).due
         assertEquals("two stored lines on one category raised " + due.size + " warnings", 1, due.size)
         assertEquals(16_000L, due.single().spentMinor)
     }

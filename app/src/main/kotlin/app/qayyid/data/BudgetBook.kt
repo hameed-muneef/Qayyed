@@ -48,20 +48,33 @@ class BudgetBook(
         Budgets.progress(budget, today) { category -> spentInCategory(items(), budget.currency, budget.period, category) }
 
     /** The lines of this book that have something new to say, given what this book has already said. */
-    fun due(today: String, warned: Map<String, BudgetWarnings.Level>): List<Due> {
-        val budgets = load() ?: return emptyList()
+    fun due(today: String, warned: Map<String, BudgetWarnings.Level>): Run {
+        val budgets = load() ?: return Run(emptyList(), emptyMap())
         val items = items()
         val out = ArrayList<Due>()
+        val levels = HashMap<String, BudgetWarnings.Level>()
         // The merged lines, the same ones the card and the statement read: two stored lines on one category would otherwise raise
         // two warnings for the same spending, each against its own half of the budget (19 Dec 2026).
-        for (b in budgets) for (line in Budgets.mergedLines(b)) {
-            val spent = spentInCategory(items, b.currency, b.period, line.category)
-            val key = BudgetWarnings.key(b.id, line.category, b.period)
-            val level = BudgetWarnings.due(b.id, line.category, b.period, spent, line.budgetedMinor, warned[key]) ?: continue
-            out.add(Due(b, line, level, spent))
+        for (b in budgets) {
+            // An ended period says nothing: its money is a record, and a warning about a budget that closed in October arriving in
+            // November is noise about a plan nobody can act on (S6, 22 Dec 2026).
+            if (b.period.end < today) continue
+            for (line in Budgets.mergedLines(b)) {
+                val spent = spentInCategory(items, b.currency, b.period, line.category)
+                val key = BudgetWarnings.key(b.id, line.category, b.period)
+                // Every line's level is remembered, not only the ones with something to say: a line that fell back under its
+                // threshold has to be re-armed so its next crossing is said (S7, 22 Dec 2026).
+                val now = BudgetWarnings.levelOf(spent, line.budgetedMinor)
+                levels[key] = now
+                val level = BudgetWarnings.due(b.id, line.category, b.period, spent, line.budgetedMinor, warned[key]) ?: continue
+                out.add(Due(b, line, level, spent))
+            }
         }
-        return out
+        return Run(out, levels)
     }
+
+    /** What one pass of the warning found: the lines with something to say, and the level every line stands at now. */
+    class Run(val due: List<Due>, val levels: Map<String, BudgetWarnings.Level>)
 
     /** One line with something to say: the budget it belongs to, the line, its figures, and the level to say. */
     class Due(val budget: Budgets.Budget, val line: Budgets.Line, val level: BudgetWarnings.Level, val spentMinor: Long)

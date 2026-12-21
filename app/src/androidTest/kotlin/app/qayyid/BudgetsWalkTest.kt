@@ -2385,6 +2385,17 @@ class BudgetsWalkTest {
         settle()
         rule.expectTagShown("budget_line_amount", "at font scale 2.0 the amount field is not on the glass")
         rule.expectTextContains("budget_line_amount", "100,000", "at font scale 2.0 the amount field does not hold the whole figure")
+        // Two settled frames a second apart, because one frame cannot tell a layout that collides from a capture taken while the
+        // window was being resized for the keyboard. If both show the same collisions, the layout collides (main's reading, 22 Dec 2026).
+        settle()
         shot("budget_amount_at_2_0")
+        Thread.sleep(1_200)
+        settle()
+        shot("budget_amount_at_2_0_settled")
+        // And the same sheet with the keyboard out of the way, which is the only way to see the whole dialog at 2.0.
+        runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
+        Thread.sleep(800)
+        settle()
+        shot("budget_amount_at_2_0_no_keyboard")
     }
 }
