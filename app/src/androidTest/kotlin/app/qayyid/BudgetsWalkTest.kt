@@ -2300,9 +2300,7 @@ class BudgetsWalkTest {
         type("budget_line_amount", refused)
         settle()
         rule.expectTagShown("budget_line_amount_refused", "a figure this currency cannot hold was accepted, so the field reads a number he did not type")
-        check(rule.onAllNodesWithText(silentRewrite).fetchSemanticsNodes().isEmpty()) {
-            "the field turned \"" + refused + "\" into \"" + silentRewrite + "\", which is the silent rewrite this case exists for"
-        }
+        rule.expectTextGone(silentRewrite, "the field turned \"" + refused + "\" into \"" + silentRewrite + "\", which is the silent rewrite this case exists for")
         // A thousands comma in the whole part is regrouping, not a refusal.
         clearAndType("budget_line_amount", "100,000")
         settle()
