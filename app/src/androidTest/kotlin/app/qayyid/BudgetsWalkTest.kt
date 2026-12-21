@@ -2280,9 +2280,10 @@ class BudgetsWalkTest {
     }
 
     /**
-     * The field refuses a figure it cannot hold in this currency instead of turning it into a different one: a dot where there are
-     * no decimals, a third decimal in a two-decimal currency, and a paste of either. A thousands comma he types himself is not
-     * refused, because it is not a change to the number (Hameed, 21 Dec 2026).
+     * The field refuses a figure it cannot hold in this currency instead of turning it into a different one: the book's own currency
+     * carries two decimals, so a third one is the fault here, and it is refused whole. A thousands comma he types himself is not
+     * refused, because it is not a change to the number (Hameed, 21 Dec 2026). The dot in a zero-decimal currency (JPY) is the same
+     * rule and is held by AmountInputTest, not here: the budget dialog opens on the book's currency and locks it once an amount is typed.
      */
     @Test fun theBudgetAmountFieldRefusesWhatWouldChangeTheNumberHeTyped() {
         deviceShape("refusal")

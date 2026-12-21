@@ -220,14 +220,16 @@ class AmountInputTest {
         // A thousands comma in the whole part is presentation: the sanitiser drops it and the display regroups the same digits.
         assertFalse(refusesBudgetAmountChange("100", "100,", "YER"))
         assertFalse(refusesBudgetAmountChange("1,000", "1,000,", "YER"))
-        // A dot where the currency has no decimals would have been deleted and the figure read as another number.
-        assertTrue(refusesBudgetAmountChange("100", "100.", "YER"))
-        assertTrue(refusesBudgetAmountChange("100", "100.0", "YER"))
+        // A dot where the currency has no decimals would have been deleted and the figure read as another number. JPY is the
+        // zero-decimal currency this book offers; YER, the book's own, carries two.
+        assertTrue(refusesBudgetAmountChange("100", "100.", "JPY"))
+        assertTrue(refusesBudgetAmountChange("100", "100.0", "JPY"))
+        assertFalse(refusesBudgetAmountChange("100", "100.", "YER"))
         // A third decimal in a two-decimal currency would have been dropped without a word.
-        assertTrue(refusesBudgetAmountChange("100.00", "100.001", "USD"))
-        assertFalse(refusesBudgetAmountChange("100.0", "100.01", "USD"))
+        assertTrue(refusesBudgetAmountChange("100.00", "100.001", "YER"))
+        assertFalse(refusesBudgetAmountChange("100.0", "100.01", "YER"))
         // A comma after the decimal point would have merged the fraction into the whole part.
-        assertTrue(refusesBudgetAmountChange("12.5", "12.5,", "USD"))
+        assertTrue(refusesBudgetAmountChange("12.5", "12.5,", "YER"))
         // A letter or a space would have been deleted under his eyes.
         assertTrue(refusesBudgetAmountChange("100", "100x", "YER"))
         assertTrue(refusesBudgetAmountChange("100", "100 ", "YER"))
@@ -236,20 +238,24 @@ class AmountInputTest {
         assertFalse(refusesBudgetAmountChange("100", "100\u0661", "YER"))
         assertFalse(refusesBudgetAmountChange("1,000", "100", "YER"))
         // A paste carrying a decimal point in a currency with none is refused whole rather than read as another figure.
-        assertTrue(refusesBudgetAmountChange("100", "100.000", "YER"))
+        assertTrue(refusesBudgetAmountChange("100", "100.000", "JPY"))
         assertFalse(refusesBudgetAmountChange("100", "1,000,000", "YER"))
     }
 
     /** The ledger's documented cap, refused at the field instead of only at save (S3a/S3b, 21 Dec 2026). */
     @Test fun aFigureAboveTheLedgerCapIsRefusedAtTheField() {
         assertEquals(10_000_000_000_000L, app.qayyid.domain.Ledger.MAX_UNITS)
+        // The cap is in minor units: a two-decimal currency reaches it at 10^11 units, a zero-decimal one at 10^13.
         assertFalse(amountAboveLedgerLimit("1000000", "YER"))
-        assertFalse(amountAboveLedgerLimit("10000000000000", "YER"))   // exactly the cap
-        assertTrue(amountAboveLedgerLimit("10000000000001", "YER"))
-        assertTrue(amountAboveLedgerLimit("99999999999999", "YER"))    // fourteen digits, above it
-        // The cap is in minor units, so a two-decimal currency reaches it at a hundredth of the figure.
-        assertFalse(amountAboveLedgerLimit("100000000000", "USD"))
-        assertTrue(amountAboveLedgerLimit("100000000001", "USD"))
+        assertFalse(amountAboveLedgerLimit("100000000000", "YER"))      // exactly the cap
+        assertTrue(amountAboveLedgerLimit("100000000001", "YER"))
+        assertTrue(amountAboveLedgerLimit("10000000000000", "YER"))
+        assertTrue(amountAboveLedgerLimit("99999999999999", "YER"))     // fourteen digits, above it
+        // A billion he named is well inside it, which is why no size refusal may fire on a figure like that.
+        assertFalse(amountAboveLedgerLimit("1000000000", "YER"))
+        assertFalse(amountAboveLedgerLimit("1000000000", "USD"))
+        assertFalse(amountAboveLedgerLimit("10000000000000", "JPY"))    // the cap itself, no decimals
+        assertTrue(amountAboveLedgerLimit("10000000000001", "JPY"))
         // A figure the parser cannot read is not this rule's business.
         assertFalse(amountAboveLedgerLimit("", "YER"))
     }
