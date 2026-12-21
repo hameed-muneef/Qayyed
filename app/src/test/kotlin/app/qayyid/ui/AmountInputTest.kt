@@ -211,4 +211,56 @@ class AmountInputTest {
         assertTrue(refusesPastedAmount("", "1,234.567", "YER"))
         assertFalse(refusesPastedAmount("", "1,234.567", "KWD"))
     }
+
+    /**
+     * The budget fields' rule: what would change the figure he typed is refused and said, a thousands comma in the whole part
+     * is not a change, and nothing he typed is deleted under his eyes (Hameed, 21 Dec 2026).
+     */
+    @Test fun theBudgetFieldRefusesWhatWouldChangeTheNumber() {
+        // A thousands comma in the whole part is presentation: the sanitiser drops it and the display regroups the same digits.
+        assertFalse(refusesBudgetAmountChange("100", "100,", "YER"))
+        assertFalse(refusesBudgetAmountChange("1,000", "1,000,", "YER"))
+        // A dot where the currency has no decimals would have been deleted and the figure read as another number.
+        assertTrue(refusesBudgetAmountChange("100", "100.", "YER"))
+        assertTrue(refusesBudgetAmountChange("100", "100.0", "YER"))
+        // A third decimal in a two-decimal currency would have been dropped without a word.
+        assertTrue(refusesBudgetAmountChange("100.00", "100.001", "USD"))
+        assertFalse(refusesBudgetAmountChange("100.0", "100.01", "USD"))
+        // A comma after the decimal point would have merged the fraction into the whole part.
+        assertTrue(refusesBudgetAmountChange("12.5", "12.5,", "USD"))
+        // A letter or a space would have been deleted under his eyes.
+        assertTrue(refusesBudgetAmountChange("100", "100x", "YER"))
+        assertTrue(refusesBudgetAmountChange("100", "100 ", "YER"))
+        // A digit, an Arabic-Indic digit and a deletion are all fine.
+        assertFalse(refusesBudgetAmountChange("100", "1000", "YER"))
+        assertFalse(refusesBudgetAmountChange("100", "100\u0661", "YER"))
+        assertFalse(refusesBudgetAmountChange("1,000", "100", "YER"))
+        // A paste carrying a decimal point in a currency with none is refused whole rather than read as another figure.
+        assertTrue(refusesBudgetAmountChange("100", "100.000", "YER"))
+        assertFalse(refusesBudgetAmountChange("100", "1,000,000", "YER"))
+    }
+
+    /** The ledger's documented cap, refused at the field instead of only at save (S3a/S3b, 21 Dec 2026). */
+    @Test fun aFigureAboveTheLedgerCapIsRefusedAtTheField() {
+        assertEquals(10_000_000_000_000L, app.qayyid.domain.Ledger.MAX_UNITS)
+        assertFalse(amountAboveLedgerLimit("1000000", "YER"))
+        assertFalse(amountAboveLedgerLimit("10000000000000", "YER"))   // exactly the cap
+        assertTrue(amountAboveLedgerLimit("10000000000001", "YER"))
+        assertTrue(amountAboveLedgerLimit("99999999999999", "YER"))    // fourteen digits, above it
+        // The cap is in minor units, so a two-decimal currency reaches it at a hundredth of the figure.
+        assertFalse(amountAboveLedgerLimit("100000000000", "USD"))
+        assertTrue(amountAboveLedgerLimit("100000000001", "USD"))
+        // A figure the parser cannot read is not this rule's business.
+        assertFalse(amountAboveLedgerLimit("", "YER"))
+    }
+
+    /**
+     * The scaling guard: no currency has four decimals today, and the guard is here so that the day one does, a figure that
+     * would wrap negative is refused instead of saved (Fateh's inventory, 21 Dec 2026).
+     */
+    @Test fun aWholePartThatWouldOverflowWhenScaledIsRefused() {
+        assertEquals(999_999_999_999_999L, parseAmountForExponent("999999999999999", 0))
+        assertNull(parseAmountForExponent("999999999999999", 4))
+        assertEquals(100_000_000_000_000L, parseAmountForExponent("1000000000000", 2))
+    }
 }

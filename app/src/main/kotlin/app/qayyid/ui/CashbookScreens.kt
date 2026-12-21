@@ -325,6 +325,91 @@ internal fun refusesAmountChange(previous: String, raw: String, currency: String
 }
 
 /**
+ * The budget fields' rule, which is the shared one for the two faults that change the number and a laxer one for the
+ * separator: a change that would change the figure he typed is refused and said, and a character the sanitiser would
+ * throw away is refused too, so the field never deletes something he typed under his eyes.
+ *
+ * A thousands comma in the whole part is not a change to the number - the sanitiser drops it and the display regroups
+ * the same digits - so it is accepted; a comma after the decimal point is a change, so it is refused. A dot in a
+ * currency with no decimals and a third decimal in a two-decimal currency are both refused here instead of being
+ * deleted (Hameed, 21 Dec 2026: the budget amount field turned what he typed into a different number and said nothing).
+ */
+internal fun refusesBudgetAmountChange(previous: String, raw: String, currency: String): Boolean {
+    if (raw == previous) return false
+    val exponent = app.qayyid.domain.Currencies.exponent(currency)
+    if (raw.length > previous.length + 1) {
+        // A paste carrying a decimal point in a currency that has none was read as a different number by the sanitiser.
+        if (exponent == 0 && app.qayyid.domain.Digits.toAscii(raw).contains('.')) return true
+        return refusesPastedAmount(previous, raw, currency)
+    }
+    // A deletion is always allowed, and a replacement of the same length is what a selection overwrite looks like.
+    if (raw.length <= previous.length) return false
+    if (overlongFraction(raw, currency)) return true
+    val added = insertedChar(previous, raw) ?: return false
+    if ((added == '.' || added == '\u066B') && exponent == 0) return true
+    if (added == ',' || added == '\u066C') {
+        val afterPoint = raw.substringAfter('.', "")
+        return afterPoint.contains(',') || afterPoint.contains('\u066C')
+    }
+    // Anything else the sanitiser would drop (a letter, a space, a stray mark) is refused rather than silently removed.
+    return sanitizeAmountInput(raw, currency).length <= sanitizeAmountInput(previous, currency).length
+}
+
+/**
+ * True when the figure typed is above the ledger's documented cap, so the field can refuse it there instead of letting
+ * a figure no ledger row may hold be saved into a budget (S3a/S3b, 21 Dec 2026). A figure the parser cannot read is not
+ * this function's business: it returns false and the field's own refusal rule has already dealt with it.
+ */
+internal fun amountAboveLedgerLimit(raw: String, currency: String): Boolean {
+    val minor = parseAmount(raw, currency) ?: return false
+    return minor > app.qayyid.domain.Ledger.MAX_UNITS
+}
+
+/**
+ * The grouped figure, drawn without touching the value: the field keeps exactly what the keyboard typed, so the
+ * keyboard's composing text is never rewritten under it - which is how a real keyboard ends up dropping digits after
+ * the app has inserted a separator it never typed (Hameed, 21 Dec 2026). The separators are a display only, and the
+ * offsets map by counting the characters the grouping keeps, so the caret stays among the same digits.
+ */
+internal class GroupedAmountTransformation(private val currency: String) : androidx.compose.ui.text.input.VisualTransformation {
+    override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
+        val shown = groupAmountInput(sanitizeAmountInput(text.text, currency))
+        return androidx.compose.ui.text.input.TransformedText(
+            androidx.compose.ui.text.AnnotatedString(shown),
+            amountOffsetMapping(text.text, shown),
+        )
+    }
+}
+
+private fun moneyChar(c: Char) = c.isDigit() || c == '.'
+
+/** The offsets between what he typed and the grouped figure drawn over it: both count the same money characters. */
+internal fun amountOffsetMapping(original: String, shown: String): androidx.compose.ui.text.input.OffsetMapping =
+    object : androidx.compose.ui.text.input.OffsetMapping {
+        override fun originalToTransformed(offset: Int): Int {
+            val keep = original.take(offset.coerceIn(0, original.length)).count { moneyChar(it) }
+            var seen = 0
+            var i = 0
+            while (i < shown.length && seen < keep) {
+                if (moneyChar(shown[i])) seen++
+                i++
+            }
+            return i
+        }
+
+        override fun transformedToOriginal(offset: Int): Int {
+            val keep = shown.take(offset.coerceIn(0, shown.length)).count { moneyChar(it) }
+            var seen = 0
+            var i = 0
+            while (i < original.length && seen < keep) {
+                if (moneyChar(original[i])) seen++
+                i++
+            }
+            return i
+        }
+    }
+
+/**
  * Where the caret goes when a form is restored: the offset it was saved with, clamped to the text that came back, or the
  * end of the amount when nothing was saved. A restored field with the caret at zero prepends the next digit instead of
  * appending it, which silently changes the amount.

@@ -800,6 +800,10 @@ private fun BudgetDialog(
     // Where the caret sits in the amount field once the thousands separators are in. Kept beside the text because grouping moves the
     // characters under the caret, and a field that only stores the string jumps it to the end on every keystroke.
     var amountSel by remember { mutableStateOf(TextRange(0)) }
+    // A keystroke that would have changed the number, and a figure above the ledger's cap, are refused here and said under the
+    // field: the field keeps exactly what he typed, and nothing is deleted or rounded under his eyes (Hameed, 21 Dec 2026).
+    var amountRefused by remember { mutableStateOf(false) }
+    var amountTooLarge by remember { mutableStateOf(false) }
     var who by remember { mutableStateOf("") }
     var lines by remember(existing) { mutableStateOf(existing?.lines ?: emptyList()) }
     var bad by remember { mutableStateOf(false) }
@@ -910,23 +914,41 @@ private fun BudgetDialog(
                 // real control below while all it did was scroll, so on a sheet that already fitted it did nothing at all, and in edit mode
                 // it said Add next to a control that said Edit. Two controls with one label on one surface is a lie about which one acts
                 // (owner's audit, 19 Dec 2026). The card's own «إضافة بند» step is where a line is added now.
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_category"))
-                    // The same formatter every other amount field in the app uses (groupedAmountInput): a figure groups with the ASCII
-                    // comma as it is typed, and the parser strips it, so what reaches the budget is the ungrouped amount. A second
-                    // formatter written here would drift from the four fields next door (owner's order, 19 Dec 2026).
-                    OutlinedTextField(
-                        value = TextFieldValue(amount, amountSel),
-                        onValueChange = { v ->
-                            val g = groupedAmountInput(v.text, currency, v.selection.end)
-                            amount = g.text
-                            amountSel = TextRange(g.cursor)
-                        },
-                        label = { Text(S.budgetAmount) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("budget_line_amount"),
-                    )
-                }
+                // The amount gets its own row, under the category, at every font size: sharing a row at weight(1f) gave the figure
+                // about five visible characters at font 2.0 on 320dp, which is the shape of "it will not take 100,000" (Hameed,
+                // 21 Dec 2026). One row each cannot do that at any scale.
+                OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_line_category"))
+                // The value is exactly what the keyboard typed and the grouping is a display only (GroupedAmountTransformation), so the
+                // field never rewrites the text under the keyboard's composing region. What cannot be read as money in this currency is
+                // refused and said, never silently deleted (Hameed, 21 Dec 2026).
+                OutlinedTextField(
+                    value = TextFieldValue(amount, amountSel),
+                    onValueChange = { v ->
+                        when {
+                            refusesBudgetAmountChange(amount, v.text, currency) -> amountRefused = true
+                            amountAboveLedgerLimit(v.text, currency) -> amountTooLarge = true
+                            else -> {
+                                amount = v.text
+                                amountSel = v.selection
+                                amountRefused = false
+                                amountTooLarge = false
+                            }
+                        }
+                    },
+                    visualTransformation = GroupedAmountTransformation(currency),
+                    label = { Text(S.budgetAmount) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("budget_line_amount"),
+                )
+                if (amountRefused) Text(
+                    S.errPasteCurrency, color = LocalTokens.current.rust, fontSize = 12.sp,
+                    modifier = Modifier.fillMaxWidth().testTag("budget_line_amount_refused"),
+                )
+                if (amountTooLarge) Text(
+                    S.budgetAmountAboveLimit(formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, currency)),
+                    color = LocalTokens.current.rust, fontSize = 12.sp,
+                    modifier = Modifier.fillMaxWidth().testTag("budget_line_amount_limit"),
+                )
                 OutlinedTextField(who, { who = it }, label = { Text(S.budgetResponsible) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_line_who"))
                 TextButton(
                     onClick = {
@@ -948,7 +970,8 @@ private fun BudgetDialog(
                             val updated = Budgets.Line(cat, a, who.trim(), if (replacing) lines[at!!].partyId else null)
                             lines = if (replacing) lines.toMutableList().also { it[at!!] = updated } else lines + updated
                             editingLine = null
-                            amount = ""; who = ""
+                            amount = ""; who = ""; amountSel = TextRange(0)
+                            amountRefused = false; amountTooLarge = false
                             lineAdded = true
                             lineReplaced = replacing
                         } else bad = true
@@ -960,7 +983,12 @@ private fun BudgetDialog(
                     if (lineReplaced) S.budgetLineEdited else S.budgetLineAdded,
                     color = LocalTokens.current.teal, fontSize = 12.sp, modifier = Modifier.testTag("budget_line_saved"),
                 )
-                if (bad) Text(S.errAmount, color = LocalTokens.current.rust, fontSize = 12.sp)
+                // A blank category is its own sentence: the amount message on a field he did not touch sends him to the wrong one
+                // (Fateh's inventory, 21 Dec 2026).
+                if (bad) Text(
+                    if (category.isBlank()) S.budgetNeedLineCategory else S.errAmount,
+                    color = LocalTokens.current.rust, fontSize = 12.sp,
+                )
                 if (stagedDuplicate) Text(
                     S.budgetLineDuplicate,
                     color = LocalTokens.current.rust, fontSize = 12.sp,
@@ -1427,6 +1455,9 @@ private fun BudgetAddLinesDialog(
     var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
     var amount by remember { mutableStateOf("") }
     var amountSel by remember { mutableStateOf(TextRange(0)) }
+    // The same two refusals as the editor: what would change the number, and what is above the ledger's cap (21 Dec 2026).
+    var amountRefused by remember { mutableStateOf(false) }
+    var amountTooLarge by remember { mutableStateOf(false) }
     var who by remember { mutableStateOf("") }
     var bad by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
@@ -1449,26 +1480,43 @@ private fun BudgetAddLinesDialog(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The fields come first and the saved rows under them: at large text the row he is typing in has to be the first thing on
                 // the sheet, not the third (audit, 19 Dec 2026).
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("budget_add_line_category"))
-                    OutlinedTextField(
-                        value = TextFieldValue(amount, amountSel),
-                        onValueChange = { v ->
-                            val g = groupedAmountInput(v.text, budget.currency, v.selection.end)
-                            amount = g.text
-                            amountSel = TextRange(g.cursor)
-                        },
-                        label = { Text(S.budgetAmount) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("budget_add_line_amount"),
-                    )
-                }
+                // One row each, like the editor: the amount keeps its whole figure visible at any font scale (21 Dec 2026).
+                OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("budget_add_line_category"))
+                OutlinedTextField(
+                    value = TextFieldValue(amount, amountSel),
+                    onValueChange = { v ->
+                        when {
+                            refusesBudgetAmountChange(amount, v.text, budget.currency) -> amountRefused = true
+                            amountAboveLedgerLimit(v.text, budget.currency) -> amountTooLarge = true
+                            else -> {
+                                amount = v.text
+                                amountSel = v.selection
+                                amountRefused = false
+                                amountTooLarge = false
+                            }
+                        }
+                    },
+                    visualTransformation = GroupedAmountTransformation(budget.currency),
+                    label = { Text(S.budgetAmount) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("budget_add_line_amount"),
+                )
+                if (amountRefused) Text(
+                    S.errPasteCurrency, color = t.rust, fontSize = 12.sp,
+                    modifier = Modifier.fillMaxWidth().testTag("budget_add_line_amount_refused"),
+                )
+                if (amountTooLarge) Text(
+                    S.budgetAmountAboveLimit(formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, budget.currency)),
+                    color = t.rust, fontSize = 12.sp,
+                    modifier = Modifier.fillMaxWidth().testTag("budget_add_line_amount_limit"),
+                )
                 OutlinedTextField(who, { who = it }, label = { Text(S.budgetResponsible) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("budget_add_line_who"))
                 if (bad) Text(
                     if (saveOutcome == app.qayyid.data.BUDGET_UNREADABLE) S.budgetsUnreadableSave
                     else if (saveOutcome == app.qayyid.data.BUDGET_WRITE_FAILED) S.budgetSaveFailed
+                    else if (category.isBlank()) S.budgetNeedLineCategory
                     else S.errAmount,
                     color = t.rust, fontSize = 12.sp,
                     modifier = Modifier.testTag("budget_add_line_bad"))
@@ -1502,6 +1550,7 @@ private fun BudgetAddLinesDialog(
                             // Every field clears, the category too: a leftover category would let the next amount land on a category he did
                             // not choose in this entry (audit, 19 Dec 2026). The step stays open for the next line.
                             category = ""; amount = ""; amountSel = TextRange(0); who = ""; bad = false; saved = true
+                            amountRefused = false; amountTooLarge = false
                         } else {
                             bad = true; saved = false
                         }

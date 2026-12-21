@@ -1074,6 +1074,12 @@ object S {
     const val budgetLines = "البنود"
     const val budgetCategory = "التصنيف"
     const val budgetAmount = "المبلغ"
+    /**
+     * Composed by the agent (21 Dec 2026) and reported for rewording: a figure above the ledger's documented cap, with the cap
+     * written in his own currency instead of as a number of minor units. Replaces «المبلغ كبير» in the budget amount fields,
+     * which named nothing he could act on.
+     */
+    fun budgetAmountAboveLimit(limit: String) = "أقصى مبلغ يقبله الدفتر هو $limit، وهذا أكبر منه."
     const val budgetResponsible = "المسؤول (اختياري)"
     const val budgetAddLine = "إضافة بند"
     const val budgetEditLine = "تعديل البند"

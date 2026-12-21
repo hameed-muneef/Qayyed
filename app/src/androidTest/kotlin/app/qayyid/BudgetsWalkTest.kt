@@ -2159,4 +2159,167 @@ class BudgetsWalkTest {
         check(!hasSafe("budget_over_income_" + id)) { "the card warns about a plan that is under the income" }
     }
 
+    /**
+     * A hundred thousand, the figure he could not enter: typed into a budget amount and into a line, saved, restarted, and read back
+     * at the size he typed, with the card's and the drill's arithmetic still right at that size (Hameed, 21 Dec 2026).
+     */
+    @Test fun aHundredThousandIsSavedInABudgetAndALineAndComesBackWhole() {
+        deviceShape("hundred-thousand")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val scale = Currencies.scale(Currencies.exponent(currency))
+        val typedMinor = 100_000L * scale
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        rule.expectTextContains("budget_line_amount", "100,000", "a hundred thousand is not drawn as 100,000 while it is typed")
+        click("budget_line_add")
+        settle()
+        rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_" + catA) }.getOrDefault(false) }
+        clearAndType("budget_line_category", catB)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        rule.expectTextContains("budget_line_amount", "100,000", "the second line's hundred thousand is not drawn as 100,000")
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        val spent = spendA1 + spendA2 + spendB
+        val planned = typedMinor * 2
+        rule.expectTextIs("budget_spent_" + id, formatMoney(spent, currency) + " / " + formatMoney(planned, currency),
+            "the card's spent-of-planned figure at a hundred thousand a line")
+        rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(planned - spent, currency),
+            "the card's remaining figure at a hundred thousand a line")
+        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spendA1 + spendA2, currency) + " / " + formatMoney(typedMinor, currency),
+            "the first line's own figure at a hundred thousand", unmerged = true)
+        // Reopened: the figure is the file's, not the dialog's memory.
+        relaunchAndReachTheScreen()
+        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spendA1 + spendA2, currency) + " / " + formatMoney(typedMinor, currency),
+            "the first line's figure after a restart", unmerged = true)
+        rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(planned - spent, currency),
+            "the card's remaining figure after a restart")
+        // The drill behind the line still adds up beside a figure that size.
+        tapUnmerged("budget_line_" + id + "_" + catA)
+        waitTag("budget_drill")
+        settle()
+        val shown = textsUnder("budget_drill")
+        check(shown.any { it == plain(S.budgetDrillTotal + " " + formatMoney(spendA1 + spendA2, currency)) }) {
+            "the drill's total is not " + formatMoney(spendA1 + spendA2, currency) + " beside a hundred-thousand line; it shows " + shown
+        }
+        shot("hundred_thousand_drill")
+        click("budget_drill_close")
+        settle()
+    }
+
+    /**
+     * The field refuses a figure it cannot hold in this currency instead of turning it into a different one: a dot where there are
+     * no decimals, a third decimal in a two-decimal currency, and a paste of either. A thousands comma he types himself is not
+     * refused, because it is not a change to the number (Hameed, 21 Dec 2026).
+     */
+    @Test fun theBudgetAmountFieldRefusesWhatWouldChangeTheNumberHeTyped() {
+        deviceShape("refusal")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        val noDecimals = Currencies.exponent(currency) == 0
+        relaunch()
+        walkToBudgets()
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        val refused = if (noDecimals) "100.5" else "100.555"
+        val silentRewrite = if (noDecimals) "1,005" else "100.55"
+        type("budget_line_amount", refused)
+        settle()
+        rule.expectTagShown("budget_line_amount_refused", "a figure this currency cannot hold was accepted, so the field reads a number he did not type")
+        check(rule.onAllNodesWithText(silentRewrite).fetchSemanticsNodes().isEmpty()) {
+            "the field turned \"" + refused + "\" into \"" + silentRewrite + "\", which is the silent rewrite this case exists for"
+        }
+        // A thousands comma in the whole part is regrouping, not a refusal.
+        clearAndType("budget_line_amount", "100,000")
+        settle()
+        rule.expectTextContains("budget_line_amount", "100,000", "a thousands comma he typed himself was refused instead of regrouped")
+        rule.expectTagGone("budget_line_amount_refused", "the refusal sentence stayed after a figure that is fine")
+    }
+
+    /**
+     * Arabic-Indic digits, the Arabic thousands mark, and a plain seven-digit figure all reach the same money (Hameed, 21 Dec 2026).
+     */
+    @Test fun theBudgetAmountFieldTakesArabicIndicDigitsAndAPlainFigure() {
+        deviceShape("digits")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "\u0661\u0660\u0660\u0660\u0660\u0660")
+        settle()
+        rule.expectTextContains("budget_line_amount", "100,000", "Arabic-Indic digits are not read as the same figure")
+        clearAndType("budget_line_amount", "\u0661\u0660\u0660\u066C\u0660\u0660\u0660")
+        settle()
+        rule.expectTextContains("budget_line_amount", "100,000", "the Arabic thousands mark is not regrouped to the same figure")
+        clearAndType("budget_line_amount", "1000000")
+        settle()
+        rule.expectTextContains("budget_line_amount", "1,000,000", "a plain seven-digit figure is not drawn grouped")
+        click("budget_line_add")
+        settle()
+        rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_" + catA) }.getOrDefault(false) }
+    }
+
+    /**
+     * A figure above the ledger's cap is refused at the field, and the sentence names the limit in his own currency instead of saying
+     * «المبلغ كبير» (S3a/S3b, 21 Dec 2026).
+     */
+    @Test fun aFigureAboveTheLedgerCapIsRefusedAtTheFieldWithTheLimitNamed() {
+        deviceShape("cap")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val scale = Currencies.scale(Currencies.exponent(currency))
+        val capMajor = app.qayyid.domain.Ledger.MAX_UNITS / scale
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", (capMajor * 10).toString())
+        settle()
+        rule.expectTagShown("budget_line_amount_limit", "a figure no ledger row may hold was accepted into a budget field")
+        rule.expectTextContains("budget_line_amount_limit", formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, currency),
+            "the refusal does not name the limit in his own currency")
+        // Exactly the cap is not above the cap.
+        clearAndType("budget_line_amount", capMajor.toString())
+        settle()
+        rule.expectTagGone("budget_line_amount_limit", "the cap's own figure was refused as above the cap")
+    }
+
+    /**
+     * The amount field shows its whole figure at font scale 2.0 on a 320dp screen: it has a row of its own instead of half a row beside
+     * the category, which gave about five visible characters (Hameed, 21 Dec 2026).
+     */
+    @Test fun theBudgetAmountFieldShowsItsWholeFigureAtDoubleTheFontSize() {
+        deviceShape("double-font")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        rule.expectTagShown("budget_line_amount", "at font scale 2.0 the amount field is not on the glass")
+        rule.expectTextContains("budget_line_amount", "100,000", "at font scale 2.0 the amount field does not hold the whole figure")
+        shot("budget_amount_at_2_0")
+    }
 }

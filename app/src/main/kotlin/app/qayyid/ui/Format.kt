@@ -237,7 +237,15 @@ internal fun validThousands(whole: String): Boolean {
  * A third decimal typed in a two-decimal currency is refused here rather than truncated, so a typed fils can never be
  * saved as a hundredth.
  */
-fun parseAmount(text: String, currency: String): Long? {
+fun parseAmount(text: String, currency: String): Long? =
+    parseAmountForExponent(text, app.qayyid.domain.Currencies.exponent(currency))
+
+/**
+ * The same rule for a caller that holds the exponent rather than the currency. It is also the seam that lets the overflow
+ * guard at the end be held by a case: no currency has an exponent of four today, and the guard is there so that the day one
+ * does, a figure that would wrap negative is refused instead of saved (Fateh's inventory, 21 Dec 2026).
+ */
+internal fun parseAmountForExponent(text: String, exponent: Int): Long? {
     // An Arabic keyboard types U+066B (٫) for the decimal mark, not ".", and U+066C (٬) between thousands. Without this the whole text
     // reached toLongOrNull as one part and "١٢٫٥٠" was refused as unreadable. Both thousands marks are dropped here: the amount field
     // groups with the ASCII comma as it is typed (groupedAmountInput), so a figure the field shows has to read back as itself, and a
@@ -257,7 +265,6 @@ fun parseAmount(text: String, currency: String): Long? {
     if (parts.size > 2) return null
     val whole = parts[0].ifEmpty { "0" }
     if (whole.length > 15) return null
-    val exponent = app.qayyid.domain.Currencies.exponent(currency)
     val typed = parts.getOrElse(1) { "" }
     // More decimals than the currency has is a refusal, not a silent cut: the caller shows "not a valid amount".
     if (typed.length > exponent) return null
@@ -268,5 +275,9 @@ fun parseAmount(text: String, currency: String): Long? {
     // stripped above with the Arabic thousands mark.
     val w = whole.toLongOrNull() ?: return null
     val f = if (exponent == 0) 0L else (frac.toLongOrNull() ?: return null)
-    return w * app.qayyid.domain.Currencies.scale(exponent) + f
+    val scale = app.qayyid.domain.Currencies.scale(exponent)
+    // A whole part that would overflow the Long once scaled is refused rather than wrapped: an exponent-4 currency
+    // (Currencies.MAX_EXPONENT allows one) would otherwise turn a large figure negative without a word.
+    if (w > Long.MAX_VALUE / scale) return null
+    return w * scale + f
 }
