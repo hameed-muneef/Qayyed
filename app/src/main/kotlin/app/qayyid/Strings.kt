@@ -1081,6 +1081,17 @@ object S {
     const val budgetLineUpdated = "تم تعديل البند"
     const val budgetRemaining = "الباقي"
     const val budgetOver = "تجاوز"
+    /** Composed by the agent, for Hameed to reword: the three figures a budget is planned against, in the card's own words. */
+    const val budgetIncomeOfPeriod = "مدخول الفترة"
+    const val budgetPlanned = "المخطط"
+    const val budgetIncomeLeft = "المتبقي من المدخول"
+    /**
+     * Composed by the agent, for Hameed to reword: the plan is above the period's income. A warning, not a gate - income is often recorded
+     * late, so a plan that looks too large today can be right once this week's collections are typed in.
+     * The dialect variant, if he prefers his own voice: «المخطط أكبر من مدخول الفترة بـ X. تقدر تحفظ؛ المدخول قد يكون ما انسجّل بعد.»
+     */
+    fun budgetOverIncome(amount: String) =
+        "المخطط يتجاوز مدخول هذه الفترة بمقدار " + amount + ". الحفظ مسموح، وقد يكون المدخول لم يُسجَّل بعد."
     const val budgetStateOver = "تجاوزت الميزانية"
     const val budgetStateAhead = "الإنفاق أسرع من الفترة"
     const val budgetStateOnPace = "الإنفاق داخل الفترة"

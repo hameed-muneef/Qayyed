@@ -2021,4 +2021,67 @@ class BudgetsWalkTest {
         }
     }
 
+    /**
+     * The card carries the period's income, the total planned and what is left of the income - and the dialog warns above the income
+     * without blocking the save.
+     *
+     * His own example, with the arithmetic computed from the fixture rather than typed into an assertion: an income of ten thousand
+     * against four planned lines of one thousand. The four lines are four different categories because the dialog refuses two lines on
+     * one category, which is its own rule and not something this case may work around.
+     */
+    @Test fun theCardShowsTheIncomeThePlanAndWhatIsLeftAndTheDialogOnlyWarns() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val qApp = ctx as QayyidApp
+        val currency = qApp.store().snapshot().activeCurrencies().first()
+        val cats = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE)
+        check(cats.size >= 4) { "the personal cashbook offers " + cats.size + " expense categories, and this case needs four" }
+        var unit = 1L
+        repeat(Currencies.exponent(currency)) { unit *= 10 }
+        val lineMinor = 1_000L * unit
+        val incomeMinor = 10_000L * unit
+        val incomeCat = qApp.cashbook.snapshot().categoriesFor(CashKind.INCOME).first()
+        qApp.cashbook.addEntry(CashKind.INCOME, incomeCat, currency, incomeMinor, today, "دخل الشهر")
+        check(qApp.cashbook.snapshot().entries.any { it.kind == CashKind.INCOME && it.amountMinor == incomeMinor }) {
+            "the income row did not land, so the figures below would be measured against nothing"
+        }
+        relaunchAndReachTheScreen()
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", "ميزانية الدخل")
+        for (cat in cats.take(4)) {
+            clearAndType("budget_line_category", cat)
+            clearAndType("budget_line_amount", major(lineMinor, currency))
+            click("budget_line_add")
+            settle()
+        }
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        fun text(tag: String) = textsUnder(tag).joinToString(" ")
+        // The three figures, from the fixture's own numbers: 10,000 income, four lines of 1,000, 6,000 left of the income.
+        val plannedMinor = 4L * lineMinor
+        check(text("budget_income_" + id).contains(app.qayyid.ui.formatMoney(incomeMinor, currency))) {
+            "the card's income is not " + app.qayyid.ui.formatMoney(incomeMinor, currency) + ": " + text("budget_income_" + id)
+        }
+        check(text("budget_planned_" + id).contains(app.qayyid.ui.formatMoney(plannedMinor, currency))) {
+            "the card's planned total is not " + app.qayyid.ui.formatMoney(plannedMinor, currency) + ": " + text("budget_planned_" + id)
+        }
+        check(text("budget_income_left_" + id).contains(app.qayyid.ui.formatMoney(incomeMinor - plannedMinor, currency))) {
+            "the card's remainder is not " + app.qayyid.ui.formatMoney(incomeMinor - plannedMinor, currency) + ": " + text("budget_income_left_" + id)
+        }
+        check(!hasSafe("budget_over_income_" + id)) { "the card warns about a plan that is under the income" }
+        // And above the income: a warning in the dialog, and the save still live - warn, not block.
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", cats[0])
+        clearAndType("budget_line_amount", major(incomeMinor + lineMinor, currency))
+        settle()
+        rule.scrollToTag("budget_dialog_over_income", "the dialog does not warn when the plan is above the period's income")
+        rule.expectTextContains("budget_dialog_planned", app.qayyid.ui.formatMoney(incomeMinor + lineMinor, currency),
+            "the dialog's planned figure is not what was typed")
+        rule.expectTagShown("budget_save", "the save button is gone when the plan is above the income; the decision was to warn, not to block")
+    }
+
 }

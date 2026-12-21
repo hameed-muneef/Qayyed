@@ -58,6 +58,7 @@ import app.qayyid.data.CashKind
 import app.qayyid.data.ShareStatement
 import app.qayyid.data.StatementFile
 import app.qayyid.data.StatementSave
+import app.qayyid.data.incomeInPeriod
 import app.qayyid.data.itemsInCategory
 import app.qayyid.data.spentInCategory
 import app.qayyid.domain.Budgets
@@ -297,6 +298,7 @@ fun BudgetsScreen(
             today = today,
             categories = categories,
             currencies = currencies,
+            items = items,
             existing = null,
             hasSpending = false,
             saveOutcome = saveOutcome,
@@ -321,6 +323,7 @@ fun BudgetsScreen(
             today = today,
             categories = categories,
             currencies = currencies,
+            items = items,
             existing = b,
             hasSpending = spentForLock > 0,
             saveOutcome = saveOutcome,
@@ -462,6 +465,9 @@ private fun BudgetCard(
                 b.period.contains(it.dateIso) && it.category !in cats
         }.sumOf { it.amountMinor }
     }
+    // What the plan is measured against, from the same rows the spending side reads: the income recorded in this budget's own currency
+    // inside its own period. No conversion, and nothing from another book - the list handed to this screen is the book he is standing in.
+    val incomeMinor = remember(b, items) { incomeInPeriod(items, b.currency, b.period) }
     Card {
         Column(Modifier.fillMaxWidth().testTag("budget_card_" + b.id), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             // Row 1: Full-width budget title + date range (+ remaining days when active) + subtle currency badge
@@ -579,6 +585,38 @@ private fun BudgetCard(
             }
             // Where the figure comes from, in one line: a budget holds no money of its own, so the spend is the cashbox's.
             Text(S.budgetSpendFromCashbook, color = t.textSecondary, fontSize = 11.5.sp, modifier = Modifier.testTag("budget_spend_source_" + b.id))
+            // The three figures the plan is judged by, on the card itself: the period's income, the total planned, and what is left of the
+            // income once everything planned is set aside. The last one is income - planned and not Progress.remainingMinor, which is
+            // planned - spent: they answer different questions and a card that showed one under the other's label would be a wrong number
+            // (21 Dec 2026).
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (fig in listOf(
+                    Triple(S.budgetIncomeOfPeriod, incomeMinor, "budget_income_"),
+                    Triple(S.budgetPlanned, p.budgetedMinor, "budget_planned_"),
+                    Triple(S.budgetIncomeLeft, incomeMinor - p.budgetedMinor, "budget_income_left_"),
+                )) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(fig.first, color = t.textSecondary, fontSize = 10.5.sp, maxLines = 1)
+                        Text(
+                            formatMoney(fig.second, b.currency),
+                            color = if (fig.third == "budget_income_left_" && fig.second < 0L) t.rust else t.text,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.testTag(fig.third + b.id),
+                        )
+                    }
+                }
+            }
+            // A plan above the income is said plainly and changes nothing: the save path, the lines and the money are exactly what they
+            // were. Income is recorded late in this app - a collection carries the date he types - so refusing the plan would refuse one
+            // that is right (main's decision, 21 Dec 2026; the domain keeps reporting facts, Budgets.kt:21-22).
+            if (p.budgetedMinor > incomeMinor) Text(
+                S.budgetOverIncome(formatMoney(p.budgetedMinor - incomeMinor, b.currency)),
+                color = t.rust,
+                fontSize = 11.5.sp,
+                modifier = Modifier.testTag("budget_over_income_" + b.id),
+            )
             // Daily safe allowance when the period is active and budget still has money remaining
             if (daysLeft > 0 && p.remainingMinor > 0L) {
                 Surface(
@@ -740,6 +778,8 @@ private fun BudgetDialog(
     today: String,
     categories: List<String>,
     currencies: List<String>,
+    /** The book's cashbook rows, the same list the card measures against: the income side of the plan is read from it, here and on the card. */
+    items: List<CashItem>,
     /** The budget being changed, or null when this is a new one. One dialog for both, so a save is written in one place. */
     existing: Budgets.Budget?,
     /** True once spending has been counted against the saved budget: its currency is then shown and locked, with the reason under it. */
@@ -973,6 +1013,38 @@ private fun BudgetDialog(
                     }
                 }
 
+            }
+            // The plan against the period's income, while he is planning it: the staged line counts because save commits it, so a sheet
+            // that looks complete is measured as it will be saved. A warning under it, never a gate - the button above stays live.
+            if (period != null) {
+                val dt = LocalTokens.current
+                val plannedMinor = withStagedLine(lines).sumOf { it.budgetedMinor }
+                val incomeMinor = incomeInPeriod(items, currency, period)
+                Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            S.budgetIncomeOfPeriod + " " + formatMoney(incomeMinor, currency),
+                            color = dt.textSecondary, fontSize = 11.5.sp,
+                            modifier = Modifier.testTag("budget_dialog_income"),
+                        )
+                        Text(
+                            S.budgetPlanned + " " + formatMoney(plannedMinor, currency),
+                            color = dt.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("budget_dialog_planned"),
+                        )
+                    }
+                    Text(
+                        S.budgetIncomeLeft + " " + formatMoney(incomeMinor - plannedMinor, currency),
+                        color = if (plannedMinor > incomeMinor) dt.rust else dt.teal,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.testTag("budget_dialog_income_left"),
+                    )
+                    if (plannedMinor > incomeMinor) Text(
+                        S.budgetOverIncome(formatMoney(plannedMinor - incomeMinor, currency)),
+                        color = dt.rust, fontSize = 11.5.sp,
+                        modifier = Modifier.testTag("budget_dialog_over_income"),
+                    )
+                }
             }
         },
         confirmButton = {
