@@ -2219,6 +2219,67 @@ class BudgetsWalkTest {
     }
 
     /**
+     * A billion, the figure he named: «خليها يقبل اي رقم اكتبه حتى مليون حتى مليار» (Hameed, 21 Dec 2026). Nothing in the field
+     * refuses a long but valid figure - only the ledger's own cap does, and at two decimals a billion is a hundredth of it.
+     */
+    @Test fun aBillionIsSavedInABudgetAndALineAndComesBackWhole() {
+        deviceShape("billion")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val scale = Currencies.scale(Currencies.exponent(currency))
+        val typedMinor = 1_000_000_000L * scale
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "1000000000")
+        settle()
+        // A long figure he typed correctly is never refused: no refusal sentence, and the whole figure is drawn.
+        rule.expectTagGone("budget_line_amount_refused", "a billion was refused as malformed")
+        rule.expectTagGone("budget_line_amount_limit", "a billion was refused as above the ledger's cap")
+        rule.expectTextContains("budget_line_amount", "1,000,000,000", "a billion is not drawn whole while it is typed")
+        click("budget_line_add")
+        settle()
+        rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_" + catA) }.getOrDefault(false) }
+        clearAndType("budget_line_category", catB)
+        clearAndType("budget_line_amount", "1000000000")
+        settle()
+        rule.expectTextContains("budget_line_amount", "1,000,000,000", "the second line's billion is not drawn whole")
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        val spent = spendA1 + spendA2 + spendB
+        val planned = typedMinor * 2
+        rule.expectTextIs("budget_spent_" + id, formatMoney(spent, currency) + " / " + formatMoney(planned, currency),
+            "the card's spent-of-planned figure at a billion a line")
+        rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(planned - spent, currency),
+            "the card's remaining figure at a billion a line")
+        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spendA1 + spendA2, currency) + " / " + formatMoney(typedMinor, currency),
+            "the first line's own figure at a billion", unmerged = true)
+        // Reopened: the figure is the file's, not the dialog's memory.
+        relaunchAndReachTheScreen()
+        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spendA1 + spendA2, currency) + " / " + formatMoney(typedMinor, currency),
+            "the first line's figure at a billion after a restart", unmerged = true)
+        rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(planned - spent, currency),
+            "the card's remaining figure at a billion after a restart")
+        tapUnmerged("budget_line_" + id + "_" + catA)
+        waitTag("budget_drill")
+        settle()
+        val shown = textsUnder("budget_drill")
+        check(shown.any { it == plain(S.budgetDrillTotal + " " + formatMoney(spendA1 + spendA2, currency)) }) {
+            "the drill's total is not " + formatMoney(spendA1 + spendA2, currency) + " beside a billion-sized line; it shows " + shown
+        }
+        shot("billion_drill")
+        click("budget_drill_close")
+        settle()
+    }
+
+    /**
      * The field refuses a figure it cannot hold in this currency instead of turning it into a different one: a dot where there are
      * no decimals, a third decimal in a two-decimal currency, and a paste of either. A thousands comma he types himself is not
      * refused, because it is not a change to the number (Hameed, 21 Dec 2026).
