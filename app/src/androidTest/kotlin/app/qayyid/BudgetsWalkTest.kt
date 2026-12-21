@@ -2069,14 +2069,16 @@ class BudgetsWalkTest {
         fun text(tag: String) = textsUnder(tag).joinToString(" ")
         // The three figures, from the fixture's own numbers: 10,000 income, four lines of 1,000, 6,000 left of the income.
         val plannedMinor = 4L * lineMinor
-        check(text("budget_income_" + id).contains(app.qayyid.ui.formatMoney(incomeMinor, currency))) {
-            "the card's income is not " + app.qayyid.ui.formatMoney(incomeMinor, currency) + ": " + text("budget_income_" + id)
+        // Compared as it is drawn: the card wraps each figure in the bidi isolate marks, and the semantics text of the node does
+        // not carry them, so both sides go through plain() rather than the case demanding marks the screen never shows.
+        check(plain(text("budget_income_" + id)).contains(plain(app.qayyid.ui.formatMoney(incomeMinor, currency)))) {
+            "the card's income is not " + plain(app.qayyid.ui.formatMoney(incomeMinor, currency)) + ": " + plain(text("budget_income_" + id))
         }
-        check(text("budget_planned_" + id).contains(app.qayyid.ui.formatMoney(plannedMinor, currency))) {
-            "the card's planned total is not " + app.qayyid.ui.formatMoney(plannedMinor, currency) + ": " + text("budget_planned_" + id)
+        check(plain(text("budget_planned_" + id)).contains(plain(app.qayyid.ui.formatMoney(plannedMinor, currency)))) {
+            "the card's planned total is not " + plain(app.qayyid.ui.formatMoney(plannedMinor, currency)) + ": " + plain(text("budget_planned_" + id))
         }
-        check(text("budget_income_left_" + id).contains(app.qayyid.ui.formatMoney(incomeMinor - plannedMinor, currency))) {
-            "the card's remainder is not " + app.qayyid.ui.formatMoney(incomeMinor - plannedMinor, currency) + ": " + text("budget_income_left_" + id)
+        check(plain(text("budget_income_left_" + id)).contains(plain(app.qayyid.ui.formatMoney(incomeMinor - plannedMinor, currency)))) {
+            "the card's remainder is not " + plain(app.qayyid.ui.formatMoney(incomeMinor - plannedMinor, currency)) + ": " + plain(text("budget_income_left_" + id))
         }
         check(!hasSafe("budget_over_income_" + id)) { "the card warns about a plan that is under the income" }
         // And above the income: a warning in the dialog, and the save still live - warn, not block.

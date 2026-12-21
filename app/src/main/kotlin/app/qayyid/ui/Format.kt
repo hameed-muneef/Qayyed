@@ -278,6 +278,8 @@ internal fun parseAmountForExponent(text: String, exponent: Int): Long? {
     val scale = app.qayyid.domain.Currencies.scale(exponent)
     // A whole part that would overflow the Long once scaled is refused rather than wrapped: an exponent-4 currency
     // (Currencies.MAX_EXPONENT allows one) would otherwise turn a large figure negative without a word.
-    if (w > Long.MAX_VALUE / scale) return null
+    // The guard has to hold for the sum, not only for the product: at w == Long.MAX_VALUE / scale a nonzero fraction still
+    // wraps the addition, and a guard with a hole in it is worse than none because the next person trusts it.
+    if (w > (Long.MAX_VALUE - f) / scale) return null
     return w * scale + f
 }

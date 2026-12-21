@@ -611,7 +611,10 @@ private fun BudgetCard(
             // A plan above the income is said plainly and changes nothing: the save path, the lines and the money are exactly what they
             // were. Income is recorded late in this app - a collection carries the date he types - so refusing the plan would refuse one
             // that is right (main's decision, 21 Dec 2026; the domain keeps reporting facts, Budgets.kt:21-22).
-            if (p.budgetedMinor > incomeMinor) Text(
+            // A period with no income recorded yet is not a period whose plan exceeds its income: on the first day of any week or
+            // month incomeMinor is 0 and every budget would warn, which is the noise this feature's own note argues against. No
+            // income, no warning; the three figures still show (audit, 22 Dec 2026).
+            if (incomeMinor > 0L && p.budgetedMinor > incomeMinor) Text(
                 S.budgetOverIncome(formatMoney(p.budgetedMinor - incomeMinor, b.currency)),
                 color = t.rust,
                 fontSize = 11.5.sp,
