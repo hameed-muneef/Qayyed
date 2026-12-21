@@ -132,6 +132,13 @@ class BudgetsWalkTest {
     private fun clearAndType(tag: String, text: String) { waitTag(tag); rule.clearTag(tag, "budgets"); rule.typeTag(tag, text, "budgets"); settle() }
 
     /** Every test tag in the subtree, unmerged: the budget's own id is minted by the app, so the tags are how it is found. */
+    /** The system Back key, then idle: what a person presses, not the app's own arrow. */
+    private fun pressBack() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+            .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        settle(); Thread.sleep(400); settle()
+    }
+
     private fun tagsUnder(tag: String): List<String> {
         val out = mutableListOf<String>()
         fun walk(node: SemanticsNode) {
@@ -2082,6 +2089,74 @@ class BudgetsWalkTest {
         rule.expectTextContains("budget_dialog_planned", app.qayyid.ui.formatMoney(incomeMinor + lineMinor, currency),
             "the dialog's planned figure is not what was typed")
         rule.expectTagShown("budget_save", "the save button is gone when the plan is above the income; the decision was to warn, not to block")
+    }
+
+    /**
+     * Income typed into the cashbook's own form is the income the budget card measures against, with nothing in between.
+     *
+     * The linkage Hameed keeps naming: money entered in one place shows in the other without anyone remembering to make it. Nothing here
+     * writes the cashbook through its store - the amount is typed into the form a person uses, saved with its own button, and the card is
+     * then read on the glass. The book starts with no income and no budget, and the case checks both premises before it types anything.
+     */
+    @Test fun incomeTypedInTheCashbookIsTheIncomeTheBudgetCardShows() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val qApp = ctx as QayyidApp
+        val currency = qApp.store().snapshot().activeCurrencies().first()
+        var unit = 1L
+        repeat(Currencies.exponent(currency)) { unit *= 10 }
+        val lineMinor = 1_000L * unit
+        val incomeMinor = 10_000L * unit
+        check(qApp.cashbook.snapshot().entries.none { it.kind == CashKind.INCOME }) {
+            "the book already holds income rows before this case typed any, so the figure below would not be the typed one"
+        }
+        relaunchAndReachTheScreen()
+        // The income, typed through the cashbook's own form: More -> cashbook -> «دخل» -> the amount -> its own save button.
+        click("tab_4")
+        waitTag("menu_cashbook")
+        click("menu_cashbook")
+        rule.waitUntil(20_000) { hasSafe("cashbook_add_income") }
+        settle()
+        click("cashbook_add_income")
+        waitTag("cash_amount_input")
+        settle()
+        clearAndType("cash_amount_input", major(incomeMinor, currency))
+        click("save_cash_entry")
+        // The row is what proves the money landed; the form closing is not.
+        rule.waitUntil(20_000) {
+            runCatching { qApp.cashbook.snapshot().entries.any { it.kind == CashKind.INCOME && it.amountMinor == incomeMinor } }.getOrDefault(false)
+        }
+        settle()
+        pressBack()
+        waitTag("menu_budgets")
+        click("menu_budgets")
+        waitTag("budgets_screen")
+        settle()
+        // A budget with one line, made in its own dialog, and then the card's income is the amount typed above.
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", "ميزانية الدخل")
+        clearAndType("budget_line_amount", major(lineMinor, currency))
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        val shownIncome = textsUnder("budget_income_" + id).joinToString(" ")
+        check(shownIncome.contains(app.qayyid.ui.formatMoney(incomeMinor, currency))) {
+            "the card's income is not the " + app.qayyid.ui.formatMoney(incomeMinor, currency) + " typed into the cashbook form: " + shownIncome
+        }
+        // And the other two figures follow from it, so the card is one set of numbers and not an income line bolted on.
+        val shownPlanned = textsUnder("budget_planned_" + id).joinToString(" ")
+        check(shownPlanned.contains(app.qayyid.ui.formatMoney(lineMinor, currency))) {
+            "the card's planned total is not the line just added: " + shownPlanned
+        }
+        val shownLeft = textsUnder("budget_income_left_" + id).joinToString(" ")
+        check(shownLeft.contains(app.qayyid.ui.formatMoney(incomeMinor - lineMinor, currency))) {
+            "the card's remainder is not the typed income less the line: " + shownLeft
+        }
+        check(!hasSafe("budget_over_income_" + id)) { "the card warns about a plan that is under the income" }
     }
 
 }
