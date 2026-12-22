@@ -54,7 +54,11 @@ object BudgetAlerts {
         if ((book.load() ?: emptyList()).isEmpty()) return 0
         val today = LocalClock.today().toString()
         val memory = BudgetWarningMemory(app, mode)
-        val due = book.due(today, memory.load())
+        val run = book.due(today, memory.load())
+        // Re-armed before anything is posted: a line that fell back below its threshold is forgotten, so its next crossing is said
+        // again. Forgetting is not "marking said", so the rule that a refused notification marks nothing is untouched (S7, 22 Dec 2026).
+        for ((k, level) in run.levels) if (level == BudgetWarnings.Level.NONE) memory.forget(k)
+        val due = run.due
         if (due.isEmpty()) return 0
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, S.budgetAlertChannel, NotificationManager.IMPORTANCE_DEFAULT))

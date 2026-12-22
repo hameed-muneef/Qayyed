@@ -74,16 +74,16 @@ class ShopBudgetBookTest {
             shopRows = listOf(row("s1", 85000L, "2026-12-03", "طعام")),
             personalRows = listOf(row("p1", 16000L, "2026-12-05", "طعام")),
         )
-        val shopDue = shop.due(today, emptyMap())
-        val personalDue = personal.due(today, emptyMap())
+        val shopDue = shop.due(today, emptyMap()).due
+        val personalDue = personal.due(today, emptyMap()).due
         assertEquals(listOf(BudgetWarnings.Level.EIGHTY), shopDue.map { it.level })
         assertEquals(listOf(BudgetWarnings.Level.EIGHTY), personalDue.map { it.level })
         assertEquals(85000L, shopDue.single().spentMinor)
         assertEquals(16000L, personalDue.single().spentMinor)
         // What the shop has already said has no say over the personal book: each book carries its own memory, keyed by its own budget.
         val shopSaid = mapOf(BudgetWarnings.key("s1", "طعام", december) to BudgetWarnings.Level.EIGHTY)
-        assertEquals(0, shop.due(today, shopSaid).size)
-        assertEquals(1, personal.due(today, shopSaid).size)
+        assertEquals(0, shop.due(today, shopSaid).due.size)
+        assertEquals(1, personal.due(today, shopSaid).due.size)
     }
 
     @Test fun aReplacedBookCanLeaveNoBudgetBehind() {
@@ -93,7 +93,7 @@ class ShopBudgetBookTest {
         assertTrue(shop.save(emptyList()))
         assertEquals(0, shop.load()!!.size)
         assertEquals(0, shop.progresses(today).size)
-        assertEquals(0, shop.due(today, emptyMap()).size)
+        assertEquals(0, shop.due(today, emptyMap()).due.size)
     }
     /**
      * Two stored lines on one category raise one warning, not two.
@@ -115,9 +115,46 @@ class ShopBudgetBookTest {
                 )
             )
         )
-        val due = shop.due(today, emptyMap())
+        val due = shop.due(today, emptyMap()).due
         assertEquals("two stored lines on one category raised " + due.size + " warnings", 1, due.size)
         assertEquals(16_000L, due.single().spentMinor)
     }
 
+    /**
+     * S6, 22 Dec 2026: a period that has ended raises nothing. This is the line in BudgetBook.due that skips it - without it a budget
+     * whose month closed still posts a warning about a plan nobody can act on.
+     */
+    @Test fun anEndedPeriodRaisesNoWarning() {
+        val rows = listOf(row("s1", 85_000L, "2026-12-03", "طعام"))
+        val shop = BudgetBook(Mode.BUSINESS, BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem)) { rows }
+        assertTrue(shop.save(listOf(Budgets.Budget("s1", "ميزانية الدكان", "YER", december, listOf(Budgets.Line("طعام", 100_000L, ""))))))
+        // Inside its own period it warns; the day after it ends, nothing, and nothing about it is remembered as live.
+        assertEquals(1, shop.due(today, emptyMap()).due.size)
+        assertEquals(0, shop.due("2027-01-01", emptyMap()).due.size)
+        assertTrue(shop.due("2027-01-01", emptyMap()).levels.isEmpty())
+    }
+
+    /**
+     * S7, 22 Dec 2026: the line that re-arms a warning. Deleting `levels[key] = now` in BudgetBook.due leaves the fall-back
+     * unrecorded, and then the second crossing is silent - which is exactly the defect this case exists for.
+     */
+    @Test fun aLineThatFallsBackUnderIsReArmedAndWarnsOnTheNextCrossing() {
+        var rows = listOf(row("s1", 85_000L, "2026-12-03", "طعام"))
+        val shop = BudgetBook(Mode.BUSINESS, BudgetStore(tmp.root, Plain(), Mode.BUSINESS.budgetStem)) { rows }
+        assertTrue(shop.save(listOf(Budgets.Budget("s1", "ميزانية الدكان", "YER", december, listOf(Budgets.Line("طعام", 100_000L, ""))))))
+        val key = BudgetWarnings.key("s1", "طعام", december)
+        // First crossing: one warning at eighty, and the level is remembered.
+        val first = shop.due(today, emptyMap())
+        assertEquals(listOf(BudgetWarnings.Level.EIGHTY), first.due.map { it.level })
+        assertEquals(BudgetWarnings.Level.EIGHTY, first.levels[key])
+        // A cancellation takes the line back under the threshold: nothing to say, and the level it stands at now is nothing.
+        rows = listOf(row("s1", 50_000L, "2026-12-03", "طعام"))
+        val second = shop.due(today, mapOf(key to BudgetWarnings.Level.EIGHTY))
+        assertEquals(0, second.due.size)
+        assertEquals(BudgetWarnings.Level.NONE, second.levels[key])
+        // Crossing again is said again, because the fall-back was remembered.
+        rows = listOf(row("s1", 90_000L, "2026-12-03", "طعام"))
+        val third = shop.due(today, mapOf(key to second.levels.getValue(key)))
+        assertEquals(listOf(BudgetWarnings.Level.EIGHTY), third.due.map { it.level })
+    }
 }

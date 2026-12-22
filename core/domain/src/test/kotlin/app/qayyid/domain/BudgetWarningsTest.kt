@@ -74,4 +74,26 @@ class BudgetWarningsTest {
         assertEquals(true, k.contains("2026-12-31"))
         assertEquals(true, k.contains("طعام"))
     }
+
+    /**
+     * S7, 22 Dec 2026: one warning per line per level per crossing, not one per period. A cancellation that takes a line back under
+     * its budget re-arms it, and the next crossing is said again.
+     */
+    @Test fun aLineThatFallsBackUnderAndCrossesAgainIsToldAgain() {
+        // First crossing: 80 is said once, and nothing more while it stays there.
+        assertEquals(Level.EIGHTY, due(80_000))
+        assertNull(due(85_000, warned = Level.EIGHTY))
+        // A cancellation takes it back under: nothing to say, and what is remembered is nothing, which is what re-arms it.
+        assertNull(due(70_000, warned = Level.EIGHTY))
+        assertNull(BudgetWarnings.remembered(BudgetWarnings.levelOf(70_000, 100_000)))
+        // Crossing again is said again.
+        assertEquals(Level.EIGHTY, due(81_000))
+    }
+
+    @Test fun passingAgainAfterFallingBackIsSaidAgain() {
+        assertEquals(Level.PASSED, due(110_000, warned = Level.EIGHTY))
+        assertNull(due(120_000, warned = Level.PASSED))
+        assertNull(due(50_000, warned = Level.PASSED))
+        assertEquals(Level.PASSED, due(100_000, warned = BudgetWarnings.remembered(Level.NONE)))
+    }
 }

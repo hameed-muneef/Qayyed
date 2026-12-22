@@ -211,4 +211,62 @@ class AmountInputTest {
         assertTrue(refusesPastedAmount("", "1,234.567", "YER"))
         assertFalse(refusesPastedAmount("", "1,234.567", "KWD"))
     }
+
+    /**
+     * The budget fields' rule: what would change the figure he typed is refused and said, a thousands comma in the whole part
+     * is not a change, and nothing he typed is deleted under his eyes (Hameed, 21 Dec 2026).
+     */
+    @Test fun theBudgetFieldRefusesWhatWouldChangeTheNumber() {
+        // A thousands comma in the whole part is presentation: the sanitiser drops it and the display regroups the same digits.
+        assertFalse(refusesBudgetAmountChange("100", "100,", "YER"))
+        assertFalse(refusesBudgetAmountChange("1,000", "1,000,", "YER"))
+        // A dot where the currency has no decimals would have been deleted and the figure read as another number. JPY is the
+        // zero-decimal currency this book offers; YER, the book's own, carries two.
+        assertTrue(refusesBudgetAmountChange("100", "100.", "JPY"))
+        assertTrue(refusesBudgetAmountChange("100", "100.0", "JPY"))
+        assertFalse(refusesBudgetAmountChange("100", "100.", "YER"))
+        // A third decimal in a two-decimal currency would have been dropped without a word.
+        assertTrue(refusesBudgetAmountChange("100.00", "100.001", "YER"))
+        assertFalse(refusesBudgetAmountChange("100.0", "100.01", "YER"))
+        // A comma after the decimal point would have merged the fraction into the whole part.
+        assertTrue(refusesBudgetAmountChange("12.5", "12.5,", "YER"))
+        // A letter or a space would have been deleted under his eyes.
+        assertTrue(refusesBudgetAmountChange("100", "100x", "YER"))
+        assertTrue(refusesBudgetAmountChange("100", "100 ", "YER"))
+        // A digit, an Arabic-Indic digit and a deletion are all fine.
+        assertFalse(refusesBudgetAmountChange("100", "1000", "YER"))
+        assertFalse(refusesBudgetAmountChange("100", "100\u0661", "YER"))
+        assertFalse(refusesBudgetAmountChange("1,000", "100", "YER"))
+        // A paste carrying a decimal point in a currency with none is refused whole rather than read as another figure.
+        assertTrue(refusesBudgetAmountChange("100", "100.000", "JPY"))
+        assertFalse(refusesBudgetAmountChange("100", "1,000,000", "YER"))
+    }
+
+    /** The ledger's documented cap, refused at the field instead of only at save (S3a/S3b, 21 Dec 2026). */
+    @Test fun aFigureAboveTheLedgerCapIsRefusedAtTheField() {
+        assertEquals(10_000_000_000_000L, app.qayyid.domain.Ledger.MAX_UNITS)
+        // The cap is in minor units: a two-decimal currency reaches it at 10^11 units, a zero-decimal one at 10^13.
+        assertFalse(amountAboveLedgerLimit("1000000", "YER"))
+        assertFalse(amountAboveLedgerLimit("100000000000", "YER"))      // exactly the cap
+        assertTrue(amountAboveLedgerLimit("100000000001", "YER"))
+        assertTrue(amountAboveLedgerLimit("10000000000000", "YER"))
+        assertTrue(amountAboveLedgerLimit("99999999999999", "YER"))     // fourteen digits, above it
+        // A billion he named is well inside it, which is why no size refusal may fire on a figure like that.
+        assertFalse(amountAboveLedgerLimit("1000000000", "YER"))
+        assertFalse(amountAboveLedgerLimit("1000000000", "USD"))
+        assertFalse(amountAboveLedgerLimit("10000000000000", "JPY"))    // the cap itself, no decimals
+        assertTrue(amountAboveLedgerLimit("10000000000001", "JPY"))
+        // A figure the parser cannot read is not this rule's business.
+        assertFalse(amountAboveLedgerLimit("", "YER"))
+    }
+
+    /**
+     * The scaling guard: no currency has four decimals today, and the guard is here so that the day one does, a figure that
+     * would wrap negative is refused instead of saved (Fateh's inventory, 21 Dec 2026).
+     */
+    @Test fun aWholePartThatWouldOverflowWhenScaledIsRefused() {
+        assertEquals(999_999_999_999_999L, parseAmountForExponent("999999999999999", 0))
+        assertNull(parseAmountForExponent("999999999999999", 4))
+        assertEquals(100_000_000_000_000L, parseAmountForExponent("1000000000000", 2))
+    }
 }

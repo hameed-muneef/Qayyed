@@ -44,17 +44,18 @@ object BudgetWarnings {
      */
     fun due(budgetId: String, category: String, period: Budgets.Period, spentMinor: Long, budgetedMinor: Long, alreadyWarned: Level?): Level? {
         val now = levelOf(spentMinor, budgetedMinor)
-        return when {
-            now == Level.NONE -> null
-            // Nothing is said twice, and nothing is said after the highest one.
-            alreadyWarned == now || alreadyWarned == Level.PASSED -> null
-            // Passed outranks the level it skipped: a line that jumped from 50% to 120% hears about the 120.
-            now == Level.PASSED -> Level.PASSED
-            // 80% only once, and only when nothing was said yet.
-            now == Level.EIGHTY -> if (alreadyWarned == null) Level.EIGHTY else null
-            else -> null
-        }
+        // One warning per line per level per crossing, not one per period (S7, 22 Dec 2026). [alreadyWarned] is the level this line
+        // stands at as the app last looked, so a line that falls back below a threshold is remembered lower and the next crossing
+        // warns again - which is the difference between "he was told once in October" and "he is told each time he goes over".
+        return if (now != Level.NONE && now > (alreadyWarned ?: Level.NONE)) now else null
     }
+
+    /**
+     * What to remember after looking at a line, whatever was said: its level now, or nothing at all when it is below both
+     * thresholds. Storing the fall-back is what re-arms the warning, so a cancellation that takes a line back under its budget
+     * does not silence it for the rest of the period.
+     */
+    fun remembered(now: Level): Level? = if (now == Level.NONE) null else now
 
     /** What has already been said, as one stored string: `key=LEVEL` pairs joined by `;`. Empty is "nothing said". */
     fun encode(warned: Map<String, Level>): String =

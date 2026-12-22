@@ -1074,6 +1074,12 @@ object S {
     const val budgetLines = "البنود"
     const val budgetCategory = "التصنيف"
     const val budgetAmount = "المبلغ"
+    /**
+     * Composed by the agent (21 Dec 2026) and reported for rewording: a figure above the ledger's documented cap, with the cap
+     * written in his own currency instead of as a number of minor units. Replaces «المبلغ كبير» in the budget amount fields,
+     * which named nothing he could act on.
+     */
+    fun budgetAmountAboveLimit(limit: String) = "أقصى مبلغ يقبله الدفتر هو $limit، وهذا أكبر منه."
     const val budgetResponsible = "المسؤول (اختياري)"
     const val budgetAddLine = "إضافة بند"
     const val budgetEditLine = "تعديل البند"
@@ -1081,10 +1087,31 @@ object S {
     const val budgetLineUpdated = "تم تعديل البند"
     const val budgetRemaining = "الباقي"
     const val budgetOver = "تجاوز"
+    /**
+     * Composed by the agent, for Hameed to reword: the three figures a budget is planned against, in the card's own words.
+     *
+     * «داخل الصندوق», not «مدخول الفترة»: the figure is every row that came into the cashbook in this period, in this currency, so it holds
+     * the customers' collections and an opening balance as well as what he typed as income. Calling it income invites him to read earnings,
+     * and a plan measured against a number that is not earnings would warn him about money he does have (Moneef's question, 21 Dec 2026).
+     * The period is the card's own date range, printed just above the figure, so the label does not have to carry it and stay one line.
+     * The dialect variant, if he prefers his own voice: «اللي دخل الصندوق» / «المتبقي من اللي دخل».
+     */
+    const val budgetIncomeOfPeriod = "داخل الصندوق"
+    const val budgetPlanned = "المخطط"
+    const val budgetIncomeLeft = "المتبقي من الداخل"
+    /**
+     * Composed by the agent, for Hameed to reword: the plan is above what came into the cashbook this period. A warning, not a gate - money
+     * is recorded late, so a plan that looks too large today can be right once this week's collections are typed in.
+     * The dialect variant, if he prefers his own voice: «المخطط أكبر من اللي دخل الصندوق الفترة دي بـ X. تقدر تحفظ؛ ممكن الداخل ما انسجّلش بعد.»
+     */
+    fun budgetOverIncome(amount: String) =
+        "المخطط يتجاوز ما دخل الصندوق في هذه الفترة بمقدار " + amount + ". الحفظ مسموح، وقد يكون الداخل لم يُسجَّل بعد."
     const val budgetStateOver = "تجاوزت الميزانية"
     const val budgetStateAhead = "الإنفاق أسرع من الفترة"
     const val budgetStateOnPace = "الإنفاق داخل الفترة"
     const val budgetStateNotStarted = "لم يُنفق شيء بعد"
+    /** Composed by the agent (22 Dec 2026) and reported for rewording: the period is over, so the card speaks in the past. */
+    const val budgetStateEnded = "انتهت الفترة"
     fun budgetElapsed(permille: Int) = "مضى " + (permille / 10) + "% من الفترة"
     const val budgetDrillEmpty = "لا توجد حركات في هذا البند بعد."
     const val budgetDrillTotal = "المجموع"

@@ -132,6 +132,13 @@ class BudgetsWalkTest {
     private fun clearAndType(tag: String, text: String) { waitTag(tag); rule.clearTag(tag, "budgets"); rule.typeTag(tag, text, "budgets"); settle() }
 
     /** Every test tag in the subtree, unmerged: the budget's own id is minted by the app, so the tags are how it is found. */
+    /** The system Back key, then idle: what a person presses, not the app's own arrow. */
+    private fun pressBack() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+            .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        settle(); Thread.sleep(400); settle()
+    }
+
     private fun tagsUnder(tag: String): List<String> {
         val out = mutableListOf<String>()
         fun walk(node: SemanticsNode) {
@@ -2021,4 +2028,402 @@ class BudgetsWalkTest {
         }
     }
 
+    /**
+     * The card carries the period's income, the total planned and what is left of the income - and the dialog warns above the income
+     * without blocking the save.
+     *
+     * His own example, with the arithmetic computed from the fixture rather than typed into an assertion: an income of ten thousand
+     * against four planned lines of one thousand. The four lines are four different categories because the dialog refuses two lines on
+     * one category, which is its own rule and not something this case may work around.
+     */
+    @Test fun theCardShowsTheIncomeThePlanAndWhatIsLeftAndTheDialogOnlyWarns() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val qApp = ctx as QayyidApp
+        val currency = qApp.store().snapshot().activeCurrencies().first()
+        val cats = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE)
+        check(cats.size >= 4) { "the personal cashbook offers " + cats.size + " expense categories, and this case needs four" }
+        var unit = 1L
+        repeat(Currencies.exponent(currency)) { unit *= 10 }
+        val lineMinor = 1_000L * unit
+        val incomeMinor = 10_000L * unit
+        val incomeCat = qApp.cashbook.snapshot().categoriesFor(CashKind.INCOME).first()
+        qApp.cashbook.addEntry(CashKind.INCOME, incomeCat, currency, incomeMinor, today, "دخل الشهر")
+        check(qApp.cashbook.snapshot().entries.any { it.kind == CashKind.INCOME && it.amountMinor == incomeMinor }) {
+            "the income row did not land, so the figures below would be measured against nothing"
+        }
+        relaunchAndReachTheScreen()
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", "ميزانية الدخل")
+        for (cat in cats.take(4)) {
+            clearAndType("budget_line_category", cat)
+            clearAndType("budget_line_amount", major(lineMinor, currency))
+            click("budget_line_add")
+            settle()
+        }
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        fun text(tag: String) = textsUnder(tag).joinToString(" ")
+        // The three figures, from the fixture's own numbers: 10,000 income, four lines of 1,000, 6,000 left of the income.
+        val plannedMinor = 4L * lineMinor
+        // Compared as it is drawn: the card wraps each figure in the bidi isolate marks, and the semantics text of the node does
+        // not carry them, so both sides go through plain() rather than the case demanding marks the screen never shows.
+        check(plain(text("budget_income_" + id)).contains(plain(app.qayyid.ui.formatMoney(incomeMinor, currency)))) {
+            "the card's income is not " + plain(app.qayyid.ui.formatMoney(incomeMinor, currency)) + ": " + plain(text("budget_income_" + id))
+        }
+        check(plain(text("budget_planned_" + id)).contains(plain(app.qayyid.ui.formatMoney(plannedMinor, currency)))) {
+            "the card's planned total is not " + plain(app.qayyid.ui.formatMoney(plannedMinor, currency)) + ": " + plain(text("budget_planned_" + id))
+        }
+        check(plain(text("budget_income_left_" + id)).contains(plain(app.qayyid.ui.formatMoney(incomeMinor - plannedMinor, currency)))) {
+            "the card's remainder is not " + plain(app.qayyid.ui.formatMoney(incomeMinor - plannedMinor, currency)) + ": " + plain(text("budget_income_left_" + id))
+        }
+        check(!hasSafe("budget_over_income_" + id)) { "the card warns about a plan that is under the income" }
+        // And above the income: a warning in the dialog, and the save still live - warn, not block.
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", cats[0])
+        clearAndType("budget_line_amount", major(incomeMinor + lineMinor, currency))
+        settle()
+        rule.scrollToTag("budget_dialog_over_income", "the dialog does not warn when the plan is above the period's income")
+        rule.expectTextContains("budget_dialog_planned", app.qayyid.ui.formatMoney(incomeMinor + lineMinor, currency),
+            "the dialog's planned figure is not what was typed")
+        rule.expectTagShown("budget_save", "the save button is gone when the plan is above the income; the decision was to warn, not to block")
+    }
+
+    /**
+     * Income typed into the cashbook's own form is the income the budget card measures against, with nothing in between.
+     *
+     * The linkage Hameed keeps naming: money entered in one place shows in the other without anyone remembering to make it. Nothing here
+     * writes the cashbook through its store - the amount is typed into the form a person uses, saved with its own button, and the card is
+     * then read on the glass. The book starts with no income and no budget, and the case checks both premises before it types anything.
+     */
+    @Test fun incomeTypedInTheCashbookIsTheIncomeTheBudgetCardShows() {
+        deviceShape("plain")
+        freshPersonalBook()
+        val qApp = ctx as QayyidApp
+        val currency = qApp.store().snapshot().activeCurrencies().first()
+        var unit = 1L
+        repeat(Currencies.exponent(currency)) { unit *= 10 }
+        val lineMinor = 1_000L * unit
+        val incomeMinor = 10_000L * unit
+        check(qApp.cashbook.snapshot().entries.none { it.kind == CashKind.INCOME }) {
+            "the book already holds income rows before this case typed any, so the figure below would not be the typed one"
+        }
+        // relaunch(), not relaunchAndReachTheScreen(): the app restores the route it was on, and that helper is allowed to leave it
+        // standing on the budget screen, where there is no tab bar to press at all. This case walks to the cashbook from the tab, so it
+        // needs the tab bar, and the wait for tab_4 timed out for exactly that reason (run 50918597486, BudgetsWalkTest.kt:2117).
+        relaunch()
+        // The income, typed through the cashbook's own form: More -> cashbook -> «دخل» -> the amount -> its own save button.
+        click("tab_4")
+        waitTag("menu_cashbook")
+        click("menu_cashbook")
+        rule.waitUntil(20_000) { hasSafe("cashbook_add_income") }
+        settle()
+        click("cashbook_add_income")
+        waitTag("cash_amount_input")
+        settle()
+        clearAndType("cash_amount_input", major(incomeMinor, currency))
+        click("save_cash_entry")
+        // The row is what proves the money landed; the form closing is not.
+        rule.waitUntil(20_000) {
+            runCatching { qApp.cashbook.snapshot().entries.any { it.kind == CashKind.INCOME && it.amountMinor == incomeMinor } }.getOrDefault(false)
+        }
+        settle()
+        pressBack()
+        waitTag("menu_budgets")
+        click("menu_budgets")
+        waitTag("budgets_screen")
+        settle()
+        // A budget with one line, made in its own dialog, and then the card's income is the amount typed above.
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", "ميزانية الدخل")
+        clearAndType("budget_line_amount", major(lineMinor, currency))
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        // Compared as it is drawn: the card wraps each figure in the bidi isolate marks and the node's semantics text does not carry
+        // them, so both sides go through plain() rather than the case demanding marks the screen never shows.
+        val shownIncome = plain(textsUnder("budget_income_" + id).joinToString(" "))
+        check(shownIncome.contains(plain(app.qayyid.ui.formatMoney(incomeMinor, currency)))) {
+            "the card's income is not the " + plain(app.qayyid.ui.formatMoney(incomeMinor, currency)) + " typed into the cashbook form: " + shownIncome
+        }
+        // And the other two figures follow from it, so the card is one set of numbers and not an income line bolted on.
+        val shownPlanned = plain(textsUnder("budget_planned_" + id).joinToString(" "))
+        check(shownPlanned.contains(plain(app.qayyid.ui.formatMoney(lineMinor, currency)))) {
+            "the card's planned total is not the line just added: " + shownPlanned
+        }
+        val shownLeft = plain(textsUnder("budget_income_left_" + id).joinToString(" "))
+        check(shownLeft.contains(plain(app.qayyid.ui.formatMoney(incomeMinor - lineMinor, currency)))) {
+            "the card's remainder is not the typed income less the line: " + shownLeft
+        }
+        check(!hasSafe("budget_over_income_" + id)) { "the card warns about a plan that is under the income" }
+    }
+
+    /**
+     * A hundred thousand, the figure he could not enter: typed into a budget amount and into a line, saved, restarted, and read back
+     * at the size he typed, with the card's and the drill's arithmetic still right at that size (Hameed, 21 Dec 2026).
+     */
+    @Test fun aHundredThousandIsSavedInABudgetAndALineAndComesBackWhole() {
+        deviceShape("hundred-thousand")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val scale = Currencies.scale(Currencies.exponent(currency))
+        val typedMinor = 100_000L * scale
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        rule.expectTextContains("budget_line_amount", "100,000", "a hundred thousand is not drawn as 100,000 while it is typed")
+        click("budget_line_add")
+        settle()
+        rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_" + catA) }.getOrDefault(false) }
+        clearAndType("budget_line_category", catB)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        rule.expectTextContains("budget_line_amount", "100,000", "the second line's hundred thousand is not drawn as 100,000")
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        val spent = spendA1 + spendA2 + spendB
+        val planned = typedMinor * 2
+        rule.expectTextIs("budget_spent_" + id, formatMoney(spent, currency) + " / " + formatMoney(planned, currency),
+            "the card's spent-of-planned figure at a hundred thousand a line")
+        rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(planned - spent, currency),
+            "the card's remaining figure at a hundred thousand a line")
+        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spendA1 + spendA2, currency) + " / " + formatMoney(typedMinor, currency),
+            "the first line's own figure at a hundred thousand", unmerged = true)
+        // Reopened: the figure is the file's, not the dialog's memory.
+        relaunchAndReachTheScreen()
+        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spendA1 + spendA2, currency) + " / " + formatMoney(typedMinor, currency),
+            "the first line's figure after a restart", unmerged = true)
+        rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(planned - spent, currency),
+            "the card's remaining figure after a restart")
+        // The drill behind the line still adds up beside a figure that size.
+        tapUnmerged("budget_line_" + id + "_" + catA)
+        waitTag("budget_drill")
+        settle()
+        val shown = textsUnder("budget_drill")
+        check(shown.any { it == plain(S.budgetDrillTotal + " " + formatMoney(spendA1 + spendA2, currency)) }) {
+            "the drill's total is not " + formatMoney(spendA1 + spendA2, currency) + " beside a hundred-thousand line; it shows " + shown
+        }
+        shot("hundred_thousand_drill")
+        click("budget_drill_close")
+        settle()
+    }
+
+    /**
+     * The zero-income carve-out, which is the state it exists for: a plan above zero income, with no income recorded at all. Every
+     * budget looks like this on the first day of a period, and before the carve-out every one of them warned (audit, 22 Dec 2026).
+     */
+    @Test fun aBudgetWithNoIncomeRecordedSaysNothingAboutExceedingIt() {
+        deviceShape("no-income")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        rule.expectTagGone("budget_over_income_" + id,
+            "a budget with no income recorded says its plan is above the income, which would be every budget on the first day of a period")
+    }
+
+    /**
+     * A billion, the figure he named: «خليها يقبل اي رقم اكتبه حتى مليون حتى مليار» (Hameed, 21 Dec 2026). Nothing in the field
+     * refuses a long but valid figure - only the ledger's own cap does, and at two decimals a billion is a hundredth of it.
+     */
+    @Test fun aBillionIsSavedInABudgetAndALineAndComesBackWhole() {
+        deviceShape("billion")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val scale = Currencies.scale(Currencies.exponent(currency))
+        val typedMinor = 1_000_000_000L * scale
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "1000000000")
+        settle()
+        // A long figure he typed correctly is never refused: no refusal sentence, and the whole figure is drawn.
+        rule.expectTagGone("budget_line_amount_refused", "a billion was refused as malformed")
+        rule.expectTagGone("budget_line_amount_limit", "a billion was refused as above the ledger's cap")
+        rule.expectTextContains("budget_line_amount", "1,000,000,000", "a billion is not drawn whole while it is typed")
+        click("budget_line_add")
+        settle()
+        rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_" + catA) }.getOrDefault(false) }
+        clearAndType("budget_line_category", catB)
+        clearAndType("budget_line_amount", "1000000000")
+        settle()
+        rule.expectTextContains("budget_line_amount", "1,000,000,000", "the second line's billion is not drawn whole")
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        val spent = spendA1 + spendA2 + spendB
+        val planned = typedMinor * 2
+        rule.expectTextIs("budget_spent_" + id, formatMoney(spent, currency) + " / " + formatMoney(planned, currency),
+            "the card's spent-of-planned figure at a billion a line")
+        rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(planned - spent, currency),
+            "the card's remaining figure at a billion a line")
+        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spendA1 + spendA2, currency) + " / " + formatMoney(typedMinor, currency),
+            "the first line's own figure at a billion", unmerged = true)
+        // Reopened: the figure is the file's, not the dialog's memory.
+        relaunchAndReachTheScreen()
+        rule.expectTextIs("budget_line_" + id + "_" + catA, formatMoney(spendA1 + spendA2, currency) + " / " + formatMoney(typedMinor, currency),
+            "the first line's figure at a billion after a restart", unmerged = true)
+        rule.expectTextIs("budget_remaining_" + id, S.budgetRemaining + " " + formatMoney(planned - spent, currency),
+            "the card's remaining figure at a billion after a restart")
+        tapUnmerged("budget_line_" + id + "_" + catA)
+        waitTag("budget_drill")
+        settle()
+        val shown = textsUnder("budget_drill")
+        check(shown.any { it == plain(S.budgetDrillTotal + " " + formatMoney(spendA1 + spendA2, currency)) }) {
+            "the drill's total is not " + formatMoney(spendA1 + spendA2, currency) + " beside a billion-sized line; it shows " + shown
+        }
+        shot("billion_drill")
+        click("budget_drill_close")
+        settle()
+    }
+
+    /**
+     * The field refuses a figure it cannot hold in this currency instead of turning it into a different one: the book's own currency
+     * carries two decimals, so a third one is the fault here, and it is refused whole. A thousands comma he types himself is not
+     * refused, because it is not a change to the number (Hameed, 21 Dec 2026). The dot in a zero-decimal currency (JPY) is the same
+     * rule and is held by AmountInputTest, not here: the budget dialog opens on the book's currency and locks it once an amount is typed.
+     */
+    @Test fun theBudgetAmountFieldRefusesWhatWouldChangeTheNumberHeTyped() {
+        deviceShape("refusal")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        val noDecimals = Currencies.exponent(currency) == 0
+        relaunch()
+        walkToBudgets()
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        val refused = if (noDecimals) "100.5" else "100.555"
+        val silentRewrite = if (noDecimals) "1,005" else "100.55"
+        type("budget_line_amount", refused)
+        settle()
+        rule.expectTagShown("budget_line_amount_refused", "a figure this currency cannot hold was accepted, so the field reads a number he did not type")
+        rule.expectTextGone(silentRewrite, "the field turned \"" + refused + "\" into \"" + silentRewrite + "\", which is the silent rewrite this case exists for")
+        // A thousands comma in the whole part is regrouping, not a refusal.
+        clearAndType("budget_line_amount", "100,000")
+        settle()
+        rule.expectTextContains("budget_line_amount", "100,000", "a thousands comma he typed himself was refused instead of regrouped")
+        rule.expectTagGone("budget_line_amount_refused", "the refusal sentence stayed after a figure that is fine")
+    }
+
+    /**
+     * Arabic-Indic digits, the Arabic thousands mark, and a plain seven-digit figure all reach the same money (Hameed, 21 Dec 2026).
+     */
+    @Test fun theBudgetAmountFieldTakesArabicIndicDigitsAndAPlainFigure() {
+        deviceShape("digits")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "\u0661\u0660\u0660\u0660\u0660\u0660")
+        settle()
+        rule.expectTextContains("budget_line_amount", "100,000", "Arabic-Indic digits are not read as the same figure")
+        clearAndType("budget_line_amount", "\u0661\u0660\u0660\u066C\u0660\u0660\u0660")
+        settle()
+        rule.expectTextContains("budget_line_amount", "100,000", "the Arabic thousands mark is not regrouped to the same figure")
+        clearAndType("budget_line_amount", "1000000")
+        settle()
+        rule.expectTextContains("budget_line_amount", "1,000,000", "a plain seven-digit figure is not drawn grouped")
+        click("budget_line_add")
+        settle()
+        rule.waitUntil(10_000) { runCatching { hasSafe("budget_line_remove_" + catA) }.getOrDefault(false) }
+    }
+
+    /**
+     * A figure above the ledger's cap is refused at the field, and the sentence names the limit in his own currency instead of saying
+     * «المبلغ كبير» (S3a/S3b, 21 Dec 2026).
+     */
+    @Test fun aFigureAboveTheLedgerCapIsRefusedAtTheFieldWithTheLimitNamed() {
+        deviceShape("cap")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val scale = Currencies.scale(Currencies.exponent(currency))
+        val capMajor = app.qayyid.domain.Ledger.MAX_UNITS / scale
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", (capMajor * 10).toString())
+        settle()
+        rule.expectTagShown("budget_line_amount_limit", "a figure no ledger row may hold was accepted into a budget field")
+        rule.expectTextContains("budget_line_amount_limit", formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, currency),
+            "the refusal does not name the limit in his own currency")
+        // Exactly the cap is not above the cap.
+        clearAndType("budget_line_amount", capMajor.toString())
+        settle()
+        rule.expectTagGone("budget_line_amount_limit", "the cap's own figure was refused as above the cap")
+    }
+
+    /**
+     * The amount field shows its whole figure at font scale 2.0 on a 320dp screen: it has a row of its own instead of half a row beside
+     * the category, which gave about five visible characters (Hameed, 21 Dec 2026).
+     */
+    @Test fun theBudgetAmountFieldShowsItsWholeFigureAtDoubleTheFontSize() {
+        deviceShape("double-font")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        // The app restores the route it was on, and a dialog that was open comes back with it. Clicking «ميزانية جديدة» on top of a
+        // restored dialog stacks two of them, and the two windows drawn over each other is exactly what the first 2.0 frames showed:
+        // every row doubled and offset, which reads as a broken layout and is not one. Any restored dialog is closed first.
+        var guard = 0
+        while (hasSafe("budget_name") && guard < 3) {
+            runCatching { androidx.test.espresso.Espresso.pressBack() }
+            Thread.sleep(600)
+            settle()
+            guard++
+        }
+        check(!hasSafe("budget_name")) { "a restored dialog was still up after three backs, so this case would photograph two of them" }
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        rule.expectTagShown("budget_line_amount", "at font scale 2.0 the amount field is not on the glass")
+        rule.expectTextContains("budget_line_amount", "100,000", "at font scale 2.0 the amount field does not hold the whole figure")
+        // Two settled frames a second apart, because one frame cannot tell a layout that collides from a capture taken while the
+        // window was being resized for the keyboard. If both show the same collisions, the layout collides (main's reading, 22 Dec 2026).
+        settle()
+        shot("budget_amount_at_2_0")
+        Thread.sleep(1_200)
+        settle()
+        shot("budget_amount_at_2_0_settled")
+        // And the same sheet with the keyboard out of the way, which is the only way to see the whole dialog at 2.0.
+        runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
+        Thread.sleep(800)
+        settle()
+        shot("budget_amount_at_2_0_no_keyboard")
+    }
 }

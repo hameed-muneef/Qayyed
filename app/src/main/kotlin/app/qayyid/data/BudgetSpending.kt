@@ -25,3 +25,20 @@ internal fun itemsInCategory(items: List<CashItem>, currency: String, period: Bu
         it.kind == CashKind.EXPENSE && !it.cancelled && it.currency == currency &&
             it.category == category && period.contains(it.dateIso)
     }
+
+/**
+ * What came in during a budget's own period, in its own currency, from the same rows the spending side reads.
+ *
+ * The mirror of [spentInCategory], deliberately: kind INCOME instead of EXPENSE, and the same three other conditions - not cancelled, the
+ * budget's currency, inside the budget's own period. The rows are the cashbook's unified list, so both kinds of income the app records are
+ * here and neither is a second rule: what he typed into the till as income, and the customers' payments that the cashbook already counts as
+ * cash (CashbookAggregator.unifiedItems, kind INCOME, the reserved «تحصيل» category). A supplier payment is EXPENSE and never lands here, and
+ * a payment the merchant marked as not cash is not in the list at all.
+ *
+ * No conversion and no cross-currency total: a budget in USD reads the income recorded in USD, because the app has no rates and will not
+ * invent one (Budgets.kt's own rule). The period is the budget's, not the calendar month, so a term or a season measures its own income.
+ */
+internal fun incomeInPeriod(items: List<CashItem>, currency: String, period: Budgets.Period): Long =
+    items.filter {
+        it.kind == CashKind.INCOME && !it.cancelled && it.currency == currency && period.contains(it.dateIso)
+    }.sumOf { it.amountMinor }
