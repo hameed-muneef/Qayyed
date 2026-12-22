@@ -1089,7 +1089,14 @@ private fun BudgetDialog(
                             fontSize = 12.sp,
                             modifier = Modifier.testTag("budget_dialog_income_left"),
                         )
-                        if (plannedMinor > incomeMinor) Text(
+                        // The card's own rule, not a second one: income above zero, a plan above it, and a period that is still
+                        // running (BudgetsScreen.kt:1621). The dialog fired on any plan above any income, including income of zero,
+                        // so a merchant planning next month was warned about an income nobody had recorded yet, on the screen where
+                        // he was typing it, and could be warned about a month that was already over (main's read, 22 Dec 2026).
+                        // "Ended" here is the same test the card's Progress uses (Budgets.kt:142): the period's last day is behind
+                        // today. A draft for next month is therefore not ended, and it is not warned about either, because its
+                        // income is zero and the carve-out is exactly for that.
+                        if (showsOverIncomeWarning(incomeMinor, plannedMinor, period.end < today)) Text(
                             S.budgetOverIncome(formatMoney(plannedMinor - incomeMinor, currency)),
                             color = dt.rust, fontSize = 12.sp,
                             modifier = Modifier.testTag("budget_dialog_over_income"),
