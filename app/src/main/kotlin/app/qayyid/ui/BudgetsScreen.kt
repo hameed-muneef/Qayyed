@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -899,7 +900,10 @@ private fun BudgetDialog(
             // The sheet scrolls: the fields, the saved lines, the add row and its confirmation do not all fit a 320x640 window
             // once there is a line in the list (run 49960107430: the second add was tapped at coordinates below the window and the
             // app never saw it, and the confirmation's clipped bounds were empty). Scrolling keeps every control reachable.
-            Column(Modifier.fillMaxWidth().verticalScroll(sheetScroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The keyboard sits over the sheet's lower half, and at 2.0 the amount field landed under it: the field held the typed
+            // figure and the glass showed none of it (run 51138008260, frame 02_budget_2_0_amount_typed_keyboard_open). imePadding
+            // gives the scrolling column the height that is left, so the field can be scrolled into what the keyboard leaves.
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(sheetScroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it; bad = false }, label = { Text(S.budgetName) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_name"))
                 if (currencyLocked) {
                     // Three reasons, said apart, because one sentence for all of them told him to delete lines a new budget does not have:

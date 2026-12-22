@@ -2339,19 +2339,36 @@ fun CashbookScreen(
                         if (!isAllExport) {
                             val sec = exportSections.firstOrNull()?.second
                             if (sec != null) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("المدخولات", color = c.text3, fontSize = 10.5.sp)
-                                        FitAmountText(formatMoney(sec.incomeMinor, activeExportCur), c.inc, 12.5f, FontWeight.ExtraBold)
+                                // Three columns of a third each hold these figures at normal text. At 2.0 they do not: the figures lost
+                                // their tails («99,999,44» for a full amount) and the labels split across lines (run 51138008260, frame
+                                // 04_cashbook_2_0_export_preview). Above scale 1.4 each figure takes its own row, label first.
+                                val previewBigFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+                                @Composable
+                                fun PreviewFigure(mod: Modifier, label: String, text: String, color: androidx.compose.ui.graphics.Color) {
+                                    if (previewBigFont) {
+                                        Row(mod, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text(label, color = c.text3, fontSize = 10.5.sp)
+                                            FitAmountText(text, color, 12.5f, FontWeight.ExtraBold)
+                                        }
+                                    } else {
+                                        Column(mod) {
+                                            Text(label, color = c.text3, fontSize = 10.5.sp)
+                                            FitAmountText(text, color, 12.5f, FontWeight.ExtraBold)
+                                        }
                                     }
-                                    Column(Modifier.weight(1f)) {
-                                        Text("المصروفات", color = c.text3, fontSize = 10.5.sp)
-                                        FitAmountText(formatMoney(sec.expenseMinor, activeExportCur), c.exp, 12.5f, FontWeight.ExtraBold)
-                                    }
-                                    Column(Modifier.weight(1f)) {
-                                        Text("الصافي", color = c.text3, fontSize = 10.5.sp)
+                                }
+                                if (previewBigFont) {
+                                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        PreviewFigure(Modifier.fillMaxWidth(), "المدخولات", formatMoney(sec.incomeMinor, activeExportCur), c.inc)
+                                        PreviewFigure(Modifier.fillMaxWidth(), "المصروفات", formatMoney(sec.expenseMinor, activeExportCur), c.exp)
                                         // The preview's net figure is the one that was cut: it fits now, and the file it previews is unchanged.
-                                        FitAmountText(netText(sec.netMinor, activeExportCur), if (sec.netMinor >= 0) c.text else c.exp, 12.5f, FontWeight.ExtraBold)
+                                        PreviewFigure(Modifier.fillMaxWidth(), "الصافي", netText(sec.netMinor, activeExportCur), if (sec.netMinor >= 0) c.text else c.exp)
+                                    }
+                                } else {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        PreviewFigure(Modifier.weight(1f), "المدخولات", formatMoney(sec.incomeMinor, activeExportCur), c.inc)
+                                        PreviewFigure(Modifier.weight(1f), "المصروفات", formatMoney(sec.expenseMinor, activeExportCur), c.exp)
+                                        PreviewFigure(Modifier.weight(1f), "الصافي", netText(sec.netMinor, activeExportCur), if (sec.netMinor >= 0) c.text else c.exp)
                                     }
                                 }
                             }
