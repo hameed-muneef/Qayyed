@@ -171,7 +171,13 @@ class BudgetStatementExportTest {
 
         // CSV: two rows of their own before the table.
         val csv = String(BudgetStatementExport.csv(progress, items, "2026-12-22").bytes, Charsets.UTF_8)
-        assertTrue(csv.contains(S.budgetIncomeOfPeriod + "," + app.qayyid.domain.amountText(100_000L, 2)))
+        // The CSV writes the figure through plainDecimal, which is not the same formatter as the text renderers, so the row is
+        // read as a row: the label in the first cell and the figure in the second, compared as a number rather than as a string.
+        // The label carries no comma or quote, so the cell is written as it stands.
+        val incomeRow = csv.lines().first { it.startsWith(S.budgetIncomeOfPeriod + ",") }
+        val cells = incomeRow.split(",")
+        assertTrue("the CSV income row has " + cells.size + " cells", cells.size >= 2)
+        assertEquals(0, java.math.BigDecimal(cells[1]).compareTo(java.math.BigDecimal("1000.00")))
 
         // XLSX: the sheet's own XML carries the label and the figure.
         val xlsx = BudgetStatementExport.xlsx(progress, items, "2026-12-22").bytes
