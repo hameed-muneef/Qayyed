@@ -2519,7 +2519,10 @@ fun CashbookScreen(
     )
 
     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.bg, c.bgEnd)))) {
-        TopBar(S.cashbookTitle, onBack)
+        // At the largest system text the bar drops the app pill so the whole name fits: at 2.0 the pill took a third of a
+        // 320dp bar and «الصندوق والعمليات» wrapped to two lines and still ended in an ellipsis (run 51116304622, frame
+        // cashbook_2_0_actions). Nothing is shrunk; the title keeps the size the merchant chose and gets the width instead.
+        TopBar(title = S.cashbookTitle, onBack = onBack, subtitle = null, trailing = null, hideChromeAtLargeText = true)
         // The one-currency control is not a strip of its own above the list: a strip here cost the list height and squeezed the
         // day headers at the largest font. It sits with the period and currency bar in the first item instead.
         LazyColumn(
