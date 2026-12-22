@@ -2626,6 +2626,13 @@ class BudgetsWalkTest {
         settle()
         rule.expectNothingUnderIsClipped("budget_line_category", "the category field at font scale 2.0")
         rule.expectNothingUnderIsClipped("budget_line_amount", "the amount field at font scale 2.0")
+        // The label needs about 90dp at 2.0 in Tajawal; a field narrower than 200dp cannot give it room beside its own padding
+        // (Moneef's measurement, 22 Dec 2026). This is the assertion a clipped or ellipsised label cannot satisfy.
+        rule.expectTagAtLeastWide("budget_line_category", 200f, "the category field at font scale 2.0")
+        // The rest of the sheet's labels, which the same narrow-row shape put at risk: both dates and the optional responsible field.
+        rule.expectNothingUnderIsClipped("budget_from", "the from-date field at font scale 2.0")
+        rule.expectNothingUnderIsClipped("budget_to", "the to-date field at font scale 2.0")
+        rule.expectNothingUnderIsClipped("budget_line_who", "the responsible field at font scale 2.0")
         shot("dialog_2_0_no_clipping")
     }
 }

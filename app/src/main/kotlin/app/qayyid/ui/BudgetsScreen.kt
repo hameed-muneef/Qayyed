@@ -931,12 +931,11 @@ private fun BudgetDialog(
                 // real control below while all it did was scroll, so on a sheet that already fitted it did nothing at all, and in edit mode
                 // it said Add next to a control that said Edit. Two controls with one label on one surface is a lie about which one acts
                 // (owner's audit, 19 Dec 2026). The card's own «إضافة بند» step is where a line is added now.
-                // One row, with the amount at twice the category's width: an equal split gave the figure about five visible characters at
-                // font 2.0 on 320dp, which is the shape of "it will not take 100,000", and stacking the two cost a row that pushed the
-                // amount field below the fold at the same scale (run 50918597486, thePeopleViewReachesTheSameEditorForASavedBudget).
-                // Twice the width keeps the row count and gives the figure the space (Hameed, 21 Dec 2026).
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_line_category"))
+                // The category takes the whole width, above the amount, in the same column the name field uses. It used to take one
+                // third of a row against the amount's two, which left about 43dp inside the field at 320dp while the floating label
+                // needs about 90dp at font scale 2.0 in Tajawal: a clip whatever the scroll position (Moneef's measurement, 22 Dec
+                // 2026). The label is not shortened - the field is given the room.
+                OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_line_category"))
                 // The value is exactly what the keyboard typed and the grouping is a display only (GroupedAmountTransformation), so the
                 // field never rewrites the text under the keyboard's composing region. What cannot be read as money in this currency is
                 // refused and said, never silently deleted (Hameed, 21 Dec 2026).
@@ -959,9 +958,11 @@ private fun BudgetDialog(
                     visualTransformation = GroupedAmountTransformation(currency),
                     label = { Text(S.budgetAmount + " · " + S.currencyShort(currency)) },
                     singleLine = true,
-                    modifier = Modifier.weight(2f).testTag("budget_line_amount").focusRequester(amountFocus),
+                    // Full width under the category. One row more than the 2:1 split cost, and nothing else was removed to pay for
+                    // it: the sheet scrolls, the add button below is full width, and the 2.0 case scrolls to this field to prove it is
+                    // still reachable (main's question, 22 Dec 2026).
+                    modifier = Modifier.fillMaxWidth().testTag("budget_line_amount").focusRequester(amountFocus),
                 )
-                }
                 if (amountRefused) Text(
                     refusalText, color = LocalTokens.current.rust, fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth().testTag("budget_line_amount_refused"),
@@ -1521,10 +1522,10 @@ private fun BudgetAddLinesDialog(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The fields come first and the saved rows under them: at large text the row he is typing in has to be the first thing on
                 // the sheet, not the third (audit, 19 Dec 2026).
-                // One row, the amount at twice the width, like the editor (21 Dec 2026).
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // The same shape as the editor: the category full width above the amount, because the same third of a row clipped the
+                // same label at 2.0 (Moneef's measurement, 22 Dec 2026).
                 OutlinedTextField(category, { category = it }, label = { Text(S.budgetCategory) }, singleLine = true,
-                    modifier = Modifier.weight(1f).testTag("budget_add_line_category"))
+                    modifier = Modifier.fillMaxWidth().testTag("budget_add_line_category"))
                 OutlinedTextField(
                     value = TextFieldValue(amount, amountSel),
                     onValueChange = { v ->
@@ -1544,9 +1545,8 @@ private fun BudgetAddLinesDialog(
                     visualTransformation = GroupedAmountTransformation(budget.currency),
                     label = { Text(S.budgetAmount) },
                     singleLine = true,
-                    modifier = Modifier.weight(2f).testTag("budget_add_line_amount"),
+                    modifier = Modifier.fillMaxWidth().testTag("budget_add_line_amount"),
                 )
-                }
                 if (amountRefused) Text(
                     refusalText, color = t.rust, fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth().testTag("budget_add_line_amount_refused"),

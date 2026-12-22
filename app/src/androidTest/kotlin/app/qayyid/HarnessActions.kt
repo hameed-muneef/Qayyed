@@ -384,6 +384,23 @@ private fun androidx.compose.ui.semantics.SemanticsNode.withDescendants(): List<
     listOf(this) + children.flatMap { it.withDescendants() }
 
 /**
+ * Fails when [tag] is narrower than [minDp].
+ *
+ * The floating label needs room the field does not always have: at 320dp a category field taking a third of a row left about 43dp
+ * inside it while the label needs about 90dp at font scale 2.0 in Tajawal (Moneef's measurement, 22 Dec 2026). A clipped label and
+ * an ellipsised one both satisfy every presence assertion, and only a width floor states the requirement plainly.
+ */
+internal fun ComposeTestRule.expectTagAtLeastWide(tag: String, minDp: Float, step: String) {
+    val node = oneNodeWithTag(tag, step)
+    val density = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        .targetContext.resources.displayMetrics.density
+    val widthDp = node.boundsInWindow.width / density
+    if (widthDp + 0.5f < minDp) {
+        throw AssertionError("tag " + tag + " is " + widthDp + "dp wide and needs at least " + minDp + "dp; step: " + step)
+    }
+}
+
+/**
  * Fails when anything under [tag] is drawn smaller than the size it measured itself at.
  *
  * Clipping is not intersection: a label cut by the edge above it overlaps nothing and passes every bounds comparison, which is how
