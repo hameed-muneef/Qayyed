@@ -706,7 +706,10 @@ private fun BudgetCard(
             BudgetBar(spentPermille = p.spentPermille, elapsedPermille = p.elapsedPermille)
             // The clock, said in words as well as drawn: 80% spent in week one is a different message from 80% on the 28th.
             Text(
-                if (!counted) S.budgetNoRowsInCurrency
+                // An ended period says so before it says anything about the money: with no rows in it, the card used to answer
+                // «لا توجد حركات بهذه العملة في هذه الفترة» and never mention that the period is over (run 50939045623).
+                if (p.ended) S.budgetStateEnded
+                else if (!counted) S.budgetNoRowsInCurrency
                 else S.budgetElapsed(p.elapsedPermille) + " · " + when (p.state) {
                     Budgets.State.OVER -> S.budgetStateOver
                     Budgets.State.AHEAD -> S.budgetStateAhead
