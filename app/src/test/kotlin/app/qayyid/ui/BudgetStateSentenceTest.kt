@@ -1,6 +1,6 @@
 package app.qayyid.ui
 
-import app.qayyid.Strings as S
+import app.qayyid.S
 import app.qayyid.domain.Budgets
 import org.junit.Assert.assertEquals
 import org.junit.Test
