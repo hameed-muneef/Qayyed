@@ -259,7 +259,7 @@ class Ledger(private val enabledCurrencies: Set<String>) {
         if (!IsoDate.isValid(date)) return err(LedgerError.InvalidDate)
         if (orig.type == EntryType.REVERSAL) return err(LedgerError.CannotReverseReversal)
         // A reversal cannot be dated before the movement it undoes: the pair would then move money out before it came in.
-        if (date < orig.date) return err(LedgerError.ReversalBeforeOriginal)
+        if (date < orig.entryDate) return err(LedgerError.ReversalBeforeOriginal)
         if (isReversed(entryId)) return err(LedgerError.AlreadyReversed)
         if (orig.type == EntryType.DEBT && allocations.any { !it.voided && it.debtId == entryId }) {
             return err(LedgerError.DebtHasActiveAllocations)
