@@ -2293,6 +2293,10 @@ class BudgetsWalkTest {
             currency, cats[1], 5_000L * unit,
             LocalClock.today().withDayOfMonth(1).toString(), LocalClock.today().withDayOfMonth(LocalClock.today().lengthOfMonth()).toString(),
         )
+        // The second card can sit below the fold on a 320dp window, and a LazyColumn does not compose what is off screen: scrolled to
+        // before it is asserted, not assumed composed (run 50944382098: the tag was 0 nodes for that reason).
+        runCatching { rule.scrollToTag("budget_card_" + liveId, "budgets") }
+        settle()
         rule.expectTagShown("budget_over_income_" + liveId, "a live budget whose plan is above its income says nothing about it")
     }
 
