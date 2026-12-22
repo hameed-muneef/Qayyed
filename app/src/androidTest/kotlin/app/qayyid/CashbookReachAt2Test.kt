@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -583,6 +585,13 @@ class CashbookReachAt2Test {
         click("cash_card_analytics")
         settle()
         shot("cashbook_2_0_analysis")
+        // The frame alone says a label collapsed, not which composable owns it: the tree names the node and its bounds, so the
+        // next fix is made against evidence instead of a guess.
+        runCatching {
+            val tree = rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 40)
+            saveFile("ANALYTICS_TREE.txt", tree.toByteArray())
+            println("ANALYTICS_TREE_BYTES " + tree.length)
+        }
         pressBack()
         settle()
         scrollUntilShown("cashbook_toggle_export")
