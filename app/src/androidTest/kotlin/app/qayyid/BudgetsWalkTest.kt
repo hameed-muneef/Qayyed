@@ -2590,6 +2590,10 @@ class BudgetsWalkTest {
         click("cashbook_add_expense")
         waitTag("cash_amount_input")
         settle()
+        // The category is part of the draft: picked explicitly rather than trusting the form's default, so a refusal for "no
+        // category" cannot be mistaken for a save that never reached the app - which is exactly how this case failed on the first
+        // run (20s wait, no entry, no message read).
+        runCatching { click("cat_" + catA) }
         clearAndType("cash_amount_input", "1234567")
         settle()
         // Seven digits, drawn grouped: the figure arrived whole. The semantics carry the grouped display, so this proves the digits
