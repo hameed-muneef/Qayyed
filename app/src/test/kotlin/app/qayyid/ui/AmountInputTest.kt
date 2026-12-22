@@ -220,33 +220,36 @@ class AmountInputTest {
     }
 
     /**
-     * The budget fields' rule: what would change the figure he typed is refused and said, a thousands comma in the whole part
-     * is not a change, and nothing he typed is deleted under his eyes (Hameed, 21 Dec 2026).
+     * The fields' rule, now one rule for all of them: what would change the figure he typed, or make the sanitiser drop
+     * something, is refused and said, and nothing he typed is deleted under his eyes (Hameed, 21 Dec 2026; unified across the
+     * cashbox, the entry form and the wallet, 22 Dec 2026).
      */
-    @Test fun theBudgetFieldRefusesWhatWouldChangeTheNumber() {
-        // A thousands comma in the whole part is presentation: the sanitiser drops it and the display regroups the same digits.
-        assertFalse(refusesBudgetAmountChange("100", "100,", "YER"))
-        assertFalse(refusesBudgetAmountChange("1,000", "1,000,", "YER"))
+    @Test fun theAmountFieldsRefuseWhatWouldChangeTheNumber() {
+        // A thousands comma inside the whole part groups it and changes nothing: accepted, and the display regroups the digits.
+        assertFalse(refusesAmountChange("1,000", "1,000,000", "YER"))
+        assertFalse(refusesAmountChange("100", "1,000", "YER"))
+        // A trailing comma is not a grouping, so it is refused and the separator's own sentence says why.
+        assertTrue(refusesAmountChange("100", "100,", "YER"))
+        assertEquals(AmountRefusal.SEPARATOR, amountRefusal("100", "100,", "YER"))
         // A dot where the currency has no decimals would have been deleted and the figure read as another number. JPY is the
         // zero-decimal currency this book offers; YER, the book's own, carries two.
-        assertTrue(refusesBudgetAmountChange("100", "100.", "JPY"))
-        assertTrue(refusesBudgetAmountChange("100", "100.0", "JPY"))
-        assertFalse(refusesBudgetAmountChange("100", "100.", "YER"))
+        assertTrue(refusesAmountChange("100", "100.", "JPY"))
+        assertTrue(refusesAmountChange("100", "100.0", "JPY"))
+        assertFalse(refusesAmountChange("100", "100.", "YER"))
         // A third decimal in a two-decimal currency would have been dropped without a word.
-        assertTrue(refusesBudgetAmountChange("100.00", "100.001", "YER"))
-        assertFalse(refusesBudgetAmountChange("100.0", "100.01", "YER"))
+        assertTrue(refusesAmountChange("100.00", "100.001", "YER"))
+        assertFalse(refusesAmountChange("100.0", "100.01", "YER"))
         // A comma after the decimal point would have merged the fraction into the whole part.
-        assertTrue(refusesBudgetAmountChange("12.5", "12.5,", "YER"))
+        assertTrue(refusesAmountChange("12.5", "12.5,", "YER"))
         // A letter or a space would have been deleted under his eyes.
-        assertTrue(refusesBudgetAmountChange("100", "100x", "YER"))
-        assertTrue(refusesBudgetAmountChange("100", "100 ", "YER"))
+        assertTrue(refusesAmountChange("100", "100x", "YER"))
+        assertTrue(refusesAmountChange("100", "100 ", "YER"))
         // A digit, an Arabic-Indic digit and a deletion are all fine.
-        assertFalse(refusesBudgetAmountChange("100", "1000", "YER"))
-        assertFalse(refusesBudgetAmountChange("100", "100\u0661", "YER"))
-        assertFalse(refusesBudgetAmountChange("1,000", "100", "YER"))
+        assertFalse(refusesAmountChange("100", "1000", "YER"))
+        assertFalse(refusesAmountChange("100", "100\u0661", "YER"))
+        assertFalse(refusesAmountChange("1,000", "100", "YER"))
         // A paste carrying a decimal point in a currency with none is refused whole rather than read as another figure.
-        assertTrue(refusesBudgetAmountChange("100", "100.000", "JPY"))
-        assertFalse(refusesBudgetAmountChange("100", "1,000,000", "YER"))
+        assertTrue(refusesAmountChange("100", "100.000", "JPY"))
     }
 
     /** The ledger's documented cap, refused at the field instead of only at save (S3a/S3b, 21 Dec 2026). */
