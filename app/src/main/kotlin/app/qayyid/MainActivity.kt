@@ -772,6 +772,9 @@ fun QayyidRoot(
                 withContext(Dispatchers.Main.immediate) { toast(if (rewrite.unreadable) S.budgetsUnreadableRename else S.errGeneric) }
                 return@launch
             }
+            // The warning memory moves with the category in the same action: a renamed line that kept its old key would announce
+            // the same crossing twice (main's sweep, 22 Dec 2026).
+            runCatching { BudgetWarningMemory(app, app.mode()).renameCategory(oldName, newName) }
             cashRun({ app.cashbook.renameCategory(kind, oldName, newName) }, onFail = {
                 val previous = rewrite.previous
                 // The rollback's own result is reported, not swallowed: a failed put-back leaves the budgets on the new name and the cashbox on
@@ -1056,7 +1059,21 @@ fun QayyidRoot(
                 // it: the filter and the add form would stop offering it and every total would still carry it (17 Dec 2026).
                 val used = app.cashbook.snapshot().entries.count { it.kind == kind && it.category == name }
                 if (used > 0) toast(S.cashCategoryInUse(used))
-                else cashRun({ app.cashbook.removeCategory(kind, name) })
+                else scope.launch {
+                    // A category a budget line still names is refused too, and the number of lines is said. Renaming moves those
+                    // lines with it (renameCategoryEverywhere), so a delete that left them behind would leave a line pointing at a
+                    // name the cashbook no longer offers: it spends 0 all period and reads «0 / 200,000» against a category that is
+                    // gone (main's sweep, 22 Dec 2026). A budgets file that cannot be read is already reported at launch, so it does
+                    // not block a cashbook action: the delete proceeds and nothing new is orphaned that he can see.
+                    val planned = if (kind == CashKind.EXPENSE) withContext(Dispatchers.IO) {
+                        runCatching { BudgetBook.of(app, app.mode()).load()?.sumOf { b -> b.lines.count { it.category == name } } ?: 0 }
+                            .getOrDefault(0)
+                    } else 0
+                    withContext(Dispatchers.Main.immediate) {
+                        if (planned > 0) toast(S.cashCategoryInUseByBudget(planned))
+                        else cashRun({ app.cashbook.removeCategory(kind, name) })
+                    }
+                }
             },
             onResetCategories = { kind ->
                 // A reset drops every custom category at once, so it is refused while live entries still name one: the tap

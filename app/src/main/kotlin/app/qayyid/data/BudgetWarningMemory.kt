@@ -38,6 +38,20 @@ class BudgetWarningMemory(context: Context, private val mode: Mode) {
         sp.edit().putString(key, BudgetWarnings.encode(cur - entryKey)).apply()
     }
 
+    /**
+     * Moves every line's memory from [oldName] to [newName], so a renamed line keeps what was already said about it.
+     *
+     * The key is budgetId|category|period (BudgetWarnings.kt:38-40). A rename that left the old key behind let the next run find a
+     * fresh one and announce the same crossing twice: a line at 120% warned yesterday, he renames its category, and it warns again
+     * about the same overspend (main's sweep, 22 Dec 2026). Where both keys exist - a rename that folded one line into another -
+     * the further-along level wins, because the fault being fixed is a repeat and a level already said must not be said again.
+     */
+    fun renameCategory(oldName: String, newName: String) {
+        val cur = load()
+        val moved = BudgetWarnings.renamed(cur, oldName, newName)
+        if (moved != cur) sp.edit().putString(key, BudgetWarnings.encode(moved)).apply()
+    }
+
     /** Everything forgotten for this book. A restore calls this: the restored rows are not the rows the warnings were about. */
     fun clear() {
         sp.edit().remove(key).apply()

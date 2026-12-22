@@ -1140,6 +1140,12 @@ object S {
     const val budgetEditHint = "عدّل الاسم أو الفترة أو البنود، ثم احفظ."
     /** A cashbook category that entries still point at: refused, and the refusal carries the number. */
     fun cashCategoryInUse(count: Int) = "لا يمكن حذف هذا التصنيف: عليه " + count + " حركة. انقل حركاته أو أعد تسميته أولًا."
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the same refusal as [cashCategoryInUse], for the budget lines
+     * that name the category rather than the cashbook rows. Deleting it would leave the plan pointing at a name the book no longer
+     * offers.
+     */
+    fun cashCategoryInUseByBudget(count: Int) = "لا يمكن حذف هذا التصنيف: عليه " + count + " بندًا في الميزانيات. انقله إلى تصنيف آخر أو أعد تسميته أولًا."
     /** Composed by the agent, for Hameed to reword: the same rule as the delete above, for the reset that drops every custom category at once. */
     fun cashResetRefused(count: Int) = "لا يمكن استعادة التصنيفات الافتراضية: على التصنيفات المخصّصة " + count + " حركة. انقل حركاتها أو أعد تسميتها أولًا."
     // Why the save button is not live yet, in the order the dialog asks for it. A dead button with no reason is what made him think the app
