@@ -885,26 +885,46 @@ private fun CashBreakdownBarRow(
 ) {
     val pct = (b.fraction * 100f).toInt().coerceIn(0, 100)
     val alpha = (1f - rankIndex * 0.13f).coerceAtLeast(0.45f)
+    // At the largest system text the figure and the percentage together are wider than the row, and the category, which is the
+    // thing being read, was the part that gave way: its weight(1f) shrank to a sliver and every letter wrapped onto its own line
+    // (run 51138008260, frame 02_cashbook_2_0_analysis). So above scale 1.4 the category takes the full width on its own line and
+    // the figure sits under it, instead of the two sharing one line and the category losing.
+    val bigFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+    @Composable
+    fun CategoryLabel(mod: Modifier) {
+        Text(
+            if (b.isAuto) "${b.category} · تلقائي" else b.category,
+            color = c.text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = if (bigFont) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = mod,
+        )
+    }
+    @Composable
+    fun Figures() {
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(formatMoneyEquivalent(b.amountMinor, cur), color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            Text("·", color = c.text3, fontSize = 11.sp)
+            Text("\u2066$pct%\u2069", color = c.text2, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                if (b.isAuto) "${b.category} · تلقائي" else b.category,
-                color = c.text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(formatMoneyEquivalent(b.amountMinor, cur), color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                Text("·", color = c.text3, fontSize = 11.sp)
-                Text("\u2066$pct%\u2069", color = c.text2, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        if (bigFont) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                CategoryLabel(Modifier.fillMaxWidth())
+                Figures()
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CategoryLabel(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Figures()
             }
         }
         Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp)).background(c.recessed)) {
