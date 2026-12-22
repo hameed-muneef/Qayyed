@@ -765,6 +765,11 @@ object S {
     // COMPOSED BY THE AGENT (20 Dec 2026) for the owner to reword: Home's one line when a file this book owns could not be read
     // at launch. It names the restore route because that is the way back, and it does not claim the data is lost.
     const val homeStartupReadBudgets = "تعذّرت قراءة ملف الميزانيات ولم يتغيّر. إذا كانت لديك نسخة، يمكنك استعادتها من «النسخ الاحتياطي»."
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: a write the app refused, said on Home after the fact. Not the
+     * read notice above: a refused write and an unreadable file are different faults, and this one names the operation that failed.
+     */
+    fun homeWriteRefused(kind: String) = "تعذّر حفظ آخر تعديل (" + kind + ") فلم يُكتب في الملف. جرّب مرة أخرى، وإن تكرّر فصدّر نسخة احتياطية وتأكد من مساحة التخزين."
     const val backupFailed = "لم يتم حفظ النسخة. بياناتك كما هي."
     const val chooseFile = "اختر ملف النسخة"
     const val restoreIntro = "اختر ملف النسخة ثم اكتب كلمة السر أو مفتاح الاسترداد."

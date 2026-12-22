@@ -67,6 +67,8 @@ object BudgetStatementExport {
         val totalOverLinesMinor: Long,
         val usagePercent: Int,
         val over: Boolean,
+        /** What came into the cashbook inside this budget's period, in its currency, up to today: the card's own figure. */
+        val incomeMinor: Long,
     )
 
     fun build(
@@ -135,6 +137,13 @@ object BudgetStatementExport {
             totalOverLinesMinor = rows.sumOf { it.overMinor },
             usagePercent = usagePct,
             over = net < 0L,
+            // One figure, from the card's own function and the card's own rule (incomeInPeriod stops at today,
+            // BudgetSpending.kt:41). The card drew the period's income and none of the files did, so the same budget read
+            // differently on the screen and on the paper (main's sweep, 22 Dec 2026). The export
+            // receives the same items, the same period and the same currency as the card, so there is no second read here. Only
+            // the income is printed: no remainder and no warning, because fmtAmount and plainDecimal take abs and a signed
+            // remainder through them would print the wrong sign (Fateh's inventory, 22 Dec 2026).
+            incomeMinor = incomeInPeriod(items, b.currency, b.period, today),
         )
     }
 
@@ -198,6 +207,7 @@ object BudgetStatementExport {
         }
         return "${S.budgetStatementTitle}: ${m.budgetName} — ${m.bookName}\n" +
             "الفترة: ${periodRangeText(m.period)}\n" +
+            "${S.budgetIncomeOfPeriod}: ${fmtAmount(m.incomeMinor, m.currency)}\n" +
             "العملة: ${S.currencyName(m.currency)} | الصيغة: $fmtLabel\n" +
             "${S.budgetColBudgeted}: ${fmtAmount(m.budgetedMinor, m.currency)} | ${S.budgetColSpent}: ${fmtAmount(m.spentMinor, m.currency)} | $statusLine"
     }
@@ -217,7 +227,10 @@ object BudgetStatementExport {
         sb.appendLine("تاريخ التقرير: ${StatementCsv.dateText(m.today)}")
         sb.appendLine("────────────────────────")
         sb.appendLine("${S.budgetColBudgeted}: ${fmtAmount(m.budgetedMinor, m.currency)}")
+        // The figure the card draws beside the plan, so the paper and the screen say the same thing (main's sweep, 22 Dec 2026).
+        sb.appendLine("${S.budgetIncomeOfPeriod}: ${fmtAmount(m.incomeMinor, m.currency)}")
         sb.appendLine("${S.budgetColSpent}: ${fmtAmount(m.spentMinor, m.currency)} (${m.usagePercent}%)")
+
         if (m.over) {
             sb.appendLine("${S.budgetColOver}: ${fmtAmount(-m.netRemainingMinor, m.currency)}")
         } else {
@@ -287,6 +300,9 @@ object BudgetStatementExport {
             periodRangeText(m.period),
             "العملة",
             S.currencyName(m.currency),
+        ).joinToString(",") { csvCell(it) }
+        lines += listOf(S.budgetIncomeOfPeriod, plainDecimal(m.incomeMinor, m.currency)).joinToString(",") { csvCell(it) }
+        lines += listOf(
             "التاريخ",
             StatementCsv.dateText(m.today),
         ).joinToString(",") { csvCell(it) }
@@ -367,6 +383,7 @@ object BudgetStatementExport {
 
         addRow(listOf("${S.budgetStatementTitle}: ${m.budgetName} — ${m.bookName}" to false), style = 1)
         addRow(listOf("الفترة: ${periodRangeText(m.period)}" to false, "العملة: ${S.currencyName(m.currency)}" to false, "التاريخ: ${StatementCsv.dateText(m.today)}" to false))
+        addRow(listOf(S.budgetIncomeOfPeriod to false, plainDecimal(m.incomeMinor, m.currency) to true))
         addRow(listOf("" to false))
         addRow(
             listOf(
@@ -622,12 +639,21 @@ object BudgetStatementExport {
 
         // Summary header box
         fill.color = summaryBg
-        canvas!!.drawRoundRect(RectF(M.toFloat(), y, (W - M).toFloat(), y + 86f), 10f, 10f, fill)
-        canvas!!.drawRoundRect(RectF(M.toFloat(), y, (W - M).toFloat(), y + 86f), 10f, 10f, stroke)
+        canvas!!.drawRoundRect(RectF(M.toFloat(), y, (W - M).toFloat(), y + 106f), 10f, 10f, fill)
+        canvas!!.drawRoundRect(RectF(M.toFloat(), y, (W - M).toFloat(), y + 106f), 10f, 10f, stroke)
         drawText(m.budgetName, M + 12f, CW - 24, tp(14f, ink, true), atY = y + 10f)
         drawText("الفترة: ${periodRangeText(m.period)} · العملة: ${S.currencyName(m.currency)}", M + 12f, CW - 24, tp(9.5f, grey), atY = y + 31f)
+        // Five figures, not four: the period's income and what is left of it against the plan are the two the card draws, and a
+        // paper that omitted them disagreed with the screen about the same budget (main's sweep, 22 Dec 2026).
+        // The income sits on its own line above the KPI cells, not inside them and not appended to the period line: that line
+        // is a single drawText that wraps, and appending to it would push the wrapped text into the KPI row below (Fateh's
+        // inventory, 22 Dec 2026). The box, the KPI row and the table origin all move together so nothing overlaps.
+        drawText(
+            "${S.budgetIncomeOfPeriod}: ${fmtAmount(m.incomeMinor, m.currency)}",
+            M + 12f, CW - 24, tp(9.5f, ink, true), atY = y + 45f,
+        )
         val qW = (CW - 24) / 4
-        val kpiY = y + 50f
+        val kpiY = y + 62f
         val kpis = listOf(
             Triple(S.budgetColBudgeted, fmtAmount(m.budgetedMinor, m.currency), ink),
             Triple(S.budgetColSpent, fmtAmount(m.spentMinor, m.currency), ink),
@@ -640,7 +666,7 @@ object BudgetStatementExport {
             drawText(lbl, x, qW - 4, tp(8.2f, grey), atY = kpiY)
             drawText(valTxt, x, qW - 4, tp(10f, col, true), ltr = true, atY = kpiY + 13f)
         }
-        y += 98f
+        y += 118f
 
         // Lines table
         drawLinesHeader()

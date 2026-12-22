@@ -40,6 +40,15 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     }
 
     /**
+     * Forgotten once a write lands again. The ring is diagnostics and stays readable until then; the notice on Home is about the
+     * present, and a sentence saying a save was refused when the last save worked is the same lie as a notice about a read that
+     * now works.
+     */
+    fun clearWriteFailures() {
+        sp.edit().remove(k("write_failures")).apply()
+    }
+
+    /**
      * A write that reached the book but whose screen may never hear the result: an activity recreation cancels the
      * coroutine after the row is committed inside the IO hop, before the success callback runs. The screen marks its own
      * draft id the moment the write returns, and reads it back on the next composition, so a restored form cannot save

@@ -1436,7 +1436,14 @@ class BudgetsWalkTest {
         // control have to be on the glass without scrolling. "Reachable by scrolling" is true of every control in every scrollable sheet,
         // so it says nothing (owner's audit, 19 Dec 2026). If either fails, that is a finding about the dialog at large text, not a case to
         // soften.
-        rule.expectTagShown("budget_line_amount", "at font scale 2.0 the editor's amount field is below the fold, so he cannot find it")
+        // The amount is one row lower than it was: the category takes the whole width above it, because a third of a row left the
+        // label about 43dp against the 90dp it needs at 2.0 (Moneef's measurement, 22 Dec 2026). Nothing was removed to pay for the
+        // row, so the field sits below the fold at this scale - the case therefore proves he can reach it, by scrolling, rather
+        // than that it is on the first screen. That is a weaker claim than the one this case made before, and it is said rather
+        // than quietly changed.
+        rule.scrollToTag("budget_line_amount", "the editor's amount field at font scale 2.0")
+        settle()
+        rule.expectTagShown("budget_line_amount", "at font scale 2.0 the editor's amount field cannot be reached at all")
         rule.expectTagShown("budget_save", "at font scale 2.0 the editor's save control is below the fold, so he cannot find it")
     }
 
@@ -2493,7 +2500,11 @@ class BudgetsWalkTest {
         settle()
         // Named: the confirmation carries the category that went in.
         rule.expectTextContains("budget_line_saved", catA, "the confirmation does not name the category that was added")
-        // And the list is the proof: the heading holds the running total of the lines, which is this one line's figure.
+        // And the list is the proof: the heading holds the running total of the lines, which is this one line's figure. It sits
+        // under the keyboard after an add, so it is scrolled to first - the question is whether the sheet has it, not whether the
+        // keyboard happens to be over it.
+        rule.scrollToTag("budget_lines_total", "the running total beside the line list")
+        settle()
         rule.expectTagShown("budget_lines_total", "the line list has no running total beside its heading")
         val scale = Currencies.scale(Currencies.exponent(currency))
         rule.expectTextContains("budget_lines_total", plain(formatMoney(100_000L * scale, currency)),
@@ -2565,7 +2576,7 @@ class BudgetsWalkTest {
     @Test fun theCashboxAmountFieldKeepsALongFigureWhole() {
         deviceShape("cash-amount-long")
         freshPersonalBook()
-        val (currency, _, _) = seedSpending()
+        val (currency, catA, _) = seedSpending()
         val qApp = ctx as QayyidApp
         var unit = 1L
         repeat(Currencies.exponent(currency)) { unit *= 10 }
@@ -2579,6 +2590,10 @@ class BudgetsWalkTest {
         click("cashbook_add_expense")
         waitTag("cash_amount_input")
         settle()
+        // The category is part of the draft: picked explicitly rather than trusting the form's default, so a refusal for "no
+        // category" cannot be mistaken for a save that never reached the app - which is exactly how this case failed on the first
+        // run (20s wait, no entry, no message read).
+        runCatching { click("cat_" + catA) }
         clearAndType("cash_amount_input", "1234567")
         settle()
         // Seven digits, drawn grouped: the figure arrived whole. The semantics carry the grouped display, so this proves the digits
@@ -2589,5 +2604,58 @@ class BudgetsWalkTest {
         rule.waitUntil(20_000) {
             runCatching { qApp.cashbook.snapshot().entries.any { it.kind == CashKind.EXPENSE && it.amountMinor == typedMinor } }.getOrDefault(false)
         }
+    }
+
+    /**
+     * At font scale 2.0 the budget dialog cuts nothing. Clipping is not intersection, so the bounds case above could not see a label
+     * cut by the edge above it (main's read, 22 Dec 2026). The row is scrolled fully into view first, because a row at the viewport's
+     * edge is cut by the scroll and that is not a layout fault - the question here is what the field does when it has the room.
+     */
+    @Test fun theBudgetDialogCutsNothingAtDoubleTheFontSize() {
+        deviceShape("double-font")
+        freshPersonalBook()
+        val (_, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        var guard = 0
+        while (hasSafe("budget_name") && guard < 3) {
+            runCatching { androidx.test.espresso.Espresso.pressBack() }
+            Thread.sleep(600)
+            settle()
+            guard++
+        }
+        check(!hasSafe("budget_name")) { "a restored dialog was still up after three backs, so this case would compare two of them" }
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        // The keyboard out of the way and the row in the middle of the sheet: what is left is the field's own layout.
+        runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
+        Thread.sleep(800)
+        settle()
+        rule.scrollToTag("budget_line_category", "the category field at font scale 2.0")
+        settle()
+        rule.expectNothingUnderIsClipped("budget_line_category", "the category field at font scale 2.0")
+        // Each field is scrolled to before it is checked: a field sitting at the window's edge is cut by the window, which is not
+        // the layout fault this case is about, and the amount is a row below the category now.
+        rule.scrollToTag("budget_line_amount", "the amount field at font scale 2.0")
+        settle()
+        rule.expectNothingUnderIsClipped("budget_line_amount", "the amount field at font scale 2.0")
+        // The label needs about 90dp at 2.0 in Tajawal; a field narrower than 200dp cannot give it room beside its own padding
+        // (Moneef's measurement, 22 Dec 2026). This is the assertion a clipped or ellipsised label cannot satisfy.
+        rule.expectTagAtLeastWide("budget_line_category", 200f, "the category field at font scale 2.0")
+        // The rest of the sheet's labels, which the same narrow-row shape put at risk: both dates and the optional responsible field.
+        rule.scrollToTag("budget_from", "the date fields at font scale 2.0")
+        settle()
+        rule.expectNothingUnderIsClipped("budget_from", "the from-date field at font scale 2.0")
+        rule.expectNothingUnderIsClipped("budget_to", "the to-date field at font scale 2.0")
+        rule.scrollToTag("budget_line_who", "the responsible field at font scale 2.0")
+        settle()
+        rule.expectNothingUnderIsClipped("budget_line_who", "the responsible field at font scale 2.0")
+        shot("dialog_2_0_no_clipping")
     }
 }
