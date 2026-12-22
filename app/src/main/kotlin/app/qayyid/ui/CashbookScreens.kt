@@ -301,58 +301,53 @@ internal fun insertedChar(previous: String, raw: String): Char? {
     return raw.getOrNull(i)
 }
 
-/**
- * One rule for every amount field, typed or pasted: a change that cannot be read as money in this currency is refused and the
- * field keeps what it had, so the app never saves a figure the merchant did not type and never silently drops one he did.
- *
- * The pasted case is [refusesPastedAmount], unchanged. What this adds is the keystroke, which used to be cut instead of
- * refused: an extra decimal digit was dropped by the sanitiser, and a typed separator was deleted by it, which is how a typed
- * "12,5" ended as 125. Both are refused now, with the same message, and the field keeps the text he typed so he can fix it.
- * A deletion is always allowed, because it can leave a comma that no longer groups and that has to stay editable.
- */
-internal fun refusesAmountChange(previous: String, raw: String, currency: String): Boolean {
-    if (raw.length > previous.length + 1) return refusesPastedAmount(previous, raw, currency)
-    if (raw.length != previous.length + 1) return false
-    if (overlongFraction(raw, currency)) return true
-    val added = insertedChar(previous, raw)
-    if (added == ',' || added == '\u066C') return malformedSeparator(raw)
-    // A decimal point in a currency that has no decimals. A bare point carries no fraction digits, so [overlongFraction] never
-    // saw it and the keystroke was accepted; the sanitiser then dropped the point, because "decimals > 0" is false, and the next
-    // digit joined the whole part: typing 1, 2, point, 5 in JPY read 125 and saved 125. The paste path already refuses the whole
-    // "12.5", so the two disagreed and the typed one was the silent one. Refused now, the same way an extra decimal digit is.
-    if ((added == '.' || added == '\u066B') && app.qayyid.domain.Currencies.exponent(currency) == 0) return true
-    return false
-}
+/** Why an amount field would not take a change. The cause is kept so the field can say which one it was. */
+internal enum class AmountRefusal { NONE, FRACTION, NO_DECIMALS, SEPARATOR, NOT_MONEY }
 
 /**
- * The budget fields' rule, which is the shared one for the two faults that change the number and a laxer one for the
- * separator: a change that would change the figure he typed is refused and said, and a character the sanitiser would
- * throw away is refused too, so the field never deletes something he typed under his eyes.
+ * One rule for every amount field, whatever route the text arrived by: the question is not how the change happened but whether
+ * the field can read the result as money in this currency without dropping anything.
  *
- * A thousands comma in the whole part is not a change to the number - the sanitiser drops it and the display regroups
- * the same digits - so it is accepted; a comma after the decimal point is a change, so it is refused. A dot in a
- * currency with no decimals and a third decimal in a two-decimal currency are both refused here instead of being
- * deleted (Hameed, 21 Dec 2026: the budget amount field turned what he typed into a different number and said nothing).
+ * Every paste rule here used to infer "this was a paste" from net text growth (raw.length > previous.length + 1), which is a guess
+ * about what the keyboard did rather than a fact about it: a same-length replacement slipped past it, and an IME that delivers a
+ * paste as separate keystrokes took the typing path instead (Fateh's closeout, 22 Dec 2026). Asking about the result makes the
+ * route irrelevant, and a selection replaced with «12,5» is then just one more way of producing text that cannot be read.
+ *
+ * A deletion is always allowed, because it can leave a comma that no longer groups ("1,23") and that has to stay editable.
  */
-internal fun refusesBudgetAmountChange(previous: String, raw: String, currency: String): Boolean {
-    if (raw == previous) return false
+internal fun amountRefusal(previous: String, raw: String, currency: String): AmountRefusal {
+    if (raw == previous || raw.length < previous.length || raw.isEmpty()) return AmountRefusal.NONE
+    val n = app.qayyid.domain.Digits.toAscii(raw).replace('\u066C', ',')
+    // Anything the sanitiser would have to delete - a letter, a space, a second point, a stray mark - is refused instead, so the
+    // field never removes something he typed under his eyes.
+    if (!n.all { it.isDigit() || it == ',' || it == '.' }) return AmountRefusal.NOT_MONEY
+    if (n.count { it == '.' } > 1) return AmountRefusal.NOT_MONEY
     val exponent = app.qayyid.domain.Currencies.exponent(currency)
-    if (raw.length > previous.length + 1) {
-        // A paste carrying a decimal point in a currency that has none was read as a different number by the sanitiser.
-        if (exponent == 0 && app.qayyid.domain.Digits.toAscii(raw).contains('.')) return true
-        return refusesPastedAmount(previous, raw, currency)
+    val dot = n.indexOf('.')
+    if (dot >= 0) {
+        if (exponent == 0) return AmountRefusal.NO_DECIMALS
+        val frac = n.substring(dot + 1)
+        if (frac.contains(',')) return AmountRefusal.SEPARATOR
+        if (frac.count { it.isDigit() } > exponent) return AmountRefusal.FRACTION
     }
-    // A deletion is always allowed, and a replacement of the same length is what a selection overwrite looks like.
-    if (raw.length <= previous.length) return false
-    if (overlongFraction(raw, currency)) return true
-    val added = insertedChar(previous, raw) ?: return false
-    if ((added == '.' || added == '\u066B') && exponent == 0) return true
-    if (added == ',' || added == '\u066C') {
-        val afterPoint = raw.substringAfter('.', "")
-        return afterPoint.contains(',') || afterPoint.contains('\u066C')
-    }
-    // Anything else the sanitiser would drop (a letter, a space, a stray mark) is refused rather than silently removed.
-    return sanitizeAmountInput(raw, currency).length <= sanitizeAmountInput(previous, currency).length
+    val whole = n.substringBefore('.')
+    if (whole.contains(',') && !validThousands(whole)) return AmountRefusal.SEPARATOR
+    return AmountRefusal.NONE
+}
+
+/** True when the field must keep what it had. The reason is [amountRefusal]. */
+internal fun refusesAmountChange(previous: String, raw: String, currency: String): Boolean =
+    amountRefusal(previous, raw, currency) != AmountRefusal.NONE
+
+/**
+ * What the field says when it refuses, in the words of the cause. One sentence for a long fraction, a typed comma, a letter and a
+ * dot in a zero-decimal currency told a merchant nothing about what to do (Fateh's sweep, 22 Dec 2026).
+ */
+internal fun amountRefusalText(reason: AmountRefusal, currency: String): String = when (reason) {
+    AmountRefusal.FRACTION -> S.amountFractionLimit(app.qayyid.domain.Currencies.exponent(currency))
+    AmountRefusal.NO_DECIMALS -> S.amountNoDecimals
+    AmountRefusal.SEPARATOR -> S.amountSeparator
+    else -> S.amountNotMoney
 }
 
 /**
@@ -2837,17 +2832,21 @@ fun AddCashEntryScreen(
                                 BasicTextField(
                                     value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
                                     onValueChange = { v ->
-                                        if (refusesAmountChange(text, v.text, cur)) {
-                                            // Refused, and said so with the form's own invalid-amount message: the field keeps
-                                            // what it had. A typed extra digit stays silent, as it always was.
-                                            error = S.errPasteCurrency
-                                        } else {
-                                            val g = groupedAmountInput(v.text, cur, v.selection.end)
-                                            text = g.text
-                                            amountSelOffset = g.cursor
-                                            error = null
+                                        // The value is exactly what the keyboard left, and the grouping is a display only: a field
+                                        // that rewrites its own text inside onValueChange is how digits stop arriving after the app
+                                        // inserts a separator the keyboard never typed (Hameed, 21 Dec 2026).
+                                        val reason = amountRefusal(text, v.text, cur)
+                                        if (reason != AmountRefusal.NONE) error = amountRefusalText(reason, cur)
+                                        else {
+                                            text = v.text
+                                            amountSelOffset = v.selection.end
+                                            // The cap speaks here, at the field, the same way it does in a budget: inline and at once,
+                                            // not at Save and not as a toast.
+                                            error = if (amountAboveLedgerLimit(v.text, cur))
+                                                S.budgetAmountAboveLimit(formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, cur)) else null
                                         }
                                     },
+                                    visualTransformation = GroupedAmountTransformation(cur),
                                     singleLine = true,
                                     textStyle = TextStyle(
                                         fontFamily = Tajawal,
@@ -3137,8 +3136,8 @@ fun AddCashEntryScreen(
                     } else if (minor == null || minor <= 0L) {
                         error = S.errAmount
                     } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
-                        // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
-                        error = S.errTooBig
+                        // The same sentence the field shows inline, so one cap is not said two ways on one form.
+                        error = S.budgetAmountAboveLimit(formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, cur))
                     } else if (saving) {
                         // a save is already on its way: ignore this tap before anything is asked, so a dialog never leads to a no-op
                     } else if (kind == CashKind.INCOME && selectedCat == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && openingBalanceExists()) {

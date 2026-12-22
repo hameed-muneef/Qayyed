@@ -636,6 +636,14 @@ object S {
      * neutral. Composed by the agent as a stand-in, for Hameed to replace with his own wording.
      */
     const val errPasteCurrency = "هذا الرقم لا يناسب هذه العملة"
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the amount field's refusals, one sentence per cause. One
+     * sentence for a long fraction, a typed comma, a letter and a dot in a zero-decimal currency told him nothing about what to do.
+     */
+    fun amountFractionLimit(places: Int) = "هذه العملة تقبل " + places + " منزلة عشرية فقط."
+    const val amountNoDecimals = "هذه العملة لا تقبل كسورًا."
+    const val amountSeparator = "الفاصلة تفصل الآلاف فقط، ولا تُكتب بعد الفاصلة العشرية."
+    const val amountNotMoney = "اكتب الأرقام فقط، دون حروف أو مسافات."
     const val errTooBig = "المبلغ كبير جدًا"
     const val errAlreadyCancelled = "هذا القيد ملغى من قبل"
     // The refusal names both ways out, because a debt held by a payment cannot be cancelled until that payment is gone: the

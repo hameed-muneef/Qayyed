@@ -815,6 +815,8 @@ private fun BudgetDialog(
     // A keystroke that would have changed the number, and a figure above the ledger's cap, are refused here and said under the
     // field: the field keeps exactly what he typed, and nothing is deleted or rounded under his eyes (Hameed, 21 Dec 2026).
     var amountRefused by remember { mutableStateOf(false) }
+    // Which cause refused the last keystroke, so the line under the field names it instead of one sentence for four faults.
+    var refusalText by remember { mutableStateOf("") }
     var amountTooLarge by remember { mutableStateOf(false) }
     var who by remember { mutableStateOf("") }
     var lines by remember(existing) { mutableStateOf(existing?.lines ?: emptyList()) }
@@ -938,8 +940,10 @@ private fun BudgetDialog(
                 OutlinedTextField(
                     value = TextFieldValue(amount, amountSel),
                     onValueChange = { v ->
+                        // The same rule the cashbox, the entry form and the wallet use, and it says which cause refused him.
+                        val reason = amountRefusal(amount, v.text, currency)
                         when {
-                            refusesBudgetAmountChange(amount, v.text, currency) -> amountRefused = true
+                            reason != AmountRefusal.NONE -> { amountRefused = true; refusalText = amountRefusalText(reason, currency) }
                             amountAboveLedgerLimit(v.text, currency) -> amountTooLarge = true
                             else -> {
                                 amount = v.text
@@ -956,7 +960,7 @@ private fun BudgetDialog(
                 )
                 }
                 if (amountRefused) Text(
-                    S.errPasteCurrency, color = LocalTokens.current.rust, fontSize = 12.sp,
+                    refusalText, color = LocalTokens.current.rust, fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth().testTag("budget_line_amount_refused"),
                 )
                 if (amountTooLarge) Text(
@@ -1476,6 +1480,8 @@ private fun BudgetAddLinesDialog(
     var amountSel by remember { mutableStateOf(TextRange(0)) }
     // The same two refusals as the editor: what would change the number, and what is above the ledger's cap (21 Dec 2026).
     var amountRefused by remember { mutableStateOf(false) }
+    // Which cause refused the last keystroke, so the line under the field names it instead of one sentence for four faults.
+    var refusalText by remember { mutableStateOf("") }
     var amountTooLarge by remember { mutableStateOf(false) }
     var who by remember { mutableStateOf("") }
     var bad by remember { mutableStateOf(false) }
@@ -1506,8 +1512,10 @@ private fun BudgetAddLinesDialog(
                 OutlinedTextField(
                     value = TextFieldValue(amount, amountSel),
                     onValueChange = { v ->
+                        // The same rule the cashbox, the entry form and the wallet use, and it says which cause refused him.
+                        val reason = amountRefusal(amount, v.text, budget.currency)
                         when {
-                            refusesBudgetAmountChange(amount, v.text, budget.currency) -> amountRefused = true
+                            reason != AmountRefusal.NONE -> { amountRefused = true; refusalText = amountRefusalText(reason, budget.currency) }
                             amountAboveLedgerLimit(v.text, budget.currency) -> amountTooLarge = true
                             else -> {
                                 amount = v.text
@@ -1524,7 +1532,7 @@ private fun BudgetAddLinesDialog(
                 )
                 }
                 if (amountRefused) Text(
-                    S.errPasteCurrency, color = t.rust, fontSize = 12.sp,
+                    refusalText, color = t.rust, fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth().testTag("budget_add_line_amount_refused"),
                 )
                 if (amountTooLarge) Text(

@@ -2483,16 +2483,18 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         OutlinedTextField(
                             value = androidx.compose.ui.text.input.TextFieldValue(amount, walletSel),
                             onValueChange = { v ->
-                                if (refusesAmountChange(amount, v.text, walletCur)) {
-                                    // Refused, and said so: the field keeps what it had. A typed extra digit stays silent.
-                                    walletMsg = S.errPasteCurrency
-                                } else {
-                                    val g = groupedAmountInput(v.text, walletCur, v.selection.end)
-                                    amount = g.text
-                                    walletSel = androidx.compose.ui.text.TextRange(g.cursor)
-                                    walletMsg = null
+                                // The same treatment as the budget field, the cashbox and the entry form: the value is what he
+                                // typed, the grouping is a display, and a refusal says which cause it was.
+                                val reason = amountRefusal(amount, v.text, walletCur)
+                                if (reason != AmountRefusal.NONE) walletMsg = amountRefusalText(reason, walletCur)
+                                else {
+                                    amount = v.text
+                                    walletSel = v.selection
+                                    walletMsg = if (amountAboveLedgerLimit(v.text, walletCur))
+                                        S.budgetAmountAboveLimit(formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, walletCur)) else null
                                 }
                             },
+                            visualTransformation = GroupedAmountTransformation(walletCur),
                             singleLine = true, label = { Text(S.walletDeposit) },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("wallet_amount"),
                         )
@@ -3111,17 +3113,17 @@ fun AddEntryScreen(
                                 BasicTextField(
                                     value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
                                     onValueChange = { v ->
-                                        if (refusesAmountChange(text, v.text, currency)) {
-                                            // Refused, and said so with the form's own invalid-amount message: the field keeps
-                                            // what it had. A typed extra digit stays silent, as it always was.
-                                            error = S.errPasteCurrency
-                                        } else {
-                                            val g = groupedAmountInput(v.text, currency, v.selection.end)
-                                            text = g.text
-                                            amountSelOffset = g.cursor
-                                            error = null
+                                        // What the keyboard left is the value; the grouping is drawn over it, never written into it.
+                                        val reason = amountRefusal(text, v.text, currency)
+                                        if (reason != AmountRefusal.NONE) error = amountRefusalText(reason, currency)
+                                        else {
+                                            text = v.text
+                                            amountSelOffset = v.selection.end
+                                            error = if (amountAboveLedgerLimit(v.text, currency))
+                                                S.budgetAmountAboveLimit(formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, currency)) else null
                                         }
                                     },
+                                    visualTransformation = GroupedAmountTransformation(currency),
                                     singleLine = true,
                                     textStyle = TextStyle(
                                         fontFamily = Tajawal,

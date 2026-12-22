@@ -120,16 +120,16 @@ class AmountInputTest {
      */
     @Test fun aDecimalPointTypedFirstKeepsTheDigitsAfterIt() {
         fun typed(keys: String, currency: String): String {
-            var text = ""
+            // The field's value is what the keyboard left; the grouping is drawn over it, so the reading is the grouped figure.
+            var value = ""
             var caret = 0
             for (k in keys) {
-                val raw = text.substring(0, caret) + k + text.substring(caret)
-                if (refusesPastedAmount(text, raw, currency)) continue
-                val g = groupedAmountInput(raw, currency, caret + 1)
-                text = g.text
-                caret = g.cursor
+                val raw = value.substring(0, caret) + k + value.substring(caret)
+                if (refusesAmountChange(value, raw, currency)) continue
+                value = raw
+                caret += 1
             }
-            return text
+            return groupAmountInput(sanitizeAmountInput(value, currency))
         }
         assertEquals("0.50", typed(".50", "YER"))    // two decimals
         assertEquals("0.505", typed(".505", "KWD"))  // three decimals
@@ -166,7 +166,11 @@ class AmountInputTest {
         assertFalse(refusesAmountChange("0.50", "0.505", "KWD"))   // three decimals are the dinar's own
         // Ordinary typing is untouched.
         assertFalse(refusesAmountChange("", "1", "YER"))
-        assertFalse(refusesAmountChange("1,234", "1,2345", "YER"))
+        // A value carrying its own commas (pasted, never inserted by the app any more) with a digit typed after the last
+        // group reads "1,2345", which is not a well-grouped figure: refused with the separator's own sentence rather than
+        // read as 12,345. Typed digits never reach this state - the value holds no commas the app put there.
+        assertTrue(refusesAmountChange("1,234", "1,2345", "YER"))
+        assertFalse(refusesAmountChange("1234", "12345", "YER"))
         assertFalse(refusesAmountChange("0.5", "0.50", "YER"))
         // A deletion is always allowed.
         assertFalse(refusesAmountChange("0.505", "0.50", "YER"))
@@ -188,28 +192,31 @@ class AmountInputTest {
     }
 
     /**
-     * A change that adds characters and carries a separator grouping would not put there is refused, so a pasted "12,5"
-     * cannot become 125. A deletion is always allowed: deleting inside a grouped figure leaves a comma that no longer
-     * groups ("1,23"), and that has to stay editable.
+     * The rule asks what the text became, not how it got there (main's refinement, 22 Dec 2026). The old paste rules inferred
+     * a paste from net text growth, so a replacement that kept the length - select all, type «12,5» - slipped past every one
+     * of them, and an IME that delivers a paste as separate keystrokes took the typing path instead.
      */
-    @Test fun aPastedSeparatorThatIsNotGroupingIsRefused() {
-        // A paste carrying its own malformed separator is refused, so "12,5" cannot become 125.
-        assertTrue(refusesPastedAmount("", "12,5", "YER"))
-        assertTrue(refusesPastedAmount("12", "12,5", "YER"))
-        assertTrue(refusesPastedAmount("1,234", "1,234,56", "YER"))
-        // Typing one more digit at the end of a grouped figure is not a malformed paste: the app's own comma sits there.
-        assertFalse(refusesPastedAmount("1,234", "1,2345", "YER"))
-        assertFalse(refusesPastedAmount("12", "123", "YER"))
-        assertFalse(refusesPastedAmount("", "1234", "YER"))
-        // A deletion is always allowed, because it leaves a comma that no longer groups and that has to stay editable.
-        assertFalse(refusesPastedAmount("1,234", "1,23", "YER"))
-        assertFalse(refusesPastedAmount("1,234", "1,2", "YER"))
-        // Nothing malformed, nothing refused.
-        assertFalse(refusesPastedAmount("", "1,234", "YER"))
-        // The currency decides how many decimals a paste may carry: the same text is refused for a two-decimal currency
-        // and accepted whole for a three-decimal one, which the two-argument helper could not tell apart.
-        assertTrue(refusesPastedAmount("", "1,234.567", "YER"))
-        assertFalse(refusesPastedAmount("", "1,234.567", "KWD"))
+    @Test fun aReplacementThatCannotBeReadIsRefusedWhateverItsLength() {
+        // A selection replaced with a figure the sanitiser would read as a different number, at the same length as it replaced.
+        assertTrue(refusesAmountChange("1,234", "12,5", "YER"))
+        assertEquals(AmountRefusal.SEPARATOR, amountRefusal("1,234", "12,5", "YER"))
+        // Replacing a selection with a figure carrying more decimals than the currency has.
+        assertTrue(refusesAmountChange("1,234", "1.2345", "YER"))
+        assertEquals(AmountRefusal.FRACTION, amountRefusal("1,234", "1.2345", "YER"))
+        // A replacement that is readable is accepted, shorter, longer or the same length.
+        assertFalse(refusesAmountChange("1,234", "125", "YER"))
+        assertFalse(refusesAmountChange("1,234", "12345", "YER"))
+        assertFalse(refusesAmountChange("1,234", "1,500", "YER"))
+        // A letter, a space or a second point is something the sanitiser would delete, so it is refused and said instead.
+        assertEquals(AmountRefusal.NOT_MONEY, amountRefusal("12", "12a", "YER"))
+        assertEquals(AmountRefusal.NOT_MONEY, amountRefusal("12", "1 2", "YER"))
+        assertEquals(AmountRefusal.NOT_MONEY, amountRefusal("1.2", "1.2.3", "YER"))
+        // A dot in a currency with no decimals has its own sentence, not the generic one.
+        assertEquals(AmountRefusal.NO_DECIMALS, amountRefusal("12", "12.5", "JPY"))
+        // A paste delivered as separate keystrokes is the same rule: every step is judged on its result.
+        assertTrue(refusesAmountChange("12", "12,", "YER"))
+        assertTrue(refusesAmountChange("12", "12.5", "JPY"))
+        assertFalse(refusesAmountChange("12", "12.5", "YER"))
     }
 
     /**
