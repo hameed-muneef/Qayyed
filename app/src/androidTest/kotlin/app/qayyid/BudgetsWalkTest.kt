@@ -2293,10 +2293,15 @@ class BudgetsWalkTest {
             currency, cats[1], 5_000L * unit,
             LocalClock.today().withDayOfMonth(1).toString(), LocalClock.today().withDayOfMonth(LocalClock.today().lengthOfMonth()).toString(),
         )
-        // The second card can sit below the fold on a 320dp window, and a LazyColumn does not compose what is off screen: scrolled to
-        // before it is asserted, not assumed composed (run 50944382098: the tag was 0 nodes for that reason).
-        runCatching { rule.scrollToTag("budget_card_" + liveId, "budgets") }
-        settle()
+        // The second card sits below the fold on a 320dp window, and a LazyColumn does not compose what is off screen, so the list is
+        // swiped until the sentence is in the tree before it is asserted: the case asks whether the card draws it, not whether the
+        // first screen happens to hold two cards (runs 50944382098 and 50951005197 both read 0 nodes without this).
+        var swipes = 0
+        while (!hasSafe("budget_over_income_" + liveId) && swipes < 4) {
+            runCatching { rule.onNodeWithTag("budgets_list").performTouchInput { swipeUp() } }
+            settle()
+            swipes++
+        }
         rule.expectTagShown("budget_over_income_" + liveId, "a live budget whose plan is above its income says nothing about it")
     }
 
