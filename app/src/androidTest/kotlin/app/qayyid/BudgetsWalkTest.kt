@@ -2250,6 +2250,21 @@ class BudgetsWalkTest {
     }
 
     /**
+     * The zero-income carve-out, which is the state it exists for: a plan above zero income, with no income recorded at all. Every
+     * budget looks like this on the first day of a period, and before the carve-out every one of them warned (audit, 22 Dec 2026).
+     */
+    @Test fun aBudgetWithNoIncomeRecordedSaysNothingAboutExceedingIt() {
+        deviceShape("no-income")
+        freshPersonalBook()
+        val (currency, catA, catB) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val id = createBudget(currency, catA, catB)
+        rule.expectTagGone("budget_over_income_" + id,
+            "a budget with no income recorded says its plan is above the income, which would be every budget on the first day of a period")
+    }
+
+    /**
      * An ended period draws no over-income sentence, and the same shape inside the live period still does (audit, 22 Dec 2026): a
      * budget whose month closed must not say its plan is above that month's income, which is a record rather than a plan.
      */
