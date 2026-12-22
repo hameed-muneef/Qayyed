@@ -467,7 +467,7 @@ private fun BudgetCard(
     }
     // What the plan is measured against, from the same rows the spending side reads: the income recorded in this budget's own currency
     // inside its own period. No conversion, and nothing from another book - the list handed to this screen is the book he is standing in.
-    val incomeMinor = remember(b, items) { incomeInPeriod(items, b.currency, b.period) }
+    val incomeMinor = remember(b, items) { incomeInPeriod(items, b.currency, b.period, today) }
     Card {
         Column(Modifier.fillMaxWidth().testTag("budget_card_" + b.id), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             // Row 1: Full-width budget title + date range (+ remaining days when active) + subtle currency badge
@@ -1069,7 +1069,7 @@ private fun BudgetDialog(
                 if (period != null) {
                     val dt = LocalTokens.current
                     val plannedMinor = withStagedLine(lines).sumOf { it.budgetedMinor }
-                    val incomeMinor = incomeInPeriod(items, currency, period)
+                    val incomeMinor = incomeInPeriod(items, currency, period, today)
                     Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
