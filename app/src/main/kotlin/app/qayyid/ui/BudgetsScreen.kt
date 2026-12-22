@@ -929,9 +929,20 @@ private fun BudgetDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(start, { start = it }, label = { Text(S.budgetFrom) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_from"))
-                    OutlinedTextField(end, { end = it }, label = { Text(S.budgetTo) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_to"))
+                // Two dates side by side fit one line at normal text. At 2.0 a date is wider than half the sheet, and a single-line
+                // field shows the tail of the string, so «2026-12-31» was painted «026-12-31» (run 51138008260, frame
+                // 01_budget_2_0_dates_and_amount_scrolled). Above scale 1.4 each date takes its own full-width row; nothing shrinks.
+                val datesBigFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+                if (datesBigFont) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(start, { start = it }, label = { Text(S.budgetFrom) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_from"))
+                        OutlinedTextField(end, { end = it }, label = { Text(S.budgetTo) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_to"))
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(start, { start = it }, label = { Text(S.budgetFrom) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_from"))
+                        OutlinedTextField(end, { end = it }, label = { Text(S.budgetTo) }, singleLine = true, modifier = Modifier.weight(1f).testTag("budget_to"))
+                    }
                 }
                 if (period == null) Text(S.budgetPeriodBad, color = LocalTokens.current.rust, fontSize = 12.sp)
                 // «البنود» as a heading and nothing beside it: the shortcut that used to sit here carried the same «إضافة بند» label as the
