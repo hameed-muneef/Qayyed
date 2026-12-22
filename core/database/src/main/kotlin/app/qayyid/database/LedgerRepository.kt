@@ -1395,6 +1395,11 @@ class LedgerRepository(
         if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
         // Same rule as recordDebt: nothing is dated after today (owner, 14 Dec 2026).
         if (date > todayIso()) return@tx err(LedgerError.FutureDate)
+        // A reversal may not be dated before the row it cancels (22 Dec 2026). Both dates are typed, not re-judged, so this is
+        // the ordering the merchant can reach by editing: a cancellation dated before its payment put the money back into a
+        // statement before the payment had entered it, and a statement ending between the two dates showed a credit for a
+        // payment it never held.
+        if (date < o.entryDate) return@tx err(LedgerError.InvalidDate)
         if (o.type == EntryType.REVERSAL.name) return@tx err(LedgerError.CannotReverseReversal)
         if (dao.isReversed(entryId)) return@tx err(LedgerError.AlreadyReversed)
         if (o.type == EntryType.DEBT.name && dao.activeAllocationsOfDebt(entryId) > 0) return@tx err(LedgerError.DebtHasActiveAllocations)
@@ -1405,8 +1410,19 @@ class LedgerRepository(
                 audit("allocation.void", "payment_allocation", a.id, json("payment" to entryId, "debt" to a.debtEntryId), json("reason" to "payment reversed"))
             }
         }
-        Result.Ok(insertEntry(EntryType.REVERSAL, o.partyId, Side.valueOf(o.side), o.currency, Minor(o.amountMinor),
-            -o.effectMinor, date, null, reason, entryId, null))
+        val reversal = insertEntry(EntryType.REVERSAL, o.partyId, Side.valueOf(o.side), o.currency, Minor(o.amountMinor),
+            -o.effectMinor, date, null, reason, entryId, null)
+        // An archived party that gets money back comes back to the lists. Archiving is allowed only at zero on every surface
+        // (deleteParty), so this reversal is the one write that can leave an archived party holding a balance - and nothing on
+        // this path reactivated it, so the money sat outside every list until an import or a restore happened to touch it
+        // (22 Dec 2026). The audit row is the one reactivateArchivedWithBalance writes, so the log and the row agree.
+        val archivedAt = dao.party(o.partyId)?.archivedAt
+        if (archivedAt != null && hasVisibleMoney(o.partyId, Side.valueOf(o.side), o.currency)) {
+            dao.unarchiveParty(o.partyId)
+            audit("party.reactivate", "party", o.partyId, json("archived_at" to archivedAt.toString()),
+                json("archived_at" to null), "reversal")
+        }
+        Result.Ok(reversal)
     }
 
     /** Note edit (D-3): allowed, audited with old and new value and time. */

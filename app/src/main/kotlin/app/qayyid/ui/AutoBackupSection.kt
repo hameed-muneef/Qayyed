@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -126,7 +127,10 @@ fun AutoBackupSection(mod: Modifier = Modifier) {
         newKey?.let { k ->
             Text(S.recoveryKeyTitle, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(S.recoveryKeyExplain, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            Text(k, modifier = Modifier.testTag("auto_backup_key"))
+            // The same key the regular backup shows, with the same isolation and the same face: without the isolate an RTL layout
+            // can reorder the groups, and a key read in the wrong order is a backup that does not open (22 Dec 2026).
+            Text(isolate(k), modifier = Modifier.testTag("auto_backup_key"), fontSize = 18.sp,
+                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
             BigButton(S.keySaved, "auto_backup_key_saved") { newKey = null }
         }
         if (askKey) {
