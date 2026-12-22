@@ -657,13 +657,16 @@ private fun BudgetCard(
                     Triple(S.budgetIncomeLeft, incomeMinor - p.budgetedMinor, "budget_income_left_"),
                 )) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(fig.first, color = t.textSecondary, fontSize = 10.5.sp, maxLines = 1)
+                        // Neither the label nor the figure is cut: at font scale 2.0 on a 320dp card each cell is about 79dp, and a
+                        // one-line financial figure with no room loses digits or loses the currency without saying so (Moneef's
+                        // measurement, 22 Dec 2026). Both wrap, and the value takes the second line when it needs one.
+                        Text(fig.first, color = t.textSecondary, fontSize = 10.5.sp, softWrap = true)
                         Text(
                             formatMoney(fig.second, b.currency),
                             color = if (fig.third == "budget_income_left_" && fig.second < 0L) t.rust else t.text,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
+                            softWrap = true,
                             modifier = Modifier.testTag(fig.third + b.id),
                         )
                     }
@@ -708,17 +711,7 @@ private fun BudgetCard(
             BudgetBar(spentPermille = p.spentPermille, elapsedPermille = p.elapsedPermille)
             // The clock, said in words as well as drawn: 80% spent in week one is a different message from 80% on the 28th.
             Text(
-                // An ended period says so before it says anything about the money: with no rows in it, the card used to answer
-                // «لا توجد حركات بهذه العملة في هذه الفترة» and never mention that the period is over (run 50939045623).
-                if (p.ended) S.budgetStateEnded
-                else if (!counted) S.budgetNoRowsInCurrency
-                else S.budgetElapsed(p.elapsedPermille) + " · " + when (p.state) {
-                    Budgets.State.OVER -> S.budgetStateOver
-                    Budgets.State.AHEAD -> S.budgetStateAhead
-                    Budgets.State.ON_PACE -> S.budgetStateOnPace
-                    Budgets.State.NOT_STARTED -> S.budgetStateNotStarted
-                    Budgets.State.ENDED -> S.budgetStateEnded
-                },
+                budgetStateSentence(p.ended, counted, p.state, p.elapsedPermille),
                 color = if (counted && p.state == Budgets.State.OVER) t.rust else t.textSecondary,
                 fontSize = 12.sp,
                 modifier = Modifier.testTag("budget_state_" + b.id),
@@ -1638,6 +1631,26 @@ private fun BudgetAddLinesDialog(
  * read about a figure he cannot act on: no income recorded yet is not a plan above its income, a plan at or under the income is not
  * above it, and a period that has ended is a record rather than a plan (audit and main, 22 Dec 2026).
  */
+/**
+ * The card's one state sentence, in the order the facts matter.
+ *
+ * An ended period says so before it says anything about the money: with no rows in it, the card used to answer «لا توجد حركات
+ * بهذه العملة في هذه الفترة» and never mention that the period was over (run 50939045623). The order had no case behind it - the
+ * only case that touched it also edited the budget's period, and it went red four times for reasons of its own - so the rule lives
+ * here now, where a JVM case can hold it in the two-minute loop.
+ */
+internal fun budgetStateSentence(ended: Boolean, counted: Boolean, state: Budgets.State, elapsedPermille: Int): String = when {
+    ended -> S.budgetStateEnded
+    !counted -> S.budgetNoRowsInCurrency
+    else -> S.budgetElapsed(elapsedPermille) + " · " + when (state) {
+        Budgets.State.OVER -> S.budgetStateOver
+        Budgets.State.AHEAD -> S.budgetStateAhead
+        Budgets.State.ON_PACE -> S.budgetStateOnPace
+        Budgets.State.NOT_STARTED -> S.budgetStateNotStarted
+        Budgets.State.ENDED -> S.budgetStateEnded
+    }
+}
+
 fun showsOverIncomeWarning(incomeMinor: Long, budgetedMinor: Long, ended: Boolean): Boolean =
     incomeMinor > 0L && budgetedMinor > incomeMinor && !ended
 
