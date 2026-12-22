@@ -1443,8 +1443,9 @@ class LedgerRepository(
             val target = o.reversesEntryId?.let { dao.entry(it) }
             if (target != null && newDate < target.entryDate) return@tx err(LedgerError.ReversalBeforeOriginal)
         }
-        val reversal = dao.reversalOf(entryId)
-        if (reversal != null && newDate > reversal.entryDate) return@tx err(LedgerError.ReversalBeforeOriginal)
+        val reversalId = dao.reversalIdOf(entryId)
+        val reversalDate = reversalId?.let { dao.entry(it)?.entryDate }
+        if (reversalDate != null && newDate > reversalDate) return@tx err(LedgerError.ReversalBeforeOriginal)
         dao.setEntryDate(entryId, newDate)
         audit("entry.date.edit", "ledger_entry", entryId, json("entry_date" to o.entryDate), json("entry_date" to newDate))
         Result.Ok(Unit)

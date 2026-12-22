@@ -59,6 +59,7 @@ import app.qayyid.database.DbKeyProblem
 import app.qayyid.database.LedgerRepository
 import app.qayyid.ui.SharedBoxScreen
 import app.qayyid.ui.AddCashEntryScreen
+import app.qayyid.ui.ArchivedPartiesScreen
 import app.qayyid.data.BackupController
 import app.qayyid.data.CashbookAggregator
 import app.qayyid.domain.Currencies
@@ -1128,7 +1129,7 @@ fun QayyidRoot(
         Route.Backup -> BackupScreen(app, { push(Route.Restore(true)) }) { pop() }
         is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) { applyRestore() }
         Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
-        Route.Archived -> app.qayyid.ui.ArchivedPartiesScreen(sn, onRestore = { id ->
+        Route.Archived -> ArchivedPartiesScreen(sn, onRestore = { id ->
             io(work = { s.restoreParty(id) }, label = "restoreParty") { res, fresh ->
                 if (res is Result.Err) toastIfErr(res) else { snap = fresh; toast(S.partyRestored) }
             }
@@ -1208,7 +1209,7 @@ fun QayyidRoot(
                 // The counts above come from a substituted empty snapshot when the cashbook could not be read, so a currency that holds
                 // cash rows would look free to switch off and the guard would be weakened by a failure (deep check, 22 Dec 2026). Fail
                 // closed: with no readable cashbook there is no honest count, so the switch is refused and the reason is said.
-                if (cashError != null) currencyRefusal = S.currencyNeedsCashRead
+                if (cashError != null) currencyRefusal = LedgerError.CashbookUnreadable
                 else io({ s.setCurrencyEnabled(code, on, cashSnap.entries.count { it.currency == code }) }) { res, _ ->
                     if (res is app.qayyid.domain.Result.Err) currencyRefusal = res.error
                 }

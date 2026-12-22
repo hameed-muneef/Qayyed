@@ -60,6 +60,11 @@ sealed interface LedgerError {
      * merchant is told to bring the party back first (deep check, 22 Dec 2026).
      */
     data object PartyArchived : LedgerError
+    /**
+     * The cashbook could not be read, so a currency cannot be switched off: the guard that refuses to disable a currency holding cash rows
+     * has no honest count to read, and guessing zero would let a merchant switch off a currency his till still holds (deep check, 22 Dec 2026).
+     */
+    data object CashbookUnreadable : LedgerError
     data object AllocationExceedsPayment : LedgerError
     data object AllocationExceedsDebt : LedgerError
     data object AllocationMismatch : LedgerError

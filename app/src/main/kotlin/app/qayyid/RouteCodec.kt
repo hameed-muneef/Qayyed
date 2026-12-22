@@ -28,6 +28,7 @@ object RouteCodec {
         Route.Backup -> "Backup"
         Route.Security -> "Security"
         Route.About -> "About"
+        Route.Archived -> "Archived"
         Route.Settings -> "Settings"
         Route.NewTxType -> "NewTxType"
         is Route.NewTx -> "NewTx|" + (r.side?.name ?: "")
@@ -65,6 +66,7 @@ object RouteCodec {
             "Backup" -> Route.Backup
             "Security" -> Route.Security
             "About" -> Route.About
+            "Archived" -> Route.Archived
             "Settings" -> Route.Settings
             "NewTxType" -> Route.NewTxType
             "NewTx" -> Route.NewTx(side(f.getOrNull(1)))
@@ -122,6 +124,7 @@ object RouteResolution {
      */
     fun resolves(r: Route, partyExists: (String) -> Boolean, entryExists: (String) -> Boolean,
                  partyOpen: (String) -> Boolean = partyExists): Boolean = when (r) {
+        Route.Archived -> true
         is Route.Party -> partyExists(r.id)
         is Route.Details -> entryExists(r.entryId)
         is Route.Allocate -> entryExists(r.paymentId)

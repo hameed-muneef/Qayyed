@@ -2533,6 +2533,11 @@ fun CashbookScreen(
                 if (curs.size > 2) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PeriodRow(c = c, period = period, onPick = { period = it; exportMsg = null })
+                        // The opening balance is no longer counted, and a merchant who had one sees every figure lower by that amount with
+                        // nothing to explain it. One line says why, where the cashbook is read; the row itself stays in the file untouched
+                        // (main, 22 Dec 2026).
+                        if (cash.entries.any { it.category == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT })
+                            Text(S.cashOpeningNoLongerCounted, color = c.text2, fontSize = 11.5.sp, modifier = Modifier.testTag("cash_opening_ignored"))
                         CashInlineCurrencyBar(currencies = curs, fullLabel = true, selected = activeCur, onSelect = { cur = it })
                     }
                 } else {

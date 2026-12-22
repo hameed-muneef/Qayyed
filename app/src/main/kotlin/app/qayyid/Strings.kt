@@ -725,6 +725,7 @@ object S {
         // movement it cancels.
         // Composed by the agent (22 Dec 2026) for Hamed to reword: the party is archived, so the cancellation is refused and the route
         // back is named. Refusing beats reopening a balance on someone no list shows.
+        LedgerError.CashbookUnreadable -> currencyNeedsCashRead
         LedgerError.PartyArchived -> "لا يمكن إلغاء عملية لطرف محفوظ: قد يعود عليه رصيد ولا يظهر في أي قائمة. أعد الطرف إلى القوائم من «المحفوظون» ثم ألغِ العملية."
         LedgerError.ReversalBeforeOriginal -> "لا يمكن إلغاء عملية بتاريخ أقدم من تاريخها. اختر تاريخ العملية نفسه أو تاريخًا بعده."
         LedgerError.AllocationExceedsPayment -> errAllocExceedsPayment
@@ -1061,6 +1062,8 @@ object S {
     /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: these period figures stop at the period's last day. */
     /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the Debts figure is a credit AFTER open invoices, and the held amount. */
     /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the cashbook cannot be read, so no currency is switched off or on. */
+    /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: a stored opening balance is no longer counted in any figure. */
+    const val cashOpeningNoLongerCounted = "رصيد افتتاحي لم يعد يُحتسب: الأرقام تبدأ من أول حركة فعلية."
     const val currencyNeedsCashRead = "تعذّرت قراءة الصندوق، فلا يمكن تغيير العملات الآن: قد تكون هناك حركات نقدية بعملة تريد إيقافها. أعد المحاولة بعد أن يُقرأ الصندوق."
     const val debtsCreditAfterInvoices = "بعد خصم الفواتير المفتوحة"
     const val debtsWalletHeld = "المحفوظ في المحفظة:"
