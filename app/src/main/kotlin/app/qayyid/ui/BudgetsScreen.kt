@@ -651,10 +651,14 @@ private fun BudgetCard(
             // planned - spent: they answer different questions and a card that showed one under the other's label would be a wrong number
             // (21 Dec 2026).
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // The shortfall is said once, in the warning under these figures, so the cell itself reads zero rather than
+                // minus the same figure: a negative remainder under «المتبقي» beside a warning repeating it as a positive was the
+                // same gap twice, in two directions, on one card (main's read, 22 Dec 2026). Decided: the warning carries it.
+                val incomeLeft = incomeMinor - p.budgetedMinor
                 for (fig in listOf(
                     Triple(S.budgetIncomeOfPeriod, incomeMinor, "budget_income_"),
                     Triple(S.budgetPlanned, p.budgetedMinor, "budget_planned_"),
-                    Triple(S.budgetIncomeLeft, incomeMinor - p.budgetedMinor, "budget_income_left_"),
+                    Triple(S.budgetIncomeLeft, if (incomeLeft < 0L) 0L else incomeLeft, "budget_income_left_"),
                 )) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         // Neither the label nor the figure is cut: at font scale 2.0 on a 320dp card each cell is about 79dp, and a
