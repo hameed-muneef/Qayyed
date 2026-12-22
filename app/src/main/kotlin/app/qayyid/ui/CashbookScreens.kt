@@ -316,7 +316,10 @@ internal enum class AmountRefusal { NONE, FRACTION, NO_DECIMALS, SEPARATOR, NOT_
  * A deletion is always allowed, because it can leave a comma that no longer groups ("1,23") and that has to stay editable.
  */
 internal fun amountRefusal(previous: String, raw: String, currency: String): AmountRefusal {
-    if (raw == previous || raw.length < previous.length || raw.isEmpty()) return AmountRefusal.NONE
+    // A deletion only - what is left is still a subsequence of what was there - is always allowed, because it can leave a
+    // comma that no longer groups ("1,23") and that has to stay editable. Length is not the test: a replacement that removes
+    // more than it adds ("1,234" -> "12,5") is shorter and is still a change that has to be read.
+    if (raw == previous || raw.isEmpty() || isDeletionOnly(previous, raw)) return AmountRefusal.NONE
     val n = app.qayyid.domain.Digits.toAscii(raw).replace('\u066C', ',')
     // Anything the sanitiser would have to delete - a letter, a space, a second point, a stray mark - is refused instead, so the
     // field never removes something he typed under his eyes.
@@ -333,6 +336,15 @@ internal fun amountRefusal(previous: String, raw: String, currency: String): Amo
     val whole = n.substringBefore('.')
     if (whole.contains(',') && !validThousands(whole)) return AmountRefusal.SEPARATOR
     return AmountRefusal.NONE
+}
+
+/** True when [raw] is [previous] with characters removed and nothing else: a deletion, which every amount field allows. */
+internal fun isDeletionOnly(previous: String, raw: String): Boolean {
+    var i = 0
+    for (c in previous) {
+        if (i < raw.length && raw[i] == c) i++
+    }
+    return i == raw.length
 }
 
 /** True when the field must keep what it had. The reason is [amountRefusal]. */

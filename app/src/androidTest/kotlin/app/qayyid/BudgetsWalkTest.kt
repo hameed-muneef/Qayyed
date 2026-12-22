@@ -2468,4 +2468,58 @@ class BudgetsWalkTest {
         settle()
         rule.expectNoOverlappingTags(blocks, "the dialog's figures against its fields at font scale 2.0")
     }
+
+    /**
+     * Adding a line is something he watches happen, not something he hopes happened: the line is in the list at once, the heading
+     * carries the running total, and one line names what went in - the category and the figure, not «تمت إضافة البند» on its own.
+     * His words on the add he could not see (22 Dec 2026), so the case photographs the moment after the tap at 320dp and again at
+     * font scale 2.0, which is what the redesign has to be judged on.
+     */
+    @Test fun aLineIsAddedAndSaysSo() {
+        deviceShape("line-add")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        rule.expectTagShown("budget_line_amount", "the amount field is not on the glass before the line is added")
+        click("budget_line_add")
+        settle()
+        // Named: the confirmation carries the category that went in.
+        rule.expectTextContains("budget_line_saved", catA, "the confirmation does not name the category that was added")
+        // And the list is the proof: the heading holds the running total of the lines, which is this one line's figure.
+        rule.expectTagShown("budget_lines_total", "the line list has no running total beside its heading")
+        val scale = Currencies.scale(Currencies.exponent(currency))
+        rule.expectTextContains("budget_lines_total", plain(formatMoney(100_000L * scale, currency)),
+            "the running total does not carry the line that was just added")
+        settle()
+        shot("line_added_320")
+        // The same moment at font scale 2.0, which is where the add has to stay visible.
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        var guard = 0
+        while (hasSafe("budget_name") && guard < 3) {
+            runCatching { androidx.test.espresso.Espresso.pressBack() }
+            Thread.sleep(600)
+            settle()
+            guard++
+        }
+        check(!hasSafe("budget_name")) { "a restored dialog was still up after three backs, so this frame would show two of them" }
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        click("budget_line_add")
+        settle()
+        rule.expectTextContains("budget_line_saved", catA, "at font scale 2.0 the confirmation does not name what was added")
+        settle()
+        shot("line_added_2_0")
+    }
 }

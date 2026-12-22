@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -823,6 +825,11 @@ private fun BudgetDialog(
     var bad by remember { mutableStateOf(false) }
     // The sign he asked for after adding a line: it says the line went into the list, and it clears as soon as he types again.
     var lineAdded by remember { mutableStateOf(false) }
+    // What was just added, in its own words: «تمت إضافة البند» says a line happened, not which one, and he said the add was
+    // invisible (Hameed, 22 Dec 2026). This holds the category and the figure so the confirmation can name them.
+    var lastAdded by remember { mutableStateOf("") }
+    // The amount field takes the focus back after an add, so the next line is a keypad away rather than a scroll away.
+    val amountFocus = remember { FocusRequester() }
     // Whether that last add replaced a line already in the list (the one-line-per-category rule) or appended a new one: the two are
     // different things to him, so the confirmation says which happened.
     var lineReplaced by remember { mutableStateOf(false) }
@@ -954,9 +961,9 @@ private fun BudgetDialog(
                         }
                     },
                     visualTransformation = GroupedAmountTransformation(currency),
-                    label = { Text(S.budgetAmount) },
+                    label = { Text(S.budgetAmount + " · " + S.currencyShort(currency)) },
                     singleLine = true,
-                    modifier = Modifier.weight(2f).testTag("budget_line_amount"),
+                    modifier = Modifier.weight(2f).testTag("budget_line_amount").focusRequester(amountFocus),
                 )
                 }
                 if (amountRefused) Text(
@@ -969,8 +976,7 @@ private fun BudgetDialog(
                     modifier = Modifier.fillMaxWidth().testTag("budget_line_amount_limit"),
                 )
                 OutlinedTextField(who, { who = it }, label = { Text(S.budgetResponsible) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_line_who"))
-                TextButton(
-                    onClick = {
+                BigButton(if (editingLine != null) S.budgetEditLine else S.budgetAddLine, "budget_line_add", Modifier.fillMaxWidth()) {
                         val a = parseAmount(amount, currency)
                         // The line under the fields already says why a duplicate category cannot go in, so the press does nothing but
                         // clear the amount error.
@@ -993,13 +999,14 @@ private fun BudgetDialog(
                             amountRefused = false; amountTooLarge = false
                             lineAdded = true
                             lineReplaced = replacing
+                            // The confirmation names what was added, and the amount field takes the focus back for the next one.
+                            lastAdded = if (replacing) S.budgetLineEdited else S.budgetLineAddedNamed(cat, formatMoney(a, currency))
+                            runCatching { amountFocus.requestFocus() }
                         } else bad = true
-                    },
-                    modifier = Modifier.testTag("budget_line_add"),
-                ) { Text(if (editingLine != null) S.budgetEditLine else S.budgetAddLine) }
+                }
                 // A replaced line says so: «تمت إضافة البند» on an edit is a small lie about what just happened to his money.
                 if (lineAdded && !bad) Text(
-                    if (lineReplaced) S.budgetLineEdited else S.budgetLineAdded,
+                    lastAdded,
                     color = LocalTokens.current.teal, fontSize = 12.sp, modifier = Modifier.testTag("budget_line_saved"),
                 )
                 // A blank category is its own sentence: the amount message on a field he did not touch sends him to the wrong one
@@ -1022,7 +1029,13 @@ private fun BudgetDialog(
                 // The rows he has already saved come last, under the fields he is typing in: at font scale 2.0 the amount field sat below
                 // the fold behind them and he could not find it (run 50516473093, BudgetsWalkTest.kt:1412). Fields first is the same
                 // order the add-line step was given, so one screen does not teach two habits (audit, 19 Dec 2026).
-                Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                // The list is the confirmation: every added line is in it at once, with the total beside the heading, so adding
+                // is something he watches happen rather than hopes happened (Hameed, 22 Dec 2026).
+                Text(
+                    S.budgetLines + " · " + formatMoney(lines.sumOf { it.budgetedMinor }, currency),
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("budget_lines_total"),
+                )
                 lines.forEachIndexed { index, l ->
                     // Every saved line can be changed or taken out here, not only added: he asked to edit a line and its amount after
                     // saving, and a list that only grows is half a feature. Editing loads the line into the fields below; adding while a

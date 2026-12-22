@@ -1127,6 +1127,11 @@ object S {
     const val budgetEdit = "تعديل الميزانية"
     const val budgetSaved = "تم حفظ الميزانية"
     const val budgetLineAdded = "تمت إضافة البند"
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: what was added, named. He said an add that says only «تمت
+     * إضافة البند» does not tell him the line went in (his words, 22 Dec 2026).
+     */
+    fun budgetLineAddedNamed(category: String, amount: String) = "أُضيف البند: " + category + " · " + amount
     /** The same confirmation when the add replaced the line already in the list instead of appending a new one. */
     const val budgetLineEdited = "تم تعديل البند"
     const val budgetSaveFailed = "لم تُحفظ الميزانية. لم يتغير شيء، وحاول مرة أخرى."
