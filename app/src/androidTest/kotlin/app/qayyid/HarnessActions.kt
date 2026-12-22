@@ -379,6 +379,34 @@ internal fun ComposeTestRule.expectTextGone(text: String, step: String) {
  * Presence is not layout, so this compares where the nodes sit. Only displayed nodes are compared, since a tag scrolled out of the
  * window has no bounds and cannot collide with anything, and at least two must be displayed or the comparison proves nothing.
  */
+/** Every node at or under this one, itself first. */
+private fun androidx.compose.ui.semantics.SemanticsNode.withDescendants(): List<androidx.compose.ui.semantics.SemanticsNode> =
+    listOf(this) + children.flatMap { it.withDescendants() }
+
+/**
+ * Fails when anything under [tag] is drawn smaller than the size it measured itself at.
+ *
+ * Clipping is not intersection: a label cut by the edge above it overlaps nothing and passes every bounds comparison, which is how
+ * the 2.0 dialog kept a cut category label through a case that was honest about intersection (main's read, 22 Dec 2026). A node
+ * whose window bounds are smaller than its own size is being cut. Nodes entirely outside the window are skipped, so a row scrolled
+ * out of sight is not reported as clipped - scroll it into view first when the question is about its layout.
+ */
+internal fun ComposeTestRule.expectNothingUnderIsClipped(tag: String, step: String) {
+    val root = onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+        ?: throw AssertionError("no node with tag " + tag + ", so nothing can be checked for clipping; step: " + step)
+    for (n in root.withDescendants().drop(1)) {
+        val b = n.boundsInWindow
+        if (b.width <= 0f || b.height <= 0f) continue
+        if (b.height + 0.5f < n.size.height || b.width + 0.5f < n.size.width) {
+            throw AssertionError(
+                "something under " + tag + " is clipped: it measures " + n.size + " and only " + b + " is drawn" +
+                    (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.let { " (text " + it.joinToString { t -> t.text } + ")" } ?: "") +
+                    "; step: " + step,
+            )
+        }
+    }
+}
+
 internal fun ComposeTestRule.expectNoOverlappingTags(tags: List<String>, step: String) {
     val shown = tags.mapNotNull { tag ->
         val node = onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull() ?: return@mapNotNull null

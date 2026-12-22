@@ -2590,4 +2590,42 @@ class BudgetsWalkTest {
             runCatching { qApp.cashbook.snapshot().entries.any { it.kind == CashKind.EXPENSE && it.amountMinor == typedMinor } }.getOrDefault(false)
         }
     }
+
+    /**
+     * At font scale 2.0 the budget dialog cuts nothing. Clipping is not intersection, so the bounds case above could not see a label
+     * cut by the edge above it (main's read, 22 Dec 2026). The row is scrolled fully into view first, because a row at the viewport's
+     * edge is cut by the scroll and that is not a layout fault - the question here is what the field does when it has the room.
+     */
+    @Test fun theBudgetDialogCutsNothingAtDoubleTheFontSize() {
+        deviceShape("double-font")
+        freshPersonalBook()
+        val (_, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        var guard = 0
+        while (hasSafe("budget_name") && guard < 3) {
+            runCatching { androidx.test.espresso.Espresso.pressBack() }
+            Thread.sleep(600)
+            settle()
+            guard++
+        }
+        check(!hasSafe("budget_name")) { "a restored dialog was still up after three backs, so this case would compare two of them" }
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        // The keyboard out of the way and the row in the middle of the sheet: what is left is the field's own layout.
+        runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
+        Thread.sleep(800)
+        settle()
+        rule.scrollToTag("budget_line_category", "the category field at font scale 2.0")
+        settle()
+        rule.expectNothingUnderIsClipped("budget_line_category", "the category field at font scale 2.0")
+        rule.expectNothingUnderIsClipped("budget_line_amount", "the amount field at font scale 2.0")
+        shot("dialog_2_0_no_clipping")
+    }
 }

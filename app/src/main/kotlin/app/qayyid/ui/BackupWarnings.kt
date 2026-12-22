@@ -34,6 +34,25 @@ fun backupWarningLines(on: Boolean, lastStatus: String?, lastOkAt: Long, now: Lo
  * scheduled backups, and saying "your budgets could not be read" because an export failed is the same class of mistake as a
  * sentence that named a door it had locked (audit, 20 Dec 2026). It names the restore route because that is the way back.
  */
+/**
+ * The one line Home says when the app refused a write, or null.
+ *
+ * [Prefs.writeFailures] is written from every refusal path and was read by nothing: the merchant saw the refusal at the moment it
+ * happened and never again, so a book that had stopped saving looked exactly like one that had not (main's instruction, 22 Dec
+ * 2026). It is not the read notice: a refused write and an unreadable file are different faults, they send him to different
+ * places, and one sentence for both would be the class of mistake the read tag exists to avoid. The line is cleared when a write
+ * lands again ([Prefs.clearWriteFailures]), because a notice about a write that now works is a lie about the present.
+ */
+fun writeFailureWarning(prefs: Prefs?): String? = writeFailureWarning(prefs?.writeFailures ?: emptyList())
+
+/** The same rule over the ring's lines, so it can be read without a settings file. Newest first, as [Prefs.writeFailures] keeps them. */
+fun writeFailureWarning(lines: List<String>): String? {
+    val newest = lines.firstOrNull { it.isNotBlank() } ?: return null
+    // The ring's line is "kind time exception code": the kind is the first word, and the sentence does not repeat the internals.
+    val kind = newest.substringBefore(' ').ifBlank { "write" }
+    return S.homeWriteRefused(kind)
+}
+
 fun startupReadWarning(prefs: Prefs?): String? {
     val line = prefs?.startupReadFailure ?: return null
     return if (line.contains(" budgets")) S.homeStartupReadBudgets else null

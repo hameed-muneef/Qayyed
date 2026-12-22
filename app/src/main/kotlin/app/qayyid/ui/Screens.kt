@@ -513,6 +513,11 @@ fun HomeScreen(
         // The same place, one line: a file this book owns could not be read at launch. Read from the tagged startup read failure and
         // not from the ring's newest line, which also holds restores, exports, reminders and mode switches (audit, 20 Dec 2026).
         val startupReadLine = startupReadWarning(prefs)
+        // The same place and the same treatment, one line, for a write the app refused: [Prefs.writeFailures] was written from
+        // every refusal path and read by nothing, so a merchant saw it once at the moment and never again (main's instruction,
+        // 22 Dec 2026). It says what it is - a write, not a read - because the two are different faults and the sentences must not
+        // trade places.
+        val writeRefusedLine = writeFailureWarning(prefs)
         val rawCurs = snap.activeCurrencies()
         val baseCur = baseCurrency(snap)
         val curs = currencyOrder(rawCurs, snap.currencyUsage)
@@ -1152,6 +1157,10 @@ modifier = mod.testTag("home_cashbook"),
             if (startupReadLine != null) item {
                 Text(startupReadLine, color = t.rust, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("home_startup_read_warning"))
+            }
+            if (writeRefusedLine != null) item {
+                Text(writeRefusedLine, color = t.rust, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("home_write_refused_warning"))
             }
             squareTileGrid(homeTiles)
         }
@@ -3171,11 +3180,14 @@ fun AddEntryScreen(
                         setAmount(groupAmountInput(formatMinor(due, currency).filter { it.isDigit() || it == '.' }))
                     }
                 }
+                // No future dates here either: the picker used to offer them and the save refused them afterwards, which is the
+                // same fault as an amount field that refuses late (main's sweep, 22 Dec 2026). The cashbook's picker already
+                // passes this (CashbookScreens.kt:3078); this is the same rule in the same place.
                 QuickEntryDatePicker(dateIso = entryDate, onDateChange = {
                     entryDate = it
                     // The debt's date can move after a due date was set; a due date before it is not a value the book accepts.
                     if (dueDate.isNotEmpty() && dueDate < it) dueDate = ""
-                })
+                }, maxIso = app.qayyid.data.LocalClock.today().toString())
                 // The due date is optional and only a debt carries one. Empty is the default and the normal case: the reminder
                 // and the follow-up then keep the age-based behaviour they have today. The two labels below are MINE, not the
                 // owner's, and need his approval before this ships.
@@ -3298,7 +3310,15 @@ fun EntryDetailsScreen(
     if (editDate && e != null && e.type != "REVERSAL") {
         QayyidDialog(
             onDismiss = { editDate = false }, title = S.chooseDate,
-            content = { QuickEntryDatePicker(dateIso = dateDraft, onDateChange = { dateDraft = it }) },
+            content = {
+                // The same rule for a date being changed after the fact: a movement cannot be dated after today, so the picker does
+                // not offer it rather than the save refusing it.
+                QuickEntryDatePicker(
+                    dateIso = dateDraft,
+                    onDateChange = { dateDraft = it },
+                    maxIso = app.qayyid.data.LocalClock.today().toString(),
+                )
+            },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     busy = true

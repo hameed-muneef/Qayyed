@@ -1030,6 +1030,10 @@ fun QayyidRoot(
                     // The entry is in the file: marked before anything can cancel this coroutine, so a restored form
                     // reads the marker and closes instead of adding the same movement twice.
                     if (!app.prefs.markSaveLanded(key)) app.prefs.recordWriteFailure(java.io.IOException("save marker not persisted"))
+                    // A save that landed is the proof the book writes again, so the notice Home shows about a refused write is
+                    // about the past and goes (main's instruction, 22 Dec 2026). The ring itself is diagnostics and stays readable
+                    // until the next failure overwrites it.
+                    else app.prefs.clearWriteFailures()
                     // A manual cash movement is added to a file that keeps no history of its own, so the book's log records it:
                     // the entry the write just made is the one named, and nothing is written if the write was refused.
                     fresh.entries.firstOrNull()?.let { added ->
