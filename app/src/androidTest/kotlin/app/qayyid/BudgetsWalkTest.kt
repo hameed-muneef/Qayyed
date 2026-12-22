@@ -2148,17 +2148,19 @@ class BudgetsWalkTest {
         rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
         settle()
         val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
-        val shownIncome = textsUnder("budget_income_" + id).joinToString(" ")
-        check(shownIncome.contains(app.qayyid.ui.formatMoney(incomeMinor, currency))) {
-            "the card's income is not the " + app.qayyid.ui.formatMoney(incomeMinor, currency) + " typed into the cashbook form: " + shownIncome
+        // Compared as it is drawn: the card wraps each figure in the bidi isolate marks and the node's semantics text does not carry
+        // them, so both sides go through plain() rather than the case demanding marks the screen never shows.
+        val shownIncome = plain(textsUnder("budget_income_" + id).joinToString(" "))
+        check(shownIncome.contains(plain(app.qayyid.ui.formatMoney(incomeMinor, currency)))) {
+            "the card's income is not the " + plain(app.qayyid.ui.formatMoney(incomeMinor, currency)) + " typed into the cashbook form: " + shownIncome
         }
         // And the other two figures follow from it, so the card is one set of numbers and not an income line bolted on.
-        val shownPlanned = textsUnder("budget_planned_" + id).joinToString(" ")
-        check(shownPlanned.contains(app.qayyid.ui.formatMoney(lineMinor, currency))) {
+        val shownPlanned = plain(textsUnder("budget_planned_" + id).joinToString(" "))
+        check(shownPlanned.contains(plain(app.qayyid.ui.formatMoney(lineMinor, currency)))) {
             "the card's planned total is not the line just added: " + shownPlanned
         }
-        val shownLeft = textsUnder("budget_income_left_" + id).joinToString(" ")
-        check(shownLeft.contains(app.qayyid.ui.formatMoney(incomeMinor - lineMinor, currency))) {
+        val shownLeft = plain(textsUnder("budget_income_left_" + id).joinToString(" "))
+        check(shownLeft.contains(plain(app.qayyid.ui.formatMoney(incomeMinor - lineMinor, currency)))) {
             "the card's remainder is not the typed income less the line: " + shownLeft
         }
         check(!hasSafe("budget_over_income_" + id)) { "the card warns about a plan that is under the income" }
