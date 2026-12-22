@@ -1445,6 +1445,16 @@ class LedgerRepository(
         // The same rule recordDebt applies (domain EntryDates): a debt's date may not move past its own due date. Without this,
         // editing a date reached a state the app refuses to create, and every age figure was built on a due date before the debt.
         if (!app.qayyid.domain.EntryDates.dueIsAllowed(newDate, o.dueDate)) return@tx err(LedgerError.InvalidDate)
+        // The order the reversal rule requires (22 Dec 2026) is checked at creation and must hold after an edit too: a reversal is
+        // never dated before the row it cancels, and a row is never dated after the reversal that cancels it. Without this, the
+        // refusal at creation is one edit away from the same broken statement.
+        if (o.type == EntryType.REVERSAL.name) {
+            val cancelled = o.reversesEntryId?.let { dao.entry(it) }
+            if (cancelled != null && newDate < cancelled.entryDate) return@tx err(LedgerError.InvalidDate)
+        } else {
+            val reversal = dao.reversalIdOf(entryId)?.let { dao.entry(it) }
+            if (reversal != null && newDate > reversal.entryDate) return@tx err(LedgerError.InvalidDate)
+        }
         dao.setEntryDate(entryId, newDate)
         audit("entry.date.edit", "ledger_entry", entryId, json("entry_date" to o.entryDate), json("entry_date" to newDate))
         Result.Ok(Unit)
