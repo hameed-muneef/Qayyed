@@ -2522,4 +2522,34 @@ class BudgetsWalkTest {
         settle()
         shot("line_added_2_0")
     }
+
+    /**
+     * An ended period reads as ended on its own card. One card, made for last month through its own dialog: no period edit and no
+     * second card, which is exactly what the deleted walk case did and what made it fail four times. The rule behind the sentence
+     * is held by the JVM case budgetStateSentence; this holds that the card draws it.
+     */
+    @Test fun anEndedBudgetReadsAsEndedOnItsCard() {
+        deviceShape("ended-card")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val lastMonth = LocalClock.today().minusMonths(1)
+        var unit = 1L
+        repeat(Currencies.exponent(currency)) { unit *= 10 }
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        clearAndType("budget_from", lastMonth.withDayOfMonth(1).toString())
+        clearAndType("budget_to", lastMonth.withDayOfMonth(lastMonth.lengthOfMonth()).toString())
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", major(5_000L * unit, currency))
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        rule.expectTextContains("budget_state_" + id, S.budgetStateEnded, "an ended period does not read as ended on its card")
+    }
 }
