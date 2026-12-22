@@ -2426,4 +2426,46 @@ class BudgetsWalkTest {
         settle()
         shot("budget_amount_at_2_0_no_keyboard")
     }
+
+    /**
+     * At font scale 2.0 on a 320dp window no two blocks in the new-budget dialog share space. Presence was never the question: the
+     * three income figures were each one displayed node and still lay across the currency note and the date row, because the block
+     * sat beside the scrolling column instead of in it (run 50972118214's 2.0 frames, main's reading 22 Dec 2026). This case fails on
+     * that tree and passes only when the bounds keep apart.
+     */
+    @Test fun theBudgetDialogKeepsItsBlocksApartAtDoubleTheFontSize() {
+        deviceShape("double-font")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        // A restored dialog would be compared against this one and every bound below would be read off the wrong window.
+        var guard = 0
+        while (hasSafe("budget_name") && guard < 3) {
+            runCatching { androidx.test.espresso.Espresso.pressBack() }
+            Thread.sleep(600)
+            settle()
+            guard++
+        }
+        check(!hasSafe("budget_name")) { "a restored dialog was still up after three backs, so this case would compare two of them" }
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        val blocks = listOf(
+            "budget_name", "budget_currency_locked", "budget_from", "budget_to",
+            "budget_line_category", "budget_line_amount", "budget_line_who",
+            "budget_dialog_income", "budget_dialog_planned", "budget_dialog_income_left",
+        )
+        // At the top of the sheet the figures are below the fold once they are in the flow, so the first pass compares the fields;
+        // the second scrolls to them, which is only possible at all when they are inside the column.
+        rule.expectNoOverlappingTags(blocks, "the dialog's fields at font scale 2.0")
+        rule.scrollToTag("budget_dialog_income_left", "the income figures are not in the dialog's scrolling column")
+        settle()
+        rule.expectNoOverlappingTags(blocks, "the dialog's figures against its fields at font scale 2.0")
+    }
 }

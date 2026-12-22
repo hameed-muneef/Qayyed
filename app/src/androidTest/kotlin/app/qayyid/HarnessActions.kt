@@ -371,6 +371,31 @@ internal fun ComposeTestRule.expectTextGone(text: String, step: String) {
     }
 }
 
+/**
+ * Fails when any two of [tags] are on the glass and their bounds overlap.
+ *
+ * Every "is it shown" assertion can pass while a dialog draws one block over another: the first 2.0 frames had the three income
+ * figures lying across the currency note and the date row, and each of those tags was one node and displayed (run 50972118214).
+ * Presence is not layout, so this compares where the nodes sit. Only displayed nodes are compared, since a tag scrolled out of the
+ * window has no bounds and cannot collide with anything, and at least two must be displayed or the comparison proves nothing.
+ */
+internal fun ComposeTestRule.expectNoOverlappingTags(tags: List<String>, step: String) {
+    val shown = tags.mapNotNull { tag ->
+        val node = onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull() ?: return@mapNotNull null
+        val b = node.boundsInWindow
+        if (b.width <= 0f || b.height <= 0f) null else Pair(tag, b)
+    }
+    if (shown.size < 2) throw AssertionError("only " + shown.size + " of " + tags.size + " tag(s) are displayed, so nothing here can be compared; step: " + step)
+    for (i in shown.indices) for (j in i + 1 until shown.size) {
+        val one = shown[i]
+        val two = shown[j]
+        val over = one.second.intersect(two.second)
+        if (over.width > 0f && over.height > 0f) throw AssertionError(
+            "tag " + one.first + " at " + one.second + " and tag " + two.first + " at " + two.second + " overlap by " + over + "; step: " + step,
+        )
+    }
+}
+
 internal fun ComposeTestRule.expectTagExists(tag: String, step: String, unmerged: Boolean = false) {
     val nodes = onAllNodesWithTag(tag, unmerged).fetchSemanticsNodes()
     if (nodes.size != 1) throw AssertionError("tag " + tag + " is " + nodes.size + " node(s), not one; step: " + step)
