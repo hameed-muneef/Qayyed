@@ -2289,20 +2289,20 @@ class BudgetsWalkTest {
         )
         rule.expectTagGone("budget_over_income_" + endedId, "an ended period still says its plan is above that period's income")
         rule.expectTextContains("budget_state_" + endedId, S.budgetStateEnded, "an ended period does not read as ended on its card")
-        val liveId = createBudgetForPeriod(
-            currency, cats[1], 5_000L * unit,
-            LocalClock.today().withDayOfMonth(1).toString(), LocalClock.today().withDayOfMonth(LocalClock.today().lengthOfMonth()).toString(),
-        )
-        // The second card sits below the fold on a 320dp window, and a LazyColumn does not compose what is off screen, so the list is
-        // swiped until the sentence is in the tree before it is asserted: the case asks whether the card draws it, not whether the
-        // first screen happens to hold two cards (runs 50944382098 and 50951005197 both read 0 nodes without this).
-        var swipes = 0
-        while (!hasSafe("budget_over_income_" + liveId) && swipes < 4) {
-            runCatching { rule.onNodeWithTag("budgets_list").performTouchInput { swipeUp() } }
-            settle()
-            swipes++
-        }
-        rule.expectTagShown("budget_over_income_" + liveId, "a live budget whose plan is above its income says nothing about it")
+        // The same card, moved into the live period by its own editor: one card on the screen, so the assertion cannot fail for
+        // want of composition, and the only thing that changed is whether the period is over.
+        click("budget_edit_" + endedId)
+        waitTag("budget_name")
+        clearAndType("budget_from", LocalClock.today().withDayOfMonth(1).toString())
+        clearAndType("budget_to", LocalClock.today().withDayOfMonth(LocalClock.today().lengthOfMonth()).toString())
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { !hasSafe("budget_name") }.getOrDefault(false) }
+        settle()
+        // The figures it is judged by, so a failure says which fact is wrong rather than only that a tag is missing.
+        rule.expectTextContains("budget_income_" + endedId, plain(app.qayyid.ui.formatMoney(1_000L * unit, currency)),
+            "the live card's income is not the income recorded this month")
+        rule.expectTagShown("budget_over_income_" + endedId,
+            "a live budget whose plan is above its income says nothing about it")
     }
 
     /**
