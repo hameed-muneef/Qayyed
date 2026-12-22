@@ -48,8 +48,18 @@ class RestoreConfirmInstrumentedTest {
      * end of that chain: the confirmation draws it before the tap. The file picker is still walked by hand, as this class's own
      * note says, so what is proved here is the screen after it.
      */
-    @Test fun anUnreadableBudgetsFileSaysTheRestoreWillReplaceIt() {
+    @Test fun anUnreadableBudgetsFileSaysTheRestoreWillLeaveItAloneWhenTheBackupCarriesNone() {
+        // The file cannot be read and the backup has no budgets for it: the restore does NOT clear it, and the sentence says so before
+        // the tap. This is the half that used to be a silent overwrite with an empty list (22 Dec 2026).
         rule.setContent { QayyidTheme { Column { RestoreConfirmBody(summary(3), true, budgetsUnreadable = true) {} } } }
+        rule.expectTagShown("restore_budgets_unreadable", "restore")
+        rule.expectTextIs("restore_budgets_unreadable", S.restoreBudgetsKeptUnreadable, "restore")
+    }
+
+    @Test fun anUnreadableBudgetsFileSaysTheRestoreWillReplaceItWhenTheBackupCarriesBudgets() {
+        // The other half: the backup carries budgets, so the restore replaces the file, and that is the one route back for a file that
+        // will not open. Said before the tap, not after it.
+        rule.setContent { QayyidTheme { Column { RestoreConfirmBody(summary(3).copy(budgets = mapOf("budgets" to emptyList<Any?>())), true, budgetsUnreadable = true) {} } } }
         rule.expectTagShown("restore_budgets_unreadable", "restore")
         rule.expectTextIs("restore_budgets_unreadable", S.restoreBudgetsUnreadable, "restore")
     }

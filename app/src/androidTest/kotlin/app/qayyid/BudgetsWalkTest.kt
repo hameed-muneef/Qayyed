@@ -2459,8 +2459,8 @@ class BudgetsWalkTest {
         waitTag("cash_period_row")
         settle()
         // 12: both action buttons, each with the whole of its label.
-        rule.expectTagShown("home_add_income", "the income action is not on the glass at 2.0")
-        rule.expectTagShown("home_add_expense", "the expense action is not on the glass at 2.0")
+        rule.expectTagShown("cashbook_add_income", "the income action is not on the glass at 2.0")
+        rule.expectTagShown("cashbook_add_expense", "the expense action is not on the glass at 2.0")
         settle()
         shot("cashbook_2_0_actions")
         // 13: the period row, and the cue that there is more of it.
