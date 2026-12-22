@@ -240,12 +240,14 @@ fun budgetsClearedByRestore(summary: RestoreSummary?): Boolean = summary?.budget
  * carried no budgets clears the budgets file, and the backup itself worked, so the result says what happened there and
  * then rather than leaving it to a screen he may never open.
  */
-fun restoreDoneLines(cashbookApplied: Boolean, budgetsCleared: Boolean = false, budgetsRefusedUnreadable: Boolean = false): List<String> = buildList {
+fun restoreDoneLines(cashbookApplied: Boolean, budgetsCleared: Boolean = false, budgetsRefusedUnreadable: Boolean = false, budgetsClearRefusedUnreadable: Boolean = false): List<String> = buildList {
     if (cashbookApplied) add(S.restoredDone) else { add(S.restoredCashNotApplied); add(S.cashFileKept) }
     if (budgetsCleared) add(S.budgetsRestoreCleared)
     // The budgets file there could not be read, so the restore did not replace it: the one thing he must not learn later, on a
     // screen he may never open (audit, 20 Dec 2026).
-    if (budgetsRefusedUnreadable) add(S.budgetsRestoreRefused)
+    // Two sentences, not one: "the backup's budgets were not written" and "your file could not be read so it was not cleared" are
+    // different facts, and a backup with no budgets was being told the first when the second was true.
+    if (budgetsRefusedUnreadable) add(if (budgetsClearRefusedUnreadable) S.budgetsRestoreNotCleared else S.budgetsRestoreRefused)
 }
 
 /**
@@ -535,7 +537,10 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                 }
                 RStep.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp) }
                 RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, hasBox = app.mode() == Mode.BUSINESS && app.prefs.boxId != null,
-                    budgetsUnreadable = runCatching { ctl.currentBudgetsUnreadable() }.getOrDefault(false), onCommit = {
+                    // Fail closed: a readability check that throws is "cannot be read", so the line below the counts is shown and the commit
+                    // refuses to clear the file. It read getOrDefault(false), which turned a throw into "readable" and let the restore
+                    // write an empty budgets file over the merchant's only copy (deep check, 22 Dec 2026).
+                    budgetsUnreadable = runCatching { ctl.currentBudgetsUnreadable() }.getOrDefault(true), onCommit = {
                     step = RStep.WORKING
                     scope.launch {
                         val createdAt = summary!!.createdAt
@@ -561,7 +566,8 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                 })
                 RStep.DONE -> {
                     CheckDisc(t.teal)
-                    val lines = restoreDoneLines(cashApplied, budgetsCleared = budgetsClearedByRestore(summary), budgetsRefusedUnreadable = ctl.lastBudgetsRefusedUnreadable)
+                    val lines = restoreDoneLines(cashApplied, budgetsCleared = budgetsClearedByRestore(summary), budgetsRefusedUnreadable = ctl.lastBudgetsRefusedUnreadable,
+                        budgetsClearRefusedUnreadable = ctl.lastBudgetsClearRefusedUnreadable)
                     Text(lines.first(), color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
                     lines.drop(1).forEachIndexed { i, l -> Text(l, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("restored_note_$i")) }
                     BigButton(S.done, "rs_done", onClick = onRestored)
