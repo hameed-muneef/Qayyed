@@ -291,6 +291,12 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
      * stays visible on the settings screen until it is actually fixed (peer's condition on the fallback).
      */
     var autoBackupSharedFailedAt: Long get() = sp.getLong(k("auto_backup_shared_failed_at"), 0L); set(v) { sp.edit().putLong(k("auto_backup_shared_failed_at"), v).apply() }
+    /**
+     * When the last automatic run carried the ledger and the cashbook but NOT the budgets, because the budgets file would not open
+     * (epoch millis), 0 = the last run carried them or never ran. The run is a success: the missing part is said on the screen, not
+     * turned into a failure that would hide the copy that was made.
+     */
+    var autoBackupBudgetsOmittedAt: Long get() = sp.getLong(k("auto_backup_budgets_omitted_at"), 0L); set(v) { sp.edit().putLong(k("auto_backup_budgets_omitted_at"), v).apply() }
     // ---- shared box: which box this book belongs to, and who this phone is inside it. Ids and names only. ----
     /** The box this book is in, or null when the book is on this phone alone. */
     // Written with commit(), not apply(): the box row is already in the book when this line runs, and a phone whose identity is

@@ -108,6 +108,10 @@ fun AutoBackupSection(mod: Modifier = Modifier) {
                 ScheduledBackup.STATUS_OK_APP -> Text(S.autoBackupSavedApp, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("auto_backup_app_only"))
                 ScheduledBackup.STATUS_FAILED -> Text(S.backupFailed, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             }
+            // The last run is a success and still missing a part: said on the screen that owns the setting, because a green status line
+            // would otherwise read as a whole backup (main, 22 Dec 2026).
+            if (app.prefs.autoBackupBudgetsOmittedAt > 0L)
+                Text(S.backupWithoutBudgets, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("auto_backup_no_budgets"))
             // A chain that stopped must not look healthy: the status above says what the LAST run did, not when it was.
             // The rule and the two-day threshold live in AutoBackup.backupsStopped, tested there; this reads the rule.
             val lastOk = app.prefs.autoBackupLastAt

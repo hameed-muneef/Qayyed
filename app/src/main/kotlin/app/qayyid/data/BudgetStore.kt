@@ -73,14 +73,13 @@ class BudgetStore(
     fun unreadable(): Boolean = file.isFile && loadOrNull() == null
 
     /**
-     * The budgets as a backup record, or null when this book has no budget file. Throws when the file is there and cannot be read: a
-     * backup that silently left the budgets out is exactly the gap this closes (17 Dec 2026), so it fails instead.
+     * The record a backup can carry: null when the file is absent AND when it cannot be read, with [unreadable] telling the two apart.
+     *
+     * It does not throw, and that is the point: a backup that refused to run because one plan file would not open cost the merchant the
+     * ledger and the cashbook too, and the restore that would repair the plan file needs a backup he cannot make (main, 22 Dec 2026).
+     * The caller asks [unreadable], carries what it can, and says in the result which part it left behind.
      */
-    fun backupRecord(): Map<String, Any?>? {
-        if (!file.isFile) return null
-        val loaded = loadOrNull() ?: throw IllegalStateException("budgets file is present and not readable")
-        return toMap(loaded)
-    }
+    fun backupRecord(): Map<String, Any?>? = if (!file.isFile) null else loadOrNull()?.let { toMap(it) }
 
     /** Replaces the whole file with the budgets a backup carried, the same whole-list write every edit uses. */
     fun applyBackupRecord(record: Map<String, Any?>, replaceUnreadable: Boolean = false): Boolean = save(fromMap(record), replaceUnreadable)

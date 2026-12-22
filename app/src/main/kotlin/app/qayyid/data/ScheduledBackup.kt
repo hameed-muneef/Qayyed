@@ -66,7 +66,8 @@ object ScheduledBackup {
         if (!app.modeExists(mode) || !prefs.autoBackupOn) return
         val ctl = BackupController(app, mode)
         try {
-            val (built, _) = ctl.buildScheduled()
+            val build = ctl.buildScheduled()
+            val built = build.bytes
             val name = AutoBackup.fileName(LocalClock.today().toString(), mode.backup)
             val tree = prefs.autoBackupTree?.let(Uri::parse)
             val now = System.currentTimeMillis()
@@ -81,6 +82,9 @@ object ScheduledBackup {
                 sharedFailedAt = prefs.autoBackupSharedFailedAt, now = now)
             prefs.autoBackupSharedFailedAt = out.sharedFailedAt
             prefs.autoBackupLastStatus = statusOf(out.destination)
+            // The nightly copy carries the ledger and the cashbook even when the budgets file will not open, and this is the run's own
+            // record of which part it left out. Zeroed by a run that carried the budgets, so it describes the LAST run and not history.
+            prefs.autoBackupBudgetsOmittedAt = if (build.budgetsOmitted) now else 0L
             if (out.destination == AutoBackup.Destination.NONE) return
             prefs.autoBackupLastAt = now
             ctl.markBackedUp(now)

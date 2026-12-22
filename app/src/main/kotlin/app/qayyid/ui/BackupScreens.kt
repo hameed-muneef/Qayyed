@@ -86,9 +86,11 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     var key by remember { mutableStateOf<ByteArray?>(null) }
     var saved by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<Pair<RestoreSummary, Boolean>?>(null) }
+    var result by remember { mutableStateOf<app.qayyid.data.BackupController.BackupResult?>(null) }
     var last by remember { mutableStateOf(ctl.lastBackupAt) }
     var failNote by remember { mutableStateOf<String?>(null) }
+    // Read once when the screen opens: the budgets file does not change while this screen is up, and the read is a decode of one small file.
+    val budgetsUnreadable = remember { ctl.budgetsUnreadable() }
     val fileName = remember { "qayyid-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".qyb" }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
@@ -141,6 +143,9 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                             color = if (last == 0L) t.amber else t.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("last_backup"))
                     }
                     Text(S.backupIntro, color = t.textSecondary, fontSize = 14.sp)
+                    // Said before he taps, not only in the result: a backup taken now carries the ledger and the cashbook and leaves the
+                    // budgets out, and the one thing he must not learn afterwards is which part is missing (main, 22 Dec 2026).
+                    if (budgetsUnreadable) Text(S.backupWithoutBudgets, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("backup_budgets_unreadable"))
                     BigButton(S.backupNow, "backup_now") { pw = ""; pw2 = ""; err = null; saved = false; step = Step.PASSWORD }
                     SoftButton(S.restoreTitle, "open_restore", Modifier.fillMaxWidth(), onClick = onRestore)
                     AutoBackupSection()
@@ -172,14 +177,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                     BigButton(S.chooseLocation, "choose_location", enabled = saved) { picker.launch(fileName) }
                 }
                 Step.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp, modifier = Modifier.testTag("working")) }
-                Step.DONE -> {
-                    val (sum, ok) = result!!
-                    CheckDisc(if (ok) t.teal else t.amber)
-                    Text(S.backupDone, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("backup_done"))
-                    Text(if (ok) S.verifiedBadge else S.notVerified, color = if (ok) t.teal else t.amber)
-                    Text(S.entriesCount(sum.counts["ledger_entry"] ?: 0L), color = t.textSecondary)
-                    BigButton(S.done, "bk_done") { key = null; pw = ""; pw2 = ""; step = Step.HOME }
-                }
+                Step.DONE -> BackupDoneBody(result!!) { key = null; pw = ""; pw2 = ""; step = Step.HOME }
                 Step.FAILED -> {
                     Text(S.backupFailed, color = t.rust, fontSize = 18.sp, modifier = Modifier.testTag("backup_failed"))
                     failNote?.let { Text(it, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("backup_fail_note")) }
@@ -188,6 +186,26 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * The done state of a backup: what was written, and when it was written without the budgets, which part is missing.
+ *
+ * Pulled out of the screen so the sentence can be asserted as displayed and not only as chosen, the way the restore confirm screen is
+ * (RestoreConfirmBody). A result that dropped the budgets without saying so looks exactly like a complete backup.
+ */
+@Composable
+internal fun BackupDoneBody(result: app.qayyid.data.BackupController.BackupResult, onDone: () -> Unit) {
+    val t = LocalTokens.current
+    val sum = result.summary
+    CheckDisc(if (result.verified) t.teal else t.amber)
+    Text(S.backupDone, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("backup_done"))
+    Text(if (result.verified) S.verifiedBadge else S.notVerified, color = if (result.verified) t.teal else t.amber)
+    Text(S.entriesCount(sum.counts["ledger_entry"] ?: 0L), color = t.textSecondary)
+    // The part that was left out, at the moment the result is read. Not folded into the line above and not only on the settings screen:
+    // a backup that is missing the plans is still a backup, and he has to know which one he is holding (main, 22 Dec 2026).
+    if (result.budgetsOmitted) Text(S.backupWithoutBudgets, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("backup_budgets_omitted"))
+    BigButton(S.done, "bk_done", onClick = onDone)
 }
 
 /**

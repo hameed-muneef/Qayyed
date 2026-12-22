@@ -771,6 +771,12 @@ object S {
      */
     fun homeWriteRefused(kind: String) = "تعذّر حفظ آخر تعديل (" + kind + ") فلم يُكتب في الملف. جرّب مرة أخرى، وإن تكرّر فصدّر نسخة احتياطية وتأكد من مساحة التخزين."
     const val backupFailed = "لم يتم حفظ النسخة. بياناتك كما هي."
+    /**
+     * THE OWNER'S WORDING, given through main on 22 Dec 2026 and still his to reword: the one line a backup shows when it carried the
+     * ledger and the cashbook but left the budgets out, because the budgets file is there and will not open. It names the missing part
+     * rather than only saying the backup worked, and it does not claim the budgets are lost.
+     */
+    const val backupWithoutBudgets = "نُسخت البيانات بلا الميزانيات: ملفها غير مقروء."
     const val chooseFile = "اختر ملف النسخة"
     const val restoreIntro = "اختر ملف النسخة ثم اكتب كلمة السر أو مفتاح الاسترداد."
     const val useRecovery = "استخدم مفتاح الاسترداد"

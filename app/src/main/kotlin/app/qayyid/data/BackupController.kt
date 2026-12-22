@@ -58,24 +58,41 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
     val lastBackupAt: Long get() = prefs.getLong(pk("last_backup_at"), 0L)
 
     /**
-     * The budgets as a backup record, or nothing when this book has no budgets file. A file that is there and unreadable fails the backup
-     * rather than leaving the budgets out of it: the whole point of carrying them is that a restore brings them back (17 Dec 2026).
+     * What a finished backup is: the summary the file's manifest describes, whether the destination read back equal, and whether the budgets
+     * were left out because their file would not open. The last field is not decoration: a backup missing a part must say which part, and
+     * [summary] alone cannot tell "this book has no budgets" from "this book's budgets would not open".
      */
-    private fun budgetsRecord(): List<ExtraRecord> {
+    data class BackupResult(val summary: RestoreSummary, val verified: Boolean, val budgetsOmitted: Boolean = false)
+
+    /** A scheduled backup built in memory: the bytes, their summary, and whether the budgets were left out. */
+    data class ScheduledBuild(val bytes: ByteArray, val summary: RestoreSummary, val budgetsOmitted: Boolean = false)
+
+    /**
+     * The budgets as a backup record, plus whether they were left out because their file will not open. A file that is there and unreadable no
+     * longer fails the backup: one unreadable plan file used to mean no backup at all, of the ledger or the cashbook either (main, 22 Dec 2026).
+     * The caller carries what it can and says in the result which part it left behind.
+     */
+    private fun budgetsRecord(): Pair<List<ExtraRecord>, Boolean> {
         val book = BudgetBook.of(app, mode)
-        val record = book.budgetStore().backupRecord() ?: return emptyList()
-        return listOf(ExtraRecord(BackupService.BUDGETS, record))
+        val store = book.budgetStore()
+        if (store.unreadable()) return emptyList<ExtraRecord>() to true
+        val record = store.backupRecord() ?: return emptyList<ExtraRecord>() to false
+        return listOf(ExtraRecord(BackupService.BUDGETS, record)) to false
     }
+
+    /** True when this book's budgets file is there and cannot be decoded: the screens say so before the backup, not only in its result. */
+    fun budgetsUnreadable(): Boolean = BudgetBook.of(app, mode).budgetStore().unreadable()
 
     /**
      * Builds the backup in memory and checks it (every chunk decrypts under the password and under the recovery key, the manifest counts match the summary) BEFORE the destination is
      * opened, so a bad backup never touches an existing file. Then writes it and reads the destination back: it must equal what was built.
      */
     fun export(open: () -> OutputStream, password: CharArray, recoveryKey: ByteArray, readBack: () -> ByteArray?, iterations: Int = Qyb.DEFAULT_ITERATIONS,
-               previous: () -> ByteArray? = { null }, restore: (ByteArray) -> Unit = {}, discard: () -> Unit = {}, onUndoFailed: () -> Unit = {}): Pair<RestoreSummary, Boolean> {
+               previous: () -> ByteArray? = { null }, restore: (ByteArray) -> Unit = {}, discard: () -> Unit = {}, onUndoFailed: () -> Unit = {}): BackupResult {
         val buf = java.io.ByteArrayOutputStream()
         // The cashbook goes into the backup too. If it exists but cannot be read, the backup fails (CashbookUnreadableException) instead of leaving it out.
-        val cash = (app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()) + budgetsRecord()
+        val budgets = budgetsRecord()
+        val cash = (app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()) + budgets.first
         val summary = BackupService(app.db(mode), clock = { app.store(mode).now() }).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash, mode = mode.backup)
         val built = buf.toByteArray()
         if (!checkContent(built, password, recoveryKey, summary)) throw IllegalStateException("backup verification failed")
@@ -83,7 +100,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         // a new one), so no truncated file is left under a backup name and a good backup of the same name is not lost.
         val verified = GuardedWrite.write(built, open, readBack, previous, restore, discard, onUndoFailed)
         if (verified) prefs.edit().putLong(pk("last_backup_at"), System.currentTimeMillis()).apply()
-        return summary to verified
+        return BackupResult(summary, verified, budgets.second)
     }
 
     /**
@@ -132,14 +149,15 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
      * BEFORE any destination is touched, the same discipline as the manual export. Throws [ScheduledBackupKeyException]
      * when there is no usable key; nothing is written anywhere in that case.
      */
-    fun buildScheduled(): Pair<ByteArray, RestoreSummary> {
+    fun buildScheduled(): ScheduledBuild {
         val key = scheduledBackupKey() ?: throw ScheduledBackupKeyException()
         val buf = java.io.ByteArrayOutputStream()
-        val cash = (app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()) + budgetsRecord()
+        val budgets = budgetsRecord()
+        val cash = (app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()) + budgets.first
         val summary = BackupService(app.db(mode), clock = { app.store(mode).now() }).export(buf, null, key, appVersion(), extras = cash, mode = mode.backup)
         val built = buf.toByteArray()
         if (!checkContent(built, null, key, summary)) throw IllegalStateException("backup verification failed")
-        return built to summary
+        return ScheduledBuild(built, summary, budgets.second)
     }
 
     /** Writes an already-built backup and reads the destination back; true when it holds exactly what was built. */
