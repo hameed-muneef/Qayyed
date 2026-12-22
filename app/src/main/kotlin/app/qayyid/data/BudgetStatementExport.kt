@@ -137,10 +137,9 @@ object BudgetStatementExport {
             totalOverLinesMinor = rows.sumOf { it.overMinor },
             usagePercent = usagePct,
             over = net < 0L,
-            // The card's own figure and the card's own rule (incomeInPeriod stops at today, BudgetSpending.kt:41). The paper and
-            // the screen were disagreeing about what the screen shows: the card draws the period's income and none of the files
-            // did (main's sweep, 22 Dec 2026).
-            // One figure, from the card's own function and the card's own rule (incomeInPeriod stops at today). The export
+            // One figure, from the card's own function and the card's own rule (incomeInPeriod stops at today,
+            // BudgetSpending.kt:41). The card drew the period's income and none of the files did, so the same budget read
+            // differently on the screen and on the paper (main's sweep, 22 Dec 2026). The export
             // receives the same items, the same period and the same currency as the card, so there is no second read here. Only
             // the income is printed: no remainder and no warning, because fmtAmount and plainDecimal take abs and a signed
             // remainder through them would print the wrong sign (Fateh's inventory, 22 Dec 2026).

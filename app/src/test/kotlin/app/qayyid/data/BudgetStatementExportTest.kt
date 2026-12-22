@@ -164,13 +164,14 @@ class BudgetStatementExportTest {
 
         // Plain text and txt: both figures, named.
         val text = BudgetStatementExport.plainText(progress, items, "2026-12-22")
-        assertTrue(text.contains(S.budgetIncomeOfPeriod + ": " + "100,000.00"))
+        // The figure as the document formats it: the same amountText the exporters use, not a grouping the paper never prints.
+        assertTrue(text.contains(S.budgetIncomeOfPeriod + ": " + app.qayyid.domain.amountText(100_000L, 2)))
         val txt = String(BudgetStatementExport.txt(progress, items, "2026-12-22").bytes, Charsets.UTF_8)
         assertTrue(txt.contains(S.budgetIncomeOfPeriod))
 
         // CSV: two rows of their own before the table.
         val csv = String(BudgetStatementExport.csv(progress, items, "2026-12-22").bytes, Charsets.UTF_8)
-        assertTrue(csv.contains(S.budgetIncomeOfPeriod + ",100000.00"))
+        assertTrue(csv.contains(S.budgetIncomeOfPeriod + "," + app.qayyid.domain.amountText(100_000L, 2)))
 
         // XLSX: the sheet's own XML carries the label and the figure.
         val xlsx = BudgetStatementExport.xlsx(progress, items, "2026-12-22").bytes
