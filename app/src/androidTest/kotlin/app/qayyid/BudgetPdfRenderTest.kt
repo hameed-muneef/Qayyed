@@ -58,6 +58,15 @@ class BudgetPdfRenderTest {
         return false
     }
 
+    /** Hands a generated file to the shell-owned folder CI pulls from, the same way the screen shots travel. */
+    private fun saveFile(name: String, bytes: ByteArray) {
+        val ua = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        ua.executeShellCommand("mkdir -p /data/local/tmp/qscreens").close()
+        val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/$name")
+        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(bytes) }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+    }
+
     @Test fun theSummaryBoxDrawsItsIncomeLineAndKeepsItOffTheKpiRow() {
         val items = listOf(
             item("i1", CashKind.INCOME, "دخل", 80_000L, "2026-12-05"),
