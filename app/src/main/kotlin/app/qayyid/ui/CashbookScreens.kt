@@ -2572,15 +2572,9 @@ fun CashbookScreen(
                 }
             }
 
-            if (curs.isNotEmpty()) {
-                item {
-                    // Every one of the five presets ends today, so the end is never null here; the list's pair is nullable only because its
-                    // custom range has no start.
-                    CashPeriodSummaryCard(items = rawItems, currencies = curs, fromIso = cardBounds.first, toIso = cardBounds.second ?: LocalClock.today().toString())
-                }
-            }
-
-            // 1-Tap Quick Entry Actions
+            // 1-Tap Quick Entry Actions. Above the period summary, not below it: in a lazy list an item under a card that fills the
+            // window at font 2.0 is never composed, so the two actions a merchant needs most were absent from the tree exactly when
+            // the text was largest (run 51100963520, shard 2: cashbook_add_income found 0 nodes at 2.0).
             item {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -2603,6 +2597,14 @@ fun CashbookScreen(
                         modifier = Modifier.weight(1f),
                         testTag = "cashbook_add_expense",
                     ) { onAddCash(CashKind.EXPENSE) }
+                }
+            }
+
+            if (curs.isNotEmpty()) {
+                item {
+                    // Every one of the five presets ends today, so the end is never null here; the list's pair is nullable only because its
+                    // custom range has no start.
+                    CashPeriodSummaryCard(items = rawItems, currencies = curs, fromIso = cardBounds.first, toIso = cardBounds.second ?: LocalClock.today().toString())
                 }
             }
 
