@@ -1056,37 +1056,41 @@ private fun BudgetDialog(
                     }
                 }
 
-            }
-            // The plan against the period's income, while he is planning it: the staged line counts because save commits it, so a sheet
-            // that looks complete is measured as it will be saved. A warning under it, never a gate - the button above stays live.
-            if (period != null) {
-                val dt = LocalTokens.current
-                val plannedMinor = withStagedLine(lines).sumOf { it.budgetedMinor }
-                val incomeMinor = incomeInPeriod(items, currency, period)
-                Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // This block is inside the scrolling column, not beside it. Beside it, it was the text slot's second child and was measured
+                // with whatever height the scrolling column left, which at font scale 2.0 on a 320dp window was none: it drew its three
+                // figures over the currency note and the date row instead of under them (run 50972118214's 2.0 frames). In the flow it
+                // scrolls with everything else, and the case that separates sibling bounds holds it there.
+                // The plan against the period's income, while he is planning it: the staged line counts because save commits it, so a sheet
+                // that looks complete is measured as it will be saved. A warning under it, never a gate - the button above stays live.
+                if (period != null) {
+                    val dt = LocalTokens.current
+                    val plannedMinor = withStagedLine(lines).sumOf { it.budgetedMinor }
+                    val incomeMinor = incomeInPeriod(items, currency, period)
+                    Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                S.budgetIncomeOfPeriod + " " + formatMoney(incomeMinor, currency),
+                                color = dt.textSecondary, fontSize = 12.sp,
+                                modifier = Modifier.testTag("budget_dialog_income"),
+                            )
+                            Text(
+                                S.budgetPlanned + " " + formatMoney(plannedMinor, currency),
+                                color = dt.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("budget_dialog_planned"),
+                            )
+                        }
                         Text(
-                            S.budgetIncomeOfPeriod + " " + formatMoney(incomeMinor, currency),
-                            color = dt.textSecondary, fontSize = 12.sp,
-                            modifier = Modifier.testTag("budget_dialog_income"),
+                            S.budgetIncomeLeft + " " + formatMoney(incomeMinor - plannedMinor, currency),
+                            color = if (plannedMinor > incomeMinor) dt.rust else dt.teal,
+                            fontSize = 12.sp,
+                            modifier = Modifier.testTag("budget_dialog_income_left"),
                         )
-                        Text(
-                            S.budgetPlanned + " " + formatMoney(plannedMinor, currency),
-                            color = dt.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.testTag("budget_dialog_planned"),
+                        if (plannedMinor > incomeMinor) Text(
+                            S.budgetOverIncome(formatMoney(plannedMinor - incomeMinor, currency)),
+                            color = dt.rust, fontSize = 12.sp,
+                            modifier = Modifier.testTag("budget_dialog_over_income"),
                         )
                     }
-                    Text(
-                        S.budgetIncomeLeft + " " + formatMoney(incomeMinor - plannedMinor, currency),
-                        color = if (plannedMinor > incomeMinor) dt.rust else dt.teal,
-                        fontSize = 12.sp,
-                        modifier = Modifier.testTag("budget_dialog_income_left"),
-                    )
-                    if (plannedMinor > incomeMinor) Text(
-                        S.budgetOverIncome(formatMoney(plannedMinor - incomeMinor, currency)),
-                        color = dt.rust, fontSize = 12.sp,
-                        modifier = Modifier.testTag("budget_dialog_over_income"),
-                    )
                 }
             }
         },

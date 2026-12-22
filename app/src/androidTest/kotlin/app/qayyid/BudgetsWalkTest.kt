@@ -2436,7 +2436,7 @@ class BudgetsWalkTest {
     @Test fun theBudgetDialogKeepsItsBlocksApartAtDoubleTheFontSize() {
         deviceShape("double-font")
         freshPersonalBook()
-        val (currency, catA, _) = seedSpending()
+        val (_, catA, _) = seedSpending()
         relaunch()
         walkToBudgets()
         setScreen(fontScale = 2.0f)
