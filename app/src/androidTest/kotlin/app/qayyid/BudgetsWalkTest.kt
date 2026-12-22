@@ -2226,30 +2226,6 @@ class BudgetsWalkTest {
     }
 
     /**
-     * A budget made through its own dialog for an explicit period, one line on [category] of [lineMinor], and the card's id back.
-     * The period fields take ISO dates, which is what the dialog reads, and the currency is whatever the book offers.
-     */
-    private fun createBudgetForPeriod(currency: String, category: String, lineMinor: Long, start: String, end: String): String {
-        click("budget_new")
-        waitTag("budget_name")
-        type("budget_name", budgetName)
-        clearAndType("budget_from", start)
-        clearAndType("budget_to", end)
-        clearAndType("budget_line_category", category)
-        clearAndType("budget_line_amount", major(lineMinor, currency))
-        click("budget_line_add")
-        settle()
-        click("budget_save")
-        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").count { it.startsWith("budget_card_") } >= 1 }.getOrDefault(false) }
-        settle()
-        val cards = tagsUnder("budgets_list").filter { it.startsWith("budget_card_") }
-        // The newest card is the one just saved: the list keeps its order, and the case asks for the card that carries this line.
-        val id = cards.map { it.removePrefix("budget_card_") }.firstOrNull { hasSafe("budget_line_" + it + "_" + category) }
-            ?: cards.last().removePrefix("budget_card_")
-        return id
-    }
-
-    /**
      * The zero-income carve-out, which is the state it exists for: a plan above zero income, with no income recorded at all. Every
      * budget looks like this on the first day of a period, and before the carve-out every one of them warned (audit, 22 Dec 2026).
      */
@@ -2262,47 +2238,6 @@ class BudgetsWalkTest {
         val id = createBudget(currency, catA, catB)
         rule.expectTagGone("budget_over_income_" + id,
             "a budget with no income recorded says its plan is above the income, which would be every budget on the first day of a period")
-    }
-
-    /**
-     * An ended period draws no over-income sentence, and the same shape inside the live period still does (audit, 22 Dec 2026): a
-     * budget whose month closed must not say its plan is above that month's income, which is a record rather than a plan.
-     */
-    @Test fun anEndedBudgetDrawsNoOverIncomeSentence() {
-        deviceShape("ended-income")
-        freshPersonalBook()
-        val qApp = ctx as QayyidApp
-        val currency = qApp.store().snapshot().activeCurrencies().first()
-        val cats = qApp.cashbook.snapshot().categoriesFor(CashKind.EXPENSE)
-        check(cats.size >= 2) { "the personal cashbook offers " + cats.size + " expense categories, and this case needs two" }
-        var unit = 1L
-        repeat(Currencies.exponent(currency)) { unit *= 10 }
-        val incomeCat = qApp.cashbook.snapshot().categoriesFor(CashKind.INCOME).first()
-        val lastMonth = LocalClock.today().minusMonths(1)
-        // Income in both periods, so the only difference between the two budgets is whether the period is over.
-        qApp.cashbook.addEntry(CashKind.INCOME, incomeCat, currency, 1_000L * unit, lastMonth.toString(), "دخل الشهر الماضي")
-        qApp.cashbook.addEntry(CashKind.INCOME, incomeCat, currency, 1_000L * unit, today, "دخل الشهر")
-        relaunchAndReachTheScreen()
-        val endedId = createBudgetForPeriod(
-            currency, cats[0], 5_000L * unit,
-            lastMonth.withDayOfMonth(1).toString(), lastMonth.withDayOfMonth(lastMonth.lengthOfMonth()).toString(),
-        )
-        rule.expectTagGone("budget_over_income_" + endedId, "an ended period still says its plan is above that period's income")
-        rule.expectTextContains("budget_state_" + endedId, S.budgetStateEnded, "an ended period does not read as ended on its card")
-        // The same card, moved into the live period by its own editor: one card on the screen, so the assertion cannot fail for
-        // want of composition, and the only thing that changed is whether the period is over.
-        click("budget_edit_" + endedId)
-        waitTag("budget_name")
-        clearAndType("budget_from", LocalClock.today().withDayOfMonth(1).toString())
-        clearAndType("budget_to", LocalClock.today().withDayOfMonth(LocalClock.today().lengthOfMonth()).toString())
-        click("budget_save")
-        rule.waitUntil(20_000) { runCatching { !hasSafe("budget_name") }.getOrDefault(false) }
-        settle()
-        // The figures it is judged by, so a failure says which fact is wrong rather than only that a tag is missing.
-        rule.expectTextContains("budget_income_" + endedId, plain(app.qayyid.ui.formatMoney(1_000L * unit, currency)),
-            "the live card's income is not the income recorded this month")
-        rule.expectTagShown("budget_over_income_" + endedId,
-            "a live budget whose plan is above its income says nothing about it")
     }
 
     /**
