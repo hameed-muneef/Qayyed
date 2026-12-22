@@ -2451,6 +2451,17 @@ class BudgetsWalkTest {
         setScreen(fontScale = 2.0f)
         relaunchAndReachTheScreen()
         settle()
+        // The app restores the route it was on, and a dialog that was open comes back with it. Clicking «ميزانية جديدة» on top of a
+        // restored dialog stacks two of them, and the two windows drawn over each other is exactly what the first 2.0 frames showed:
+        // every row doubled and offset, which reads as a broken layout and is not one. Any restored dialog is closed first.
+        var guard = 0
+        while (hasSafe("budget_name") && guard < 3) {
+            runCatching { androidx.test.espresso.Espresso.pressBack() }
+            Thread.sleep(600)
+            settle()
+            guard++
+        }
+        check(!hasSafe("budget_name")) { "a restored dialog was still up after three backs, so this case would photograph two of them" }
         click("budget_new")
         waitTag("budget_name")
         clearAndType("budget_line_category", catA)
