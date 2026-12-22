@@ -590,8 +590,12 @@ class CashbookReachAt2Test {
         runCatching {
             val tree = rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 40)
             saveFile("ANALYTICS_TREE.txt", tree.toByteArray())
-            println("ANALYTICS_TREE_BYTES " + tree.length)
-        }
+            // Straight to stdout as well: the artifact pull collects the pictures, and a file beside them is not guaranteed to
+            // travel. The log always does.
+            println("ANALYTICS_TREE_BEGIN")
+            println(tree)
+            println("ANALYTICS_TREE_END")
+        }.onFailure { println("ANALYTICS_TREE_FAILED " + it) }
         pressBack()
         settle()
         scrollUntilShown("cashbook_toggle_export")
@@ -623,12 +627,15 @@ class CashbookReachAt2Test {
         type("budget_name", budgetName)
         clearAndType("budget_line_category", catA)
         settle()
-        // The two dates and the amount, after the sheet is scrolled to them.
-        rule.scrollToTag("budget_line_amount", "the amount field is not in the dialog's scrolling column")
-        settle()
-        shot("budget_2_0_dates_and_amount_scrolled")
+        // The dates are read where they are, at the top of the sheet: since each one takes its own row they no longer share the
+        // glass with the amount, and asking for them after scrolling to the amount asks for a field that is above the fold.
         rule.expectTagShown("budget_from", "the from date is not on the glass at 2.0")
         rule.expectTagShown("budget_to", "the to date is not on the glass at 2.0")
+        settle()
+        shot("budget_2_0_dates")
+        rule.scrollToTag("budget_line_amount", "the amount field is not in the dialog's scrolling column")
+        settle()
+        shot("budget_2_0_amount_scrolled")
         // Typed, then read back off the field: readable and editable, not merely painted.
         clearAndType("budget_line_amount", "100000")
         settle()
