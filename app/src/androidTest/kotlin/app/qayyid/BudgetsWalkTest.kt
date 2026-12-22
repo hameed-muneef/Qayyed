@@ -2576,7 +2576,7 @@ class BudgetsWalkTest {
     @Test fun theCashboxAmountFieldKeepsALongFigureWhole() {
         deviceShape("cash-amount-long")
         freshPersonalBook()
-        val (currency, _, _) = seedSpending()
+        val (currency, catA, _) = seedSpending()
         val qApp = ctx as QayyidApp
         var unit = 1L
         repeat(Currencies.exponent(currency)) { unit *= 10 }
