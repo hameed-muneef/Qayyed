@@ -2044,12 +2044,15 @@ class ScreensTest {
 
     /** The refusal is what the user sees: assert the exact message on screen. The rendered text is looked up in the unmerged tree, because a tag inside this card is merged away. */
     private fun assertCashRefused(what: String) {
+        // One cap, one sentence, everywhere: the cashbox says what the budget field says (22 Dec 2026), inline at the field and
+        // again at Save, so the case asks for that sentence rather than the old «المبلغ كبير جدًا».
+        val capSaid = S.budgetAmountAboveLimit(app.qayyid.ui.formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, "YER"))
         val shown = runCatching {
             rule.waitUntil(10_000) {
-                rule.onAllNodes(androidx.compose.ui.test.hasText(S.errTooBig), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodes(androidx.compose.ui.test.hasText(capSaid), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
         }.isSuccess
-        check(shown) { what + ": the cashbook did not show \"" + S.errTooBig + "\"" }
+        check(shown) { what + ": the cashbook did not show \"" + capSaid + "\"" }
     }
 
     private fun checkAmount(expected: String, what: String) {
@@ -2181,9 +2184,12 @@ class ScreensTest {
             rule.expectTextContains("error", "اكتب مبلغًا أكبر من صفر", Step.name, substring = true)
             check(st.snapshot().entries.isEmpty()) { "a zero amount was saved" }
             shot("bound_zero_refused")
-            // a pasted sign is dropped by the field itself: it holds exactly 50 and a 50.00 debt is saved
+            // a pasted sign is refused now rather than deleted: the field keeps what it had, so the figure he meant is not silently
+            // turned into a different one (unified amount rule, 22 Dec 2026). The 50 that follows is typed, and saves.
             amount("-50"); shot("bound_negative_typed")
-            checkAmount("50", "a pasted sign")
+            checkAmount("", "a pasted sign")
+            amount("50"); shot("bound_negative_typed_again")
+            checkAmount("50", "a typed figure after the refusal")
             click("save"); waitTag("saved_title"); shot("bound_negative_saved")
             check(textsUnder("saved_balance") == listOf("الرصيد الآن: " + app.qayyid.export.Unsigned.ROW_OWED + " 50 " + YER_SHORT)) {
                 "the saved balance is not exactly 50 " + YER_SHORT + ": " + textsUnder("saved_balance")

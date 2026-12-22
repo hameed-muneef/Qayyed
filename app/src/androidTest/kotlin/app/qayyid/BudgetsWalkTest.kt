@@ -934,7 +934,8 @@ class BudgetsWalkTest {
     private val savedBannerTag = "budget_saved_banner"
     private val savedBannerText = "تم حفظ الميزانية"
     private val lineSavedTag = "budget_line_saved"
-    private val lineSavedText = "تمت إضافة البند"
+    // The confirmation names what was added, so the case asks for the category rather than the old generic sentence (22 Dec 2026).
+    private fun lineSavedText(category: String) = "أُضيف البند: " + category
     private val saveFailedTag = "budget_save_failed"
     private val saveFailedText = "لم تُحفظ الميزانية"
     private val currencyLockedTag = "budget_currency_locked"
@@ -1088,7 +1089,7 @@ class BudgetsWalkTest {
         // The confirmation sits under the add row, and the sheet scrolls: bring it into view the way a finger would.
         rule.scrollToTag(lineSavedTag, "budgets")
         rule.expectTagExists(lineSavedTag, "adding a line inside the dialog is not confirmed in the dialog")
-        rule.expectTextContains(lineSavedTag, lineSavedText, "the line's confirmation text")
+        rule.expectTextContains(lineSavedTag, cat, "the line's confirmation does not name what was added")
         click("budget_save")
         waitTag(savedBannerTag)
         rule.expectTextContains(savedBannerTag, savedBannerText, "the budget's confirmation after a save that worked")
@@ -2580,9 +2581,10 @@ class BudgetsWalkTest {
         settle()
         clearAndType("cash_amount_input", "1234567")
         settle()
-        // The value is what was typed, with no separators the app put there: that is the rule that keeps the keyboard's own text
-        // intact, and a field that rewrites it is how digits stop arriving.
-        rule.expectTextContains("cash_amount_input", "1234567", "the cashbox amount field did not keep the figure as typed")
+        // Seven digits, drawn grouped: the figure arrived whole. The semantics carry the grouped display, so this proves the digits
+        // are all there and not truncated; that the value behind it is the ungrouped figure is proved by the save below, which is
+        // the only place it can be read (a field that rewrote its own text dropped digits and saved a prefix).
+        rule.expectTextContains("cash_amount_input", "1,234,567", "the cashbox amount field did not keep the whole figure")
         click("save_cash_entry")
         rule.waitUntil(20_000) {
             runCatching { qApp.cashbook.snapshot().entries.any { it.kind == CashKind.EXPENSE && it.amountMinor == typedMinor } }.getOrDefault(false)
