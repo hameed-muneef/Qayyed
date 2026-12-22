@@ -190,7 +190,8 @@ class BudgetStatementExportTest {
             found
         }
         assertTrue(sheet.contains(S.budgetIncomeOfPeriod))
-        assertTrue(sheet.contains("100000"))
+        // XLSX writes the figure through plainDecimal as well: ungrouped, with the currency's decimals.
+        assertTrue(sheet.contains(app.qayyid.domain.amountText(100_000L, 2, grouped = false)))
     }
 
     /** A row dated after today has not come in, so the paper's income is the same figure the card reads. */
