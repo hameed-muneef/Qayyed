@@ -66,9 +66,30 @@ class BudgetSpendingTest {
             row("otherCurrency", 900_000L, "2026-12-06", kind = CashKind.INCOME, category = "دخل", currency = "SAR"),
             row("supplierPayment", 900_000L, "2026-12-06", kind = CashKind.EXPENSE, category = "سداد موردين", source = CashSource.AUTO_SUPPLIER),
         )
-        assertEquals(1_000_000L, incomeInPeriod(items, budget.currency, budget.period))
+        assertEquals(1_000_000L, incomeInPeriod(items, budget.currency, budget.period, "2026-12-22"))
         // And the spending side of the same list is unmoved by the income rows above.
         assertEquals(0L, spentInCategory(items, budget.currency, budget.period, line.category))
+    }
+
+    /**
+     * A row dated after today has not come in, so it is not budget income (Fateh's income sweep, 22 Dec 2026). Every other cash
+     * surface caps its window at today; without the same cutoff here, a future-dated row restored from a backup counted as income
+     * and could suppress the over-income warning on the card that reads it.
+     */
+    @Test fun aFutureDatedIncomeRowIsNotCountedAsIncome() {
+        val items = listOf(
+            row("cameIn", 500_000L, "2026-12-10", kind = CashKind.INCOME, category = "دخل"),
+            row("nextMonth", 900_000L, "2027-01-05", kind = CashKind.INCOME, category = "دخل"),
+            row("sameMonthLater", 700_000L, "2026-12-28", kind = CashKind.INCOME, category = "دخل"),
+        )
+        val january = Budgets.Period("2027-01-01", "2027-01-31")
+        // The row inside the period but after today is not counted; the one that already came in is.
+        assertEquals(0L, incomeInPeriod(items, "YER", january, "2026-12-22"))
+        // The same period read on a day it has reached counts it.
+        assertEquals(900_000L, incomeInPeriod(items, "YER", january, "2027-01-10"))
+        // Inside the live month, a row dated later this month is not income yet, and the one that came in still is.
+        assertEquals(500_000L, incomeInPeriod(items, "YER", budget.period, "2026-12-22"))
+        assertEquals(1_200_000L, incomeInPeriod(items, "YER", budget.period, "2026-12-31"))
     }
 
     /**
@@ -77,7 +98,7 @@ class BudgetSpendingTest {
      */
     @Test fun aPlanOfFourLinesAgainstTenThousandLeavesSix() {
         val items = listOf(row("income", 1_000_000L, "2026-12-02", kind = CashKind.INCOME, category = "دخل"))
-        val income = incomeInPeriod(items, budget.currency, budget.period)
+        val income = incomeInPeriod(items, budget.currency, budget.period, "2026-12-22")
         val plannedLines = listOf(100_000L, 100_000L, 100_000L, 100_000L)
         val planned = plannedLines.sumOf { it }
         assertEquals(400_000L, planned)

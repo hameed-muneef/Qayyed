@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -467,7 +469,7 @@ private fun BudgetCard(
     }
     // What the plan is measured against, from the same rows the spending side reads: the income recorded in this budget's own currency
     // inside its own period. No conversion, and nothing from another book - the list handed to this screen is the book he is standing in.
-    val incomeMinor = remember(b, items) { incomeInPeriod(items, b.currency, b.period) }
+    val incomeMinor = remember(b, items) { incomeInPeriod(items, b.currency, b.period, today) }
     Card {
         Column(Modifier.fillMaxWidth().testTag("budget_card_" + b.id), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             // Row 1: Full-width budget title + date range (+ remaining days when active) + subtle currency badge
@@ -649,19 +651,25 @@ private fun BudgetCard(
             // planned - spent: they answer different questions and a card that showed one under the other's label would be a wrong number
             // (21 Dec 2026).
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // The cell keeps the signed figure: income 10,000 with 12,000 planned has to reconcile as -2,000, or the three
+                // numbers on the card stop adding up and it reads as a bug even when the line under them is right (main's read,
+                // 22 Dec 2026). The gap is not said twice: the line below says it in words, without repeating the figure.
                 for (fig in listOf(
                     Triple(S.budgetIncomeOfPeriod, incomeMinor, "budget_income_"),
                     Triple(S.budgetPlanned, p.budgetedMinor, "budget_planned_"),
                     Triple(S.budgetIncomeLeft, incomeMinor - p.budgetedMinor, "budget_income_left_"),
                 )) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(fig.first, color = t.textSecondary, fontSize = 10.5.sp, maxLines = 1)
+                        // Neither the label nor the figure is cut: at font scale 2.0 on a 320dp card each cell is about 79dp, and a
+                        // one-line financial figure with no room loses digits or loses the currency without saying so (Moneef's
+                        // measurement, 22 Dec 2026). Both wrap, and the value takes the second line when it needs one.
+                        Text(fig.first, color = t.textSecondary, fontSize = 10.5.sp, softWrap = true)
                         Text(
                             formatMoney(fig.second, b.currency),
                             color = if (fig.third == "budget_income_left_" && fig.second < 0L) t.rust else t.text,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
+                            softWrap = true,
                             modifier = Modifier.testTag(fig.third + b.id),
                         )
                     }
@@ -676,7 +684,7 @@ private fun BudgetCard(
             // A period that has ended says nothing about its plan and its income: the same noise as a notification about a closed
             // month, on the same screen (audit, 22 Dec 2026).
             if (showsOverIncomeWarning(incomeMinor, p.budgetedMinor, p.ended)) Text(
-                S.budgetOverIncome(formatMoney(p.budgetedMinor - incomeMinor, b.currency)),
+                S.budgetOverIncomeWords,
                 color = t.rust,
                 fontSize = 11.5.sp,
                 modifier = Modifier.testTag("budget_over_income_" + b.id),
@@ -706,17 +714,7 @@ private fun BudgetCard(
             BudgetBar(spentPermille = p.spentPermille, elapsedPermille = p.elapsedPermille)
             // The clock, said in words as well as drawn: 80% spent in week one is a different message from 80% on the 28th.
             Text(
-                // An ended period says so before it says anything about the money: with no rows in it, the card used to answer
-                // «لا توجد حركات بهذه العملة في هذه الفترة» and never mention that the period is over (run 50939045623).
-                if (p.ended) S.budgetStateEnded
-                else if (!counted) S.budgetNoRowsInCurrency
-                else S.budgetElapsed(p.elapsedPermille) + " · " + when (p.state) {
-                    Budgets.State.OVER -> S.budgetStateOver
-                    Budgets.State.AHEAD -> S.budgetStateAhead
-                    Budgets.State.ON_PACE -> S.budgetStateOnPace
-                    Budgets.State.NOT_STARTED -> S.budgetStateNotStarted
-                    Budgets.State.ENDED -> S.budgetStateEnded
-                },
+                budgetStateSentence(p.ended, counted, p.state, p.elapsedPermille),
                 color = if (counted && p.state == Budgets.State.OVER) t.rust else t.textSecondary,
                 fontSize = 12.sp,
                 modifier = Modifier.testTag("budget_state_" + b.id),
@@ -815,12 +813,19 @@ private fun BudgetDialog(
     // A keystroke that would have changed the number, and a figure above the ledger's cap, are refused here and said under the
     // field: the field keeps exactly what he typed, and nothing is deleted or rounded under his eyes (Hameed, 21 Dec 2026).
     var amountRefused by remember { mutableStateOf(false) }
+    // Which cause refused the last keystroke, so the line under the field names it instead of one sentence for four faults.
+    var refusalText by remember { mutableStateOf("") }
     var amountTooLarge by remember { mutableStateOf(false) }
     var who by remember { mutableStateOf("") }
     var lines by remember(existing) { mutableStateOf(existing?.lines ?: emptyList()) }
     var bad by remember { mutableStateOf(false) }
     // The sign he asked for after adding a line: it says the line went into the list, and it clears as soon as he types again.
     var lineAdded by remember { mutableStateOf(false) }
+    // What was just added, in its own words: «تمت إضافة البند» says a line happened, not which one, and he said the add was
+    // invisible (Hameed, 22 Dec 2026). This holds the category and the figure so the confirmation can name them.
+    var lastAdded by remember { mutableStateOf("") }
+    // The amount field takes the focus back after an add, so the next line is a keypad away rather than a scroll away.
+    val amountFocus = remember { FocusRequester() }
     // Whether that last add replaced a line already in the list (the one-line-per-category rule) or appended a new one: the two are
     // different things to him, so the confirmation says which happened.
     var lineReplaced by remember { mutableStateOf(false) }
@@ -938,8 +943,10 @@ private fun BudgetDialog(
                 OutlinedTextField(
                     value = TextFieldValue(amount, amountSel),
                     onValueChange = { v ->
+                        // The same rule the cashbox, the entry form and the wallet use, and it says which cause refused him.
+                        val reason = amountRefusal(amount, v.text, currency)
                         when {
-                            refusesBudgetAmountChange(amount, v.text, currency) -> amountRefused = true
+                            reason != AmountRefusal.NONE -> { amountRefused = true; refusalText = amountRefusalText(reason, currency) }
                             amountAboveLedgerLimit(v.text, currency) -> amountTooLarge = true
                             else -> {
                                 amount = v.text
@@ -950,13 +957,13 @@ private fun BudgetDialog(
                         }
                     },
                     visualTransformation = GroupedAmountTransformation(currency),
-                    label = { Text(S.budgetAmount) },
+                    label = { Text(S.budgetAmount + " · " + S.currencyShort(currency)) },
                     singleLine = true,
-                    modifier = Modifier.weight(2f).testTag("budget_line_amount"),
+                    modifier = Modifier.weight(2f).testTag("budget_line_amount").focusRequester(amountFocus),
                 )
                 }
                 if (amountRefused) Text(
-                    S.errPasteCurrency, color = LocalTokens.current.rust, fontSize = 12.sp,
+                    refusalText, color = LocalTokens.current.rust, fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth().testTag("budget_line_amount_refused"),
                 )
                 if (amountTooLarge) Text(
@@ -965,8 +972,7 @@ private fun BudgetDialog(
                     modifier = Modifier.fillMaxWidth().testTag("budget_line_amount_limit"),
                 )
                 OutlinedTextField(who, { who = it }, label = { Text(S.budgetResponsible) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("budget_line_who"))
-                TextButton(
-                    onClick = {
+                BigButton(if (editingLine != null) S.budgetEditLine else S.budgetAddLine, "budget_line_add", Modifier.fillMaxWidth()) {
                         val a = parseAmount(amount, currency)
                         // The line under the fields already says why a duplicate category cannot go in, so the press does nothing but
                         // clear the amount error.
@@ -989,13 +995,14 @@ private fun BudgetDialog(
                             amountRefused = false; amountTooLarge = false
                             lineAdded = true
                             lineReplaced = replacing
+                            // The confirmation names what was added, and the amount field takes the focus back for the next one.
+                            lastAdded = if (replacing) S.budgetLineEdited else S.budgetLineAddedNamed(cat, formatMoney(a, currency))
+                            runCatching { amountFocus.requestFocus() }
                         } else bad = true
-                    },
-                    modifier = Modifier.testTag("budget_line_add"),
-                ) { Text(if (editingLine != null) S.budgetEditLine else S.budgetAddLine) }
+                }
                 // A replaced line says so: «تمت إضافة البند» on an edit is a small lie about what just happened to his money.
                 if (lineAdded && !bad) Text(
-                    if (lineReplaced) S.budgetLineEdited else S.budgetLineAdded,
+                    lastAdded,
                     color = LocalTokens.current.teal, fontSize = 12.sp, modifier = Modifier.testTag("budget_line_saved"),
                 )
                 // A blank category is its own sentence: the amount message on a field he did not touch sends him to the wrong one
@@ -1018,7 +1025,13 @@ private fun BudgetDialog(
                 // The rows he has already saved come last, under the fields he is typing in: at font scale 2.0 the amount field sat below
                 // the fold behind them and he could not find it (run 50516473093, BudgetsWalkTest.kt:1412). Fields first is the same
                 // order the add-line step was given, so one screen does not teach two habits (audit, 19 Dec 2026).
-                Text(S.budgetLines, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                // The list is the confirmation: every added line is in it at once, with the total beside the heading, so adding
+                // is something he watches happen rather than hopes happened (Hameed, 22 Dec 2026).
+                Text(
+                    S.budgetLines + " · " + formatMoney(lines.sumOf { it.budgetedMinor }, currency),
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("budget_lines_total"),
+                )
                 lines.forEachIndexed { index, l ->
                     // Every saved line can be changed or taken out here, not only added: he asked to edit a line and its amount after
                     // saving, and a list that only grows is half a feature. Editing loads the line into the fields below; adding while a
@@ -1056,37 +1069,48 @@ private fun BudgetDialog(
                     }
                 }
 
-            }
-            // The plan against the period's income, while he is planning it: the staged line counts because save commits it, so a sheet
-            // that looks complete is measured as it will be saved. A warning under it, never a gate - the button above stays live.
-            if (period != null) {
-                val dt = LocalTokens.current
-                val plannedMinor = withStagedLine(lines).sumOf { it.budgetedMinor }
-                val incomeMinor = incomeInPeriod(items, currency, period)
-                Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // This block is inside the scrolling column, not beside it. Beside it, it was the text slot's second child and was measured
+                // with whatever height the scrolling column left, which at font scale 2.0 on a 320dp window was none: it drew its three
+                // figures over the currency note and the date row instead of under them (run 50972118214's 2.0 frames). In the flow it
+                // scrolls with everything else, and the case that separates sibling bounds holds it there.
+                // The plan against the period's income, while he is planning it: the staged line counts because save commits it, so a sheet
+                // that looks complete is measured as it will be saved. A warning under it, never a gate - the button above stays live.
+                if (period != null) {
+                    val dt = LocalTokens.current
+                    val plannedMinor = withStagedLine(lines).sumOf { it.budgetedMinor }
+                    val incomeMinor = incomeInPeriod(items, currency, period, today)
+                    Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                S.budgetIncomeOfPeriod + " " + formatMoney(incomeMinor, currency),
+                                color = dt.textSecondary, fontSize = 12.sp,
+                                modifier = Modifier.testTag("budget_dialog_income"),
+                            )
+                            Text(
+                                S.budgetPlanned + " " + formatMoney(plannedMinor, currency),
+                                color = dt.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("budget_dialog_planned"),
+                            )
+                        }
                         Text(
-                            S.budgetIncomeOfPeriod + " " + formatMoney(incomeMinor, currency),
-                            color = dt.textSecondary, fontSize = 12.sp,
-                            modifier = Modifier.testTag("budget_dialog_income"),
+                            S.budgetIncomeLeft + " " + formatMoney(incomeMinor - plannedMinor, currency),
+                            color = if (plannedMinor > incomeMinor) dt.rust else dt.teal,
+                            fontSize = 12.sp,
+                            modifier = Modifier.testTag("budget_dialog_income_left"),
                         )
-                        Text(
-                            S.budgetPlanned + " " + formatMoney(plannedMinor, currency),
-                            color = dt.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.testTag("budget_dialog_planned"),
+                        // The card's own rule, not a second one: income above zero, a plan above it, and a period that is still
+                        // running (BudgetsScreen.kt:1621). The dialog fired on any plan above any income, including income of zero,
+                        // so a merchant planning next month was warned about an income nobody had recorded yet, on the screen where
+                        // he was typing it, and could be warned about a month that was already over (main's read, 22 Dec 2026).
+                        // "Ended" here is the same test the card's Progress uses (Budgets.kt:142): the period's last day is behind
+                        // today. A draft for next month is therefore not ended, and it is not warned about either, because its
+                        // income is zero and the carve-out is exactly for that.
+                        if (showsOverIncomeWarning(incomeMinor, plannedMinor, period.end < today)) Text(
+                            S.budgetOverIncomeWords,
+                            color = dt.rust, fontSize = 12.sp,
+                            modifier = Modifier.testTag("budget_dialog_over_income"),
                         )
                     }
-                    Text(
-                        S.budgetIncomeLeft + " " + formatMoney(incomeMinor - plannedMinor, currency),
-                        color = if (plannedMinor > incomeMinor) dt.rust else dt.teal,
-                        fontSize = 12.sp,
-                        modifier = Modifier.testTag("budget_dialog_income_left"),
-                    )
-                    if (plannedMinor > incomeMinor) Text(
-                        S.budgetOverIncome(formatMoney(plannedMinor - incomeMinor, currency)),
-                        color = dt.rust, fontSize = 12.sp,
-                        modifier = Modifier.testTag("budget_dialog_over_income"),
-                    )
                 }
             }
         },
@@ -1472,6 +1496,8 @@ private fun BudgetAddLinesDialog(
     var amountSel by remember { mutableStateOf(TextRange(0)) }
     // The same two refusals as the editor: what would change the number, and what is above the ledger's cap (21 Dec 2026).
     var amountRefused by remember { mutableStateOf(false) }
+    // Which cause refused the last keystroke, so the line under the field names it instead of one sentence for four faults.
+    var refusalText by remember { mutableStateOf("") }
     var amountTooLarge by remember { mutableStateOf(false) }
     var who by remember { mutableStateOf("") }
     var bad by remember { mutableStateOf(false) }
@@ -1502,8 +1528,10 @@ private fun BudgetAddLinesDialog(
                 OutlinedTextField(
                     value = TextFieldValue(amount, amountSel),
                     onValueChange = { v ->
+                        // The same rule the cashbox, the entry form and the wallet use, and it says which cause refused him.
+                        val reason = amountRefusal(amount, v.text, budget.currency)
                         when {
-                            refusesBudgetAmountChange(amount, v.text, budget.currency) -> amountRefused = true
+                            reason != AmountRefusal.NONE -> { amountRefused = true; refusalText = amountRefusalText(reason, budget.currency) }
                             amountAboveLedgerLimit(v.text, budget.currency) -> amountTooLarge = true
                             else -> {
                                 amount = v.text
@@ -1520,7 +1548,7 @@ private fun BudgetAddLinesDialog(
                 )
                 }
                 if (amountRefused) Text(
-                    S.errPasteCurrency, color = t.rust, fontSize = 12.sp,
+                    refusalText, color = t.rust, fontSize = 12.sp,
                     modifier = Modifier.fillMaxWidth().testTag("budget_add_line_amount_refused"),
                 )
                 if (amountTooLarge) Text(
@@ -1606,6 +1634,26 @@ private fun BudgetAddLinesDialog(
  * read about a figure he cannot act on: no income recorded yet is not a plan above its income, a plan at or under the income is not
  * above it, and a period that has ended is a record rather than a plan (audit and main, 22 Dec 2026).
  */
+/**
+ * The card's one state sentence, in the order the facts matter.
+ *
+ * An ended period says so before it says anything about the money: with no rows in it, the card used to answer «لا توجد حركات
+ * بهذه العملة في هذه الفترة» and never mention that the period was over (run 50939045623). The order had no case behind it - the
+ * only case that touched it also edited the budget's period, and it went red four times for reasons of its own - so the rule lives
+ * here now, where a JVM case can hold it in the two-minute loop.
+ */
+internal fun budgetStateSentence(ended: Boolean, counted: Boolean, state: Budgets.State, elapsedPermille: Int): String = when {
+    ended -> S.budgetStateEnded
+    !counted -> S.budgetNoRowsInCurrency
+    else -> S.budgetElapsed(elapsedPermille) + " · " + when (state) {
+        Budgets.State.OVER -> S.budgetStateOver
+        Budgets.State.AHEAD -> S.budgetStateAhead
+        Budgets.State.ON_PACE -> S.budgetStateOnPace
+        Budgets.State.NOT_STARTED -> S.budgetStateNotStarted
+        Budgets.State.ENDED -> S.budgetStateEnded
+    }
+}
+
 fun showsOverIncomeWarning(incomeMinor: Long, budgetedMinor: Long, ended: Boolean): Boolean =
     incomeMinor > 0L && budgetedMinor > incomeMinor && !ended
 

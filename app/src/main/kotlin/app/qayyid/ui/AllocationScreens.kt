@@ -74,6 +74,8 @@ fun PaymentAllocationScreen(
     // merchant types are laid out differently rather than shrunk (run 49336364058: the title wrapped and ellipsised, the fraction
     // broke over two lines, and the remaining figure was cut by the pad's top edge).
     val bigFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+    // What the keypad refused last, in the words of the cause: the pad used to stop at twelve digits and say nothing.
+    var padMsg by remember { mutableStateOf<String?>(null) }
     // What the person has typed per debt, seeded from the stored rows ("0" debts stay blank).
     val typed = remember(view.payment.id) {
         mutableStateMapOf<String, String>().apply {
@@ -243,6 +245,9 @@ fun PaymentAllocationScreen(
         }
         errorText?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp).testTag("alloc_error")) }
 
+        // What the pad refused, in the words of the cause, right beside it.
+        padMsg?.let { Text(it, color = t.rust, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp).testTag("alloc_pad_refused")) }
+
         // Pad and actions pinned at the bottom, thumb reach, always visible while typing.
         if (view.lines.isNotEmpty()) {
             NumberPad(compact = bigFont) { k ->
@@ -254,16 +259,24 @@ fun PaymentAllocationScreen(
                 // line: the merchant could not tell whether the app had refused his figure or broken.
                 val exp = app.qayyid.domain.Currencies.exponent(view.payment.currency)
                 val decimalsTyped = cur.substringAfter('.', "").length
-                val next = when (k) {
-                    "⌫" -> cur.dropLast(1)
-                    "." -> if (exp == 0 || cur.contains('.')) cur else if (cur.isEmpty()) "0." else cur + "."
-                    else -> when {
-                        cur.contains('.') && decimalsTyped >= exp -> cur
-                        cur.replace(".", "").length < 12 -> cur + k
-                        else -> cur
+                // Nothing here stops silently any more: a digit past the currency's decimals and a figure above the ledger's cap
+                // each say which one they are, in the same words the amount fields use. The old pad stopped at twelve digits, which
+                // is not the ledger's ceiling, and said nothing at all (Fateh's amount sweep, 22 Dec 2026).
+                val refused: String? = when {
+                    cur.contains('.') && decimalsTyped >= exp && k != "⌫" && k != "." -> S.amountFractionLimit(exp)
+                    k != "⌫" && k != "." && amountAboveLedgerLimit(cur + k, view.payment.currency) ->
+                        S.budgetAmountAboveLimit(formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, view.payment.currency))
+                    else -> null
+                }
+                if (refused != null) padMsg = refused
+                else {
+                    padMsg = null
+                    typed[id] = when (k) {
+                        "⌫" -> cur.dropLast(1)
+                        "." -> if (exp == 0 || cur.contains('.')) cur else if (cur.isEmpty()) "0." else cur + "."
+                        else -> cur + k
                     }
                 }
-                typed[id] = next
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SoftButton(S.fullAmount, "alloc_full", Modifier.weight(1f), enabled = editable && selected != null) {

@@ -57,6 +57,28 @@ object BudgetWarnings {
      */
     fun remembered(now: Level): Level? = if (now == Level.NONE) null else now
 
+    /**
+     * The memory after a category is renamed: every line's key moves from [oldName] to [newName], and nothing else changes.
+     *
+     * The category is the middle segment of [key]. A rename that left the old key behind let the next run find a fresh one and
+     * announce the same crossing twice - a line at 120% warned yesterday, he renames its category, and it warns again about the
+     * same overspend (main's sweep, 22 Dec 2026). Where both keys exist, because a rename folded one line into another, the
+     * further-along level wins: the fault being fixed is a repeat, so a level already said must not be said again.
+     */
+    fun renamed(entries: Map<String, Level>, oldName: String, newName: String): Map<String, Level> {
+        val old = oldName.trim()
+        val next = newName.trim()
+        if (old.isEmpty() || next.isEmpty() || old == next) return entries
+        val moved = LinkedHashMap<String, Level>()
+        for ((entry, level) in entries) {
+            val parts = entry.split("|")
+            val nextKey = if (parts.size >= 3 && parts[1] == old) parts.toMutableList().also { it[1] = next }.joinToString("|") else entry
+            val had = moved[nextKey]
+            moved[nextKey] = if (had != null && had.ordinal >= level.ordinal) had else level
+        }
+        return moved
+    }
+
     /** What has already been said, as one stored string: `key=LEVEL` pairs joined by `;`. Empty is "nothing said". */
     fun encode(warned: Map<String, Level>): String =
         warned.entries.filter { it.value != Level.NONE }.joinToString(";") { it.key + "=" + it.value.name }

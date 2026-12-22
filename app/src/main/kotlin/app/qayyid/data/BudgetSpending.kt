@@ -38,7 +38,13 @@ internal fun itemsInCategory(items: List<CashItem>, currency: String, period: Bu
  * No conversion and no cross-currency total: a budget in USD reads the income recorded in USD, because the app has no rates and will not
  * invent one (Budgets.kt's own rule). The period is the budget's, not the calendar month, so a term or a season measures its own income.
  */
-internal fun incomeInPeriod(items: List<CashItem>, currency: String, period: Budgets.Period): Long =
+internal fun incomeInPeriod(items: List<CashItem>, currency: String, period: Budgets.Period, today: String): Long =
     items.filter {
-        it.kind == CashKind.INCOME && !it.cancelled && it.currency == currency && period.contains(it.dateIso)
+        it.kind == CashKind.INCOME && !it.cancelled && it.currency == currency && period.contains(it.dateIso) &&
+            // Income is what came in, and every other cash surface in this app stops at today: the cashbox card, Home Stats and
+            // the export all cap their windows there (CashbookScreens.kt:425-444, 2561-2565; HomeStats.kt:37-43). Without this a
+            // future-dated row that already exists on disk - restored from a backup, or written before the future-date guard -
+            // counted as budget income and could suppress the over-income warning, while every other surface refused to count it
+            // (Fateh's income sweep, 22 Dec 2026). The spend side needs nothing: a future-dated expense cannot be entered.
+            it.dateIso <= today
     }.sumOf { it.amountMinor }

@@ -636,6 +636,14 @@ object S {
      * neutral. Composed by the agent as a stand-in, for Hameed to replace with his own wording.
      */
     const val errPasteCurrency = "هذا الرقم لا يناسب هذه العملة"
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the amount field's refusals, one sentence per cause. One
+     * sentence for a long fraction, a typed comma, a letter and a dot in a zero-decimal currency told him nothing about what to do.
+     */
+    fun amountFractionLimit(places: Int) = "هذه العملة تقبل " + places + " منزلة عشرية فقط."
+    const val amountNoDecimals = "هذه العملة لا تقبل كسورًا."
+    const val amountSeparator = "الفاصلة تفصل الآلاف فقط، ولا تُكتب بعد الفاصلة العشرية."
+    const val amountNotMoney = "اكتب الأرقام فقط، دون حروف أو مسافات."
     const val errTooBig = "المبلغ كبير جدًا"
     const val errAlreadyCancelled = "هذا القيد ملغى من قبل"
     // The refusal names both ways out, because a debt held by a payment cannot be cancelled until that payment is gone: the
@@ -1106,6 +1114,12 @@ object S {
      */
     fun budgetOverIncome(amount: String) =
         "المخطط يتجاوز ما دخل الصندوق في هذه الفترة بمقدار " + amount + ". الحفظ مسموح، وقد يكون الداخل لم يُسجَّل بعد."
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the same warning with no figure in it, for the card and the
+     * dialog, where the three figures above already carry the signed shortfall. Saying it in the cell and again in the sentence was
+     * the same gap twice; the cell keeps the number, so the sentence says it in words.
+     */
+    const val budgetOverIncomeWords = "المخطط أكبر من الداخل في هذه الفترة. الحفظ مسموح، وقد يكون الداخل لم يُسجَّل بعد."
     const val budgetStateOver = "تجاوزت الميزانية"
     const val budgetStateAhead = "الإنفاق أسرع من الفترة"
     const val budgetStateOnPace = "الإنفاق داخل الفترة"
@@ -1119,6 +1133,11 @@ object S {
     const val budgetEdit = "تعديل الميزانية"
     const val budgetSaved = "تم حفظ الميزانية"
     const val budgetLineAdded = "تمت إضافة البند"
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: what was added, named. He said an add that says only «تمت
+     * إضافة البند» does not tell him the line went in (his words, 22 Dec 2026).
+     */
+    fun budgetLineAddedNamed(category: String, amount: String) = "أُضيف البند: " + category + " · " + amount
     /** The same confirmation when the add replaced the line already in the list instead of appending a new one. */
     const val budgetLineEdited = "تم تعديل البند"
     const val budgetSaveFailed = "لم تُحفظ الميزانية. لم يتغير شيء، وحاول مرة أخرى."
@@ -1127,6 +1146,12 @@ object S {
     const val budgetEditHint = "عدّل الاسم أو الفترة أو البنود، ثم احفظ."
     /** A cashbook category that entries still point at: refused, and the refusal carries the number. */
     fun cashCategoryInUse(count: Int) = "لا يمكن حذف هذا التصنيف: عليه " + count + " حركة. انقل حركاته أو أعد تسميته أولًا."
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the same refusal as [cashCategoryInUse], for the budget lines
+     * that name the category rather than the cashbook rows. Deleting it would leave the plan pointing at a name the book no longer
+     * offers.
+     */
+    fun cashCategoryInUseByBudget(count: Int) = "لا يمكن حذف هذا التصنيف: عليه " + count + " بندًا في الميزانيات. انقله إلى تصنيف آخر أو أعد تسميته أولًا."
     /** Composed by the agent, for Hameed to reword: the same rule as the delete above, for the reset that drops every custom category at once. */
     fun cashResetRefused(count: Int) = "لا يمكن استعادة التصنيفات الافتراضية: على التصنيفات المخصّصة " + count + " حركة. انقل حركاتها أو أعد تسميتها أولًا."
     // Why the save button is not live yet, in the order the dialog asks for it. A dead button with no reason is what made him think the app

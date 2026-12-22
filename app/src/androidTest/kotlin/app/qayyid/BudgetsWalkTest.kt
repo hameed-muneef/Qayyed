@@ -934,7 +934,8 @@ class BudgetsWalkTest {
     private val savedBannerTag = "budget_saved_banner"
     private val savedBannerText = "تم حفظ الميزانية"
     private val lineSavedTag = "budget_line_saved"
-    private val lineSavedText = "تمت إضافة البند"
+    // The confirmation names what was added, so the case asks for the category rather than the old generic sentence (22 Dec 2026).
+    private fun lineSavedText(category: String) = "أُضيف البند: " + category
     private val saveFailedTag = "budget_save_failed"
     private val saveFailedText = "لم تُحفظ الميزانية"
     private val currencyLockedTag = "budget_currency_locked"
@@ -1088,7 +1089,7 @@ class BudgetsWalkTest {
         // The confirmation sits under the add row, and the sheet scrolls: bring it into view the way a finger would.
         rule.scrollToTag(lineSavedTag, "budgets")
         rule.expectTagExists(lineSavedTag, "adding a line inside the dialog is not confirmed in the dialog")
-        rule.expectTextContains(lineSavedTag, lineSavedText, "the line's confirmation text")
+        rule.expectTextContains(lineSavedTag, cat, "the line's confirmation does not name what was added")
         click("budget_save")
         waitTag(savedBannerTag)
         rule.expectTextContains(savedBannerTag, savedBannerText, "the budget's confirmation after a save that worked")
@@ -2425,5 +2426,168 @@ class BudgetsWalkTest {
         Thread.sleep(800)
         settle()
         shot("budget_amount_at_2_0_no_keyboard")
+    }
+
+    /**
+     * At font scale 2.0 on a 320dp window no two blocks in the new-budget dialog share space. Presence was never the question: the
+     * three income figures were each one displayed node and still lay across the currency note and the date row, because the block
+     * sat beside the scrolling column instead of in it (run 50972118214's 2.0 frames, main's reading 22 Dec 2026). This case fails on
+     * that tree and passes only when the bounds keep apart.
+     */
+    @Test fun theBudgetDialogKeepsItsBlocksApartAtDoubleTheFontSize() {
+        deviceShape("double-font")
+        freshPersonalBook()
+        val (_, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        // A restored dialog would be compared against this one and every bound below would be read off the wrong window.
+        var guard = 0
+        while (hasSafe("budget_name") && guard < 3) {
+            runCatching { androidx.test.espresso.Espresso.pressBack() }
+            Thread.sleep(600)
+            settle()
+            guard++
+        }
+        check(!hasSafe("budget_name")) { "a restored dialog was still up after three backs, so this case would compare two of them" }
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        val blocks = listOf(
+            "budget_name", "budget_currency_locked", "budget_from", "budget_to",
+            "budget_line_category", "budget_line_amount", "budget_line_who",
+            "budget_dialog_income", "budget_dialog_planned", "budget_dialog_income_left",
+        )
+        // At the top of the sheet the figures are below the fold once they are in the flow, so the first pass compares the fields;
+        // the second scrolls to them, which is only possible at all when they are inside the column.
+        rule.expectNoOverlappingTags(blocks, "the dialog's fields at font scale 2.0")
+        rule.scrollToTag("budget_dialog_income_left", "the income figures are not in the dialog's scrolling column")
+        settle()
+        rule.expectNoOverlappingTags(blocks, "the dialog's figures against its fields at font scale 2.0")
+    }
+
+    /**
+     * Adding a line is something he watches happen, not something he hopes happened: the line is in the list at once, the heading
+     * carries the running total, and one line names what went in - the category and the figure, not «تمت إضافة البند» on its own.
+     * His words on the add he could not see (22 Dec 2026), so the case photographs the moment after the tap at 320dp and again at
+     * font scale 2.0, which is what the redesign has to be judged on.
+     */
+    @Test fun aLineIsAddedAndSaysSo() {
+        deviceShape("line-add")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        rule.expectTagShown("budget_line_amount", "the amount field is not on the glass before the line is added")
+        click("budget_line_add")
+        settle()
+        // Named: the confirmation carries the category that went in.
+        rule.expectTextContains("budget_line_saved", catA, "the confirmation does not name the category that was added")
+        // And the list is the proof: the heading holds the running total of the lines, which is this one line's figure.
+        rule.expectTagShown("budget_lines_total", "the line list has no running total beside its heading")
+        val scale = Currencies.scale(Currencies.exponent(currency))
+        rule.expectTextContains("budget_lines_total", plain(formatMoney(100_000L * scale, currency)),
+            "the running total does not carry the line that was just added")
+        settle()
+        shot("line_added_320")
+        // The same moment at font scale 2.0, which is where the add has to stay visible.
+        setScreen(fontScale = 2.0f)
+        relaunchAndReachTheScreen()
+        settle()
+        var guard = 0
+        while (hasSafe("budget_name") && guard < 3) {
+            runCatching { androidx.test.espresso.Espresso.pressBack() }
+            Thread.sleep(600)
+            settle()
+            guard++
+        }
+        check(!hasSafe("budget_name")) { "a restored dialog was still up after three backs, so this frame would show two of them" }
+        click("budget_new")
+        waitTag("budget_name")
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", "100000")
+        settle()
+        click("budget_line_add")
+        settle()
+        rule.expectTextContains("budget_line_saved", catA, "at font scale 2.0 the confirmation does not name what was added")
+        settle()
+        shot("line_added_2_0")
+    }
+
+    /**
+     * An ended period reads as ended on its own card. One card, made for last month through its own dialog: no period edit and no
+     * second card, which is exactly what the deleted walk case did and what made it fail four times. The rule behind the sentence
+     * is held by the JVM case budgetStateSentence; this holds that the card draws it.
+     */
+    @Test fun anEndedBudgetReadsAsEndedOnItsCard() {
+        deviceShape("ended-card")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        relaunch()
+        walkToBudgets()
+        val lastMonth = LocalClock.today().minusMonths(1)
+        var unit = 1L
+        repeat(Currencies.exponent(currency)) { unit *= 10 }
+        click("budget_new")
+        waitTag("budget_name")
+        type("budget_name", budgetName)
+        clearAndType("budget_from", lastMonth.withDayOfMonth(1).toString())
+        clearAndType("budget_to", lastMonth.withDayOfMonth(lastMonth.lengthOfMonth()).toString())
+        clearAndType("budget_line_category", catA)
+        clearAndType("budget_line_amount", major(5_000L * unit, currency))
+        click("budget_line_add")
+        settle()
+        click("budget_save")
+        rule.waitUntil(20_000) { runCatching { tagsUnder("budgets_list").any { it.startsWith("budget_card_") } }.getOrDefault(false) }
+        settle()
+        val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
+        rule.expectTextContains("budget_state_" + id, S.budgetStateEnded, "an ended period does not read as ended on its card")
+    }
+
+    /**
+     * The cashbox amount field takes a long figure whole. This is the bug he reported - the field stopped him at four digits - and
+     * until now the fix was held by JVM cases on the rule helper and by nothing that drives a field.
+     *
+     * Said plainly about what this proves: the harness types through InsertTextAtCursor, one insertion of the whole string, not a
+     * real IME's keystroke sequence (HarnessActions.kt:164-173). So this holds that the field keeps exactly what arrived and saves it
+     * whole; the keystroke-by-keystroke drift is held by the rule's own cases, not by this one.
+     */
+    @Test fun theCashboxAmountFieldKeepsALongFigureWhole() {
+        deviceShape("cash-amount-long")
+        freshPersonalBook()
+        val (currency, _, _) = seedSpending()
+        val qApp = ctx as QayyidApp
+        var unit = 1L
+        repeat(Currencies.exponent(currency)) { unit *= 10 }
+        val typedMinor = 1_234_567L * unit
+        relaunch()
+        click("tab_4")
+        waitTag("menu_cashbook")
+        click("menu_cashbook")
+        rule.waitUntil(20_000) { hasSafe("cashbook_add_expense") }
+        settle()
+        click("cashbook_add_expense")
+        waitTag("cash_amount_input")
+        settle()
+        clearAndType("cash_amount_input", "1234567")
+        settle()
+        // Seven digits, drawn grouped: the figure arrived whole. The semantics carry the grouped display, so this proves the digits
+        // are all there and not truncated; that the value behind it is the ungrouped figure is proved by the save below, which is
+        // the only place it can be read (a field that rewrote its own text dropped digits and saved a prefix).
+        rule.expectTextContains("cash_amount_input", "1,234,567", "the cashbox amount field did not keep the whole figure")
+        click("save_cash_entry")
+        rule.waitUntil(20_000) {
+            runCatching { qApp.cashbook.snapshot().entries.any { it.kind == CashKind.EXPENSE && it.amountMinor == typedMinor } }.getOrDefault(false)
+        }
     }
 }

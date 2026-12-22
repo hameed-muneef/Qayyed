@@ -96,4 +96,38 @@ class BudgetWarningsTest {
         assertNull(due(50_000, warned = Level.PASSED))
         assertEquals(Level.PASSED, due(100_000, warned = BudgetWarnings.remembered(Level.NONE)))
     }
+
+    /**
+     * A renamed category takes its warning memory with it. Without this the key is fresh after the rename, the same crossing is
+     * announced a second time, and a merchant who renamed a category to tidy his book is told about the same overspend twice
+     * (main's sweep, 22 Dec 2026).
+     */
+    @Test fun aRenameMovesTheMemoryAndAnnouncesNothingTwice() {
+        val period = Budgets.Period("2026-12-01", "2026-12-31")
+        val before = mapOf(BudgetWarnings.key("b1", "بضاعة", period) to BudgetWarnings.Level.PASSED)
+        val after = BudgetWarnings.renamed(before, "بضاعة", "بضاعة جديدة")
+        // The entry moved: the old key is gone, the new one carries the level that was already said.
+        assertNull(after[BudgetWarnings.key("b1", "بضاعة", period)])
+        assertEquals(BudgetWarnings.Level.PASSED, after[BudgetWarnings.key("b1", "بضاعة جديدة", period)])
+        // And the next look at the same figures says nothing, because the crossing is already remembered under the new name.
+        assertNull(
+            BudgetWarnings.due(
+                "b1", "بضاعة جديدة", period, spentMinor = 120_000L, budgetedMinor = 100_000L,
+                alreadyWarned = after[BudgetWarnings.key("b1", "بضاعة جديدة", period)],
+            ),
+        )
+        // Every other line's memory is untouched, and a rename to the same name changes nothing at all.
+        val both = before + (BudgetWarnings.key("b1", "إيجار", period) to BudgetWarnings.Level.EIGHTY)
+        val moved = BudgetWarnings.renamed(both, "بضاعة", "بضاعة جديدة")
+        assertEquals(BudgetWarnings.Level.EIGHTY, moved[BudgetWarnings.key("b1", "إيجار", period)])
+        assertEquals(both, BudgetWarnings.renamed(both, "بضاعة", "بضاعة"))
+        // Two lines folded into one name: the further-along level wins, because a repeat is the fault being fixed.
+        val folded = mapOf(
+            BudgetWarnings.key("b1", "أ", period) to BudgetWarnings.Level.EIGHTY,
+            BudgetWarnings.key("b1", "ب", period) to BudgetWarnings.Level.PASSED,
+        )
+        val one = BudgetWarnings.renamed(BudgetWarnings.renamed(folded, "أ", "ج"), "ب", "ج")
+        assertEquals(1, one.size)
+        assertEquals(BudgetWarnings.Level.PASSED, one[BudgetWarnings.key("b1", "ج", period)])
+    }
 }
