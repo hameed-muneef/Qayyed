@@ -33,4 +33,19 @@ class BudgetCurrencyLockTest {
     @Test fun aBlankDraftWithNothingElseIsNotLocked() {
         assertFalse(budgetCurrencyLocked(hasSpending = false, lineCount = 0, amount = "   "))
     }
+
+    /**
+     * The card's over-income sentence, and the three states in which it must not be drawn (audit and main, 22 Dec 2026): no income
+     * recorded yet, a plan at or under the income, and a period that has ended.
+     */
+    @Test fun theOverIncomeSentenceNeedsIncomeAPlanAboveItAndALivePeriod() {
+        assertTrue(showsOverIncomeWarning(incomeMinor = 10_000L, budgetedMinor = 12_000L, ended = false))
+        // No income recorded yet is not a plan above its income: on the first day of a period that would be every budget.
+        assertFalse(showsOverIncomeWarning(incomeMinor = 0L, budgetedMinor = 12_000L, ended = false))
+        // A plan at the income, or under it, is not above it.
+        assertFalse(showsOverIncomeWarning(incomeMinor = 12_000L, budgetedMinor = 12_000L, ended = false))
+        assertFalse(showsOverIncomeWarning(incomeMinor = 12_000L, budgetedMinor = 11_000L, ended = false))
+        // An ended period is a record, not a plan.
+        assertFalse(showsOverIncomeWarning(incomeMinor = 10_000L, budgetedMinor = 12_000L, ended = true))
+    }
 }

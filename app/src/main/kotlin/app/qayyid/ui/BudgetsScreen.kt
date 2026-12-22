@@ -673,7 +673,9 @@ private fun BudgetCard(
             // A period with no income recorded yet is not a period whose plan exceeds its income: on the first day of any week or
             // month incomeMinor is 0 and every budget would warn, which is the noise this feature's own note argues against. No
             // income, no warning; the three figures still show (audit, 22 Dec 2026).
-            if (incomeMinor > 0L && p.budgetedMinor > incomeMinor) Text(
+            // A period that has ended says nothing about its plan and its income: the same noise as a notification about a closed
+            // month, on the same screen (audit, 22 Dec 2026).
+            if (showsOverIncomeWarning(incomeMinor, p.budgetedMinor, p.ended)) Text(
                 S.budgetOverIncome(formatMoney(p.budgetedMinor - incomeMinor, b.currency)),
                 color = t.rust,
                 fontSize = 11.5.sp,
@@ -1596,5 +1598,13 @@ private fun BudgetAddLinesDialog(
  * (parseAmount reads it against the selected currency). Clearing the draft amount releases the lock again when nothing
  * else holds it, which is the behaviour a case now holds: the merchant can change his mind before he saves.
  */
+/**
+ * Whether the card says the plan is above the period's income. Three conditions, and each of them is a sentence he would otherwise
+ * read about a figure he cannot act on: no income recorded yet is not a plan above its income, a plan at or under the income is not
+ * above it, and a period that has ended is a record rather than a plan (audit and main, 22 Dec 2026).
+ */
+fun showsOverIncomeWarning(incomeMinor: Long, budgetedMinor: Long, ended: Boolean): Boolean =
+    incomeMinor > 0L && budgetedMinor > incomeMinor && !ended
+
 fun budgetCurrencyLocked(hasSpending: Boolean, lineCount: Int, amount: String): Boolean =
     hasSpending || lineCount > 0 || amount.isNotBlank()
