@@ -4996,47 +4996,26 @@ class ScreensTest {
         cashbookScreens(qApp)
     }
 
-    /** Own case: cashbookEntriesAndTiles ends on a deliberately damaged cashbook file, and a save into that is refused by design. */
-    @Test fun cashbookOpeningBalanceTwice() = runPart("cashbook_opening") {
-        val qApp = seedShop()
-        openingBalanceTwice(qApp)
-    }
-
     /**
-     * A second opening balance for a currency the book already has one for: the screen asks first, رجوع saves nothing and keeps
-     * the amount in the field, and كمّل saves exactly one entry. A merchant who records it twice without noticing doubles the
-     * opening figure and never finds out.
+     * The opening balance is gone (22 Dec 2026). This case used to walk the two-step «second opening balance» warning; that control and its
+     * category no longer exist, so it now holds the two things the merchant can see: the entry form does not offer the category, and a row
+     * written in it by an older build is not counted, with one line on the cashbook saying why.
      */
-    private fun openingBalanceTwice(qApp: QayyidApp) {
+    @Test fun cashbookOpeningBalanceIsGone() = runPart("cashbook_opening") {
+        val qApp = seedShop()
+        val opening = CashbookSnapshot.OPENING_BALANCE_CAT
+        // A row an older build wrote, in the book this case is about.
+        qApp.cashbook.addEntry(CashKind.INCOME, opening, qApp.store().snapshot().activeCurrencies().first(), 100_000L, LocalClock.today().toString(), null)
         val sc = ActivityScenario.launch(MainActivity::class.java)
         try {
             waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-            val opening = CashbookSnapshot.OPENING_BALANCE_CAT
-            // the sheet opens on the first currency the book knows, which the case does not assume: any currency counts, and the warning is per currency
-            fun count() = qApp.cashbook.snapshot().entries.count { it.category == opening }
-            fun openAdd() {
-                backToHome()
-                click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
-                click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
-                click("cat_" + opening); settle()
-                cashAmount("100")
-            }
-            fun waitCount(want: Int): Int {
-                var now = count()
-                for (i in 0 until 40) { now = count(); if (now == want) break; Thread.sleep(150) }
-                return now
-            }
-            val before = count()
-            openAdd(); click("save_cash_entry"); settle()
-            check(waitCount(before + 1) == before + 1) { "the first opening balance was not saved" }
-            openAdd(); click("save_cash_entry")
-            waitTag("cash_opening_yes"); shot("cash_opening_warning")
-            click("cash_opening_no"); waitGone("cash_opening_no"); settle()
-            check(count() == before + 1) { "رجوع must save nothing" }
-            check(fieldText("cash_amount_input").contains("100")) { "رجوع must leave the amount in the field, got " + fieldText("cash_amount_input") }
-            click("save_cash_entry"); waitTag("cash_opening_yes"); settle(); shot("cash_opening_warning_again")
-            click("cash_opening_yes"); settle()
-            check(waitCount(before + 2) == before + 2) { "كمّل must save exactly one more entry" }
+            backToHome()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            // The reason sits beside the figures it moved.
+            waitTag("cash_opening_ignored"); shot("cash_opening_ignored")
+            click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
+            check(rule.onAllNodesWithTag("cat_" + opening).fetchSemanticsNodes().isEmpty()) { "the entry form still offers «" + opening + "» as a category" }
+            shot("cash_opening_not_offered")
         } finally { sc.close() }
     }
 

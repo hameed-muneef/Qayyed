@@ -102,7 +102,8 @@ class CashbookModesTest {
     @Test fun personalStartsWithItsOwnDefaultCategories() {
         val d = tmp.newFolder()
         val p = store(d, Mode.PERSONAL).snapshot()
-        assertEquals(listOf("راتب", "مدخول آخر", CashbookSnapshot.OPENING_BALANCE_CAT), p.categoriesFor(CashKind.INCOME))
+        // The opening balance is gone (22 Dec 2026): it is not one of the personal book's income categories any more.
+        assertEquals(listOf("راتب", "مدخول آخر"), p.categoriesFor(CashKind.INCOME))
         assertEquals(listOf("طعام", "إيجار", "مواصلات", "فواتير", "صحة", "تعليم", "مصروف آخر"), p.categoriesFor(CashKind.EXPENSE))
         assertEquals(CashbookSnapshot.DEFAULT_EXPENSE_CATS, store(d, Mode.BUSINESS).snapshot().categoriesFor(CashKind.EXPENSE))
         // a reset in personal goes back to personal's lists, not business's

@@ -213,22 +213,28 @@ class CashbookStorageTest {
         assertTrue(s.addCategory(CashKind.INCOME, "اسم عادي").incomeCats.contains("اسم عادي"))
     }
 
-    @Test fun openingBalanceCategoryIsAlwaysOfferedAndCannotBeRemovedOrRenamed() {
+    /**
+     * The opening balance is gone (22 Dec 2026): its category is not offered, a stored list that still carries it is shown without it, and a
+     * row written in it before the rule is ignored by every figure rather than counted as income.
+     */
+    @Test fun theOpeningBalanceCategoryIsNoLongerOfferedAndAStoredOneIsIgnored() {
         val d = dir()
         val f = files(d)
         f.save(CashbookSnapshot(emptyList(), listOf("a", "b"), listOf("x"), mode = Mode.BUSINESS))
         val s = CashbookStore(f, FakeWrapper())
         val inc = s.snapshot().categoriesFor(CashKind.INCOME)
-        assertTrue(inc.contains(CashbookSnapshot.OPENING_BALANCE_CAT))
-        assertEquals(1, inc.count { it == CashbookSnapshot.OPENING_BALANCE_CAT })
-        assertTrue(CashbookSnapshot.DEFAULT_INCOME_CATS.contains(CashbookSnapshot.OPENING_BALANCE_CAT))
-        val after = s.removeCategory(CashKind.INCOME, CashbookSnapshot.OPENING_BALANCE_CAT)
-        assertTrue(after.categoriesFor(CashKind.INCOME).contains(CashbookSnapshot.OPENING_BALANCE_CAT))
-        val renamed = s.renameCategory(CashKind.INCOME, CashbookSnapshot.OPENING_BALANCE_CAT, "غيره")
-        assertTrue(renamed.categoriesFor(CashKind.INCOME).contains(CashbookSnapshot.OPENING_BALANCE_CAT))
-        assertFalse(renamed.categoriesFor(CashKind.INCOME).contains("غيره"))
+        assertFalse("the opening balance is still offered as an income category", inc.contains(CashbookSnapshot.OPENING_BALANCE_CAT))
+        assertFalse(CashbookSnapshot.DEFAULT_INCOME_CATS.contains(CashbookSnapshot.OPENING_BALANCE_CAT))
+        // A file written by an older build still carries it in its saved list: the screen must not put it back in front of him.
+        f.save(CashbookSnapshot(emptyList(), listOf("a", CashbookSnapshot.OPENING_BALANCE_CAT), listOf("x"), mode = Mode.BUSINESS))
+        assertFalse(CashbookStore(f, FakeWrapper()).snapshot().categoriesFor(CashKind.INCOME).contains(CashbookSnapshot.OPENING_BALANCE_CAT))
+        // And a row already written in it stays in the file, ignored by the feed the figures are built from.
         val e = s.addEntry(CashKind.INCOME, CashbookSnapshot.OPENING_BALANCE_CAT, "YER", 5000, LocalClock.today().toString(), null)
-        assertEquals(CashbookSnapshot.OPENING_BALANCE_CAT, e.entries.first().category)
+        assertEquals("the stored row must not be rewritten", CashbookSnapshot.OPENING_BALANCE_CAT, e.entries.first().category)
+        val items = CashbookAggregator.unifiedItems(
+            Snapshot(null, listOf("YER"), emptyList(), emptyList()), e,
+        )
+        assertTrue("an opening-balance row is still in the cashbook feed", items.none { it.category == CashbookSnapshot.OPENING_BALANCE_CAT })
     }
 
     @Test fun renamingAnotherCategoryToOpeningBalanceIsRefused() {
@@ -238,12 +244,12 @@ class CashbookStorageTest {
         assertEquals(before, s.renameCategory(CashKind.INCOME, first, " " + CashbookSnapshot.OPENING_BALANCE_CAT + " "))
     }
 
-    @Test fun addingCategoryKeepsOpeningBalanceOnceAndResetRestoresDefaults() {
+    @Test fun addingACategoryDoesNotBringTheOpeningBalanceBackAndResetRestoresDefaults() {
         val f = files(dir())
         f.save(CashbookSnapshot(emptyList(), listOf("a"), listOf("x"), mode = Mode.BUSINESS))
         val s = CashbookStore(f, FakeWrapper())
         val inc = s.addCategory(CashKind.INCOME, "b").categoriesFor(CashKind.INCOME)
-        assertEquals(1, inc.count { it == CashbookSnapshot.OPENING_BALANCE_CAT })
+        assertFalse("adding a category brought the opening balance back", inc.contains(CashbookSnapshot.OPENING_BALANCE_CAT))
         assertEquals(CashbookSnapshot.DEFAULT_INCOME_CATS, s.resetCategories(CashKind.INCOME).categoriesFor(CashKind.INCOME))
     }
 
