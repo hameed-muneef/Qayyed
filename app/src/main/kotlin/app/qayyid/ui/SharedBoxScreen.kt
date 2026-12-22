@@ -143,6 +143,8 @@ fun SharedBoxView(
     ready: Int,
     handedOff: Boolean,
     unsentDays: Int = 0,
+    /** True when the unsent count could not be read: the screen says so instead of showing a zero that reads as "nothing to send". */
+    unsentFailed: Boolean = false,
     /** False when this book holds no record of what it handed to this box, so the screen says so instead of showing a zero. */
     historyKnown: Boolean = true,
     dayIso: String? = null,
@@ -240,7 +242,10 @@ fun SharedBoxView(
                     "box_export", Modifier.fillMaxWidth(), enabled = ready > 0, onClick = onExport,
                 )
                 if (dayIso != null) Text(S.boxExportPastNote, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_export_past_note"))
-                if (unsentDays > 0) Text(S.boxUnsentDays(unsentDays), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_unsent_days"))
+                // A count that could not be read is not a count of zero: the old line printed nothing here, and the screen then read as
+                // "no unsent days" over a read that failed (deep check, 22 Dec 2026).
+                if (unsentFailed) Text(S.boxUnsentReadFailed, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("box_unsent_failed"))
+                else if (unsentDays > 0) Text(S.boxUnsentDays(unsentDays), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_unsent_days"))
                 // A silent zero would claim "nothing was ever sent from here", which a phone that joined without a restore cannot know.
                 if (!historyKnown) Text(S.boxHistoryUnknown, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_history_unknown"))
                 if (handedOff) Text(S.boxExportHandedOff, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_export_handed_off"))
@@ -292,6 +297,8 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
     var handedOff by rememberSaveable { mutableStateOf(false) }
     var ready by remember { mutableStateOf(0) }
     var unsentDays by remember { mutableStateOf(0) }
+    /** The unsent read failed: said on the screen, never turned into a zero. */
+    var unsentFailed by remember { mutableStateOf(false) }
     // False when this book holds no record of what it handed to this box: a phone that joined without a restore cannot know, and the
     // screen says so instead of showing a silent zero.
     var historyKnown by remember { mutableStateOf(true) }
@@ -322,9 +329,11 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
             // A box this book made has a history that is known, even with no days in it: the warning is for a box joined by code with
             // no restore behind it, and nowhere else.
             val createdHere = if (id != null) withContext(Dispatchers.IO) { runCatching { qApp.store().boxCreatedHere(id) }.getOrDefault(false) } else false
-            val unsent = if (id != null) withContext(Dispatchers.IO) { runCatching { ctl.unsentDays(LocalDate.now(), sent) }.getOrDefault(0) } else 0
+            // The result, not a defaulted number: a failed read must reach the screen as a failure.
+            val unsentRead = if (id != null) withContext(Dispatchers.IO) { runCatching { ctl.unsentDays(LocalDate.now(), sent) } } else Result.success(0)
             onMain("boxRefreshReady") {
-                unsentDays = unsent
+                unsentDays = unsentRead.getOrDefault(0)
+                unsentFailed = unsentRead.isFailure
                 historyKnown = BoxHistory.isKnown(inBox = id != null, sentDays = sent, createdHere = createdHere)
                 ready = when (file) {
                     is SharedBoxController.DayFile.Ready -> changes
@@ -365,6 +374,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
         ready = ready,
         handedOff = handedOff,
         unsentDays = unsentDays,
+        unsentFailed = unsentFailed,
         historyKnown = historyKnown,
         dayIso = pickedIso,
         onPickToday = { pickedIso = null; handedOff = false },

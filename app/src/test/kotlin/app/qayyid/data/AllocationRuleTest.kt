@@ -124,7 +124,7 @@ class AllocationRuleTest {
         val coll = s.collection(today).single { it.partyId == c }
         assertEquals(120L, coll.oldestDays)
         // aging: everything in the over-90 bucket, nothing in the 0-30 bucket
-        val aging = s.aging(Side.RECEIVABLE, cur, today)
+        val aging = s.agingReport(Side.RECEIVABLE, cur, today).buckets.map { it.amountMinor }
         assertEquals(6_000_000L, aging[3])
         assertEquals(0L, aging[0] + aging[1] + aging[2])
         // repayment badge: the same oldest-open number

@@ -386,6 +386,11 @@ object S {
      * that looked exactly like his own book. The cashbook line is what makes a replacement look real: old cash rows survive the
      * ledger, so they are named rather than shown beside an empty book.
      */
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the cashbook of the book being switched to cannot be read, so no new
+     * book is made over it. Names the file and the reason rather than saying «فشل».
+     */
+    fun modeCashbookUnreadableLine(book: String) = "لم يُفتح كتاب " + book + ": تعذّرت قراءة ملف الصندوق الخاص به، ولم يُنشأ كتاب جديد. أعد المحاولة، وإن تكرّر فاستعد نسخة احتياطية."
     fun modeMissingLine(book: String) = "لم يُفتح " + book + ": ملفه غير موجود على هذا الجهاز. لن تُسجَّل أي حركة في دفتر آخر قبل أن تختاره."
     fun modeUnreadableLine(book: String) = "لم يُفتح " + book + ": ملفه أو مفتاحه غير صالح. لن تُسجَّل أي حركة في دفتر آخر قبل أن تختاره."
     fun modeCashbookLeftBehind(book: String, rows: Int) = "حركات صندوق " + book + " ما زالت على الجهاز (" + rows + ") ولم تُعرض، لأن دفترها غير موجود."
@@ -716,6 +721,9 @@ object S {
         LedgerError.CurrencyNeedsPro -> proText
         LedgerError.AlreadyReversed, LedgerError.EntryReversed -> errAlreadyCancelled
         LedgerError.CannotReverseReversal -> errReversalNotReversible
+        // Composed by the agent (22 Dec 2026) for Hamed to reword: the cancellation date is refused because it is older than the
+        // movement it cancels.
+        LedgerError.ReversalBeforeOriginal -> "لا يمكن إلغاء عملية بتاريخ أقدم من تاريخها. اختر تاريخ العملية نفسه أو تاريخًا بعده."
         LedgerError.AllocationExceedsPayment -> errAllocExceedsPayment
         LedgerError.AllocationExceedsDebt -> errAllocExceedsDebt
         LedgerError.AllocationMismatch -> errAllocMismatch
@@ -1046,6 +1054,10 @@ object S {
 
     // Edit log screen
     const val editLogTitle = "سجل التعديلات"
+    /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the unsent-day count could not be read, so it is unknown, not zero. */
+    const val boxUnsentReadFailed = "تعذّرت قراءة الأيام غير المرسلة من هذا الكتاب، فالعدد غير معروف. لم يُرسل شيء ولم يتغيّر شيء."
+    /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the one-line description under the menu entry for the edit log. */
+    const val moreEditLogSub = "كل تعديل وحذف ومن عدّله"
     const val editLogReason = "سبب التعديل"
     const val editLogReasonHint = "اختياري: لماذا عدّلت؟"
     const val editLogBefore = "قبل"

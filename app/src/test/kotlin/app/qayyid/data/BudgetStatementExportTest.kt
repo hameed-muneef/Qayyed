@@ -156,7 +156,7 @@ class BudgetStatementExportTest {
      * The PDF is the one format this file cannot hold: it draws through android.graphics, so its five figures are compile-checked
      * here and seen only on a device.
      */
-    @Test fun everyFormatCarriesThePeriodsIncomeAndWhatIsLeftOfIt() {
+    @Test fun everyFormatCarriesThePeriodsIncomeAndTheFourCellsTheCardDraws() {
         val items = listOf(income("i1", 80_000L, "2026-12-05"), income("i2", 20_000L, "2026-12-20"))
         val progress = Budgets.progress(budget, "2026-12-22") { 0L }
         val m = BudgetStatementExport.build(progress, items, "2026-12-22")

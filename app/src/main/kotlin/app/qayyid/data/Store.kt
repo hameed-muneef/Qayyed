@@ -167,21 +167,6 @@ class Snapshot(
     /** Currencies that have any entry, in the shop's order; falls back to the shop currencies when empty. */
     fun activeCurrencies(): List<String> = currencies.filter { c -> entries.any { it.currency == c } }.ifEmpty { currencies }
 
-    /**
-     * Age of what is still owed on one side in one currency, in four buckets: 0-30, 31-60, 61-90, over 90 days.
-     * Estimate: per person, payments are taken off the oldest debts first (same rule as payment allocation, spec screen 12).
-     */
-    fun aging(side: Side, currency: String, today: java.time.LocalDate): List<Long> {
-        val b = LongArray(4)
-        for (p in partiesOf(side)) for ((date, open) in openDebts(p.id, side, currency)) {
-            // A date that cannot be read has no age: it is not zero days old, so it is not counted in 0-30 here. Its amount is not lost - the
-            // aging report carries it in its own Unknown bucket, and every total that reads the report still includes it.
-            val d = dateOrNull(date) ?: continue
-            b[CollectionReminders.bucketOf(java.time.temporal.ChronoUnit.DAYS.between(d, today)).ordinal] += open
-        }
-        return b.toList()
-    }
-
     class AgingCustomer(val partyId: String, val name: String, val amountMinor: Long, val maxDays: Long)
     class AgingBucketDetail(val amountMinor: Long, val customers: List<AgingCustomer>)
     class AgingReport(

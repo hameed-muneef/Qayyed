@@ -490,15 +490,20 @@ fun QayyidRoot(
                         // outlived the ledger are counted too, because those are what make the empty book look real.
                         if (!app.modeExists(target) && app.modeSeen(target) && !confirmedCreate) {
                             WriteTrace.log("switchMode[" + target.key + "] book gone: asking")
-                            val rows = runCatching { app.cashbookOf(target).snapshot().entries.size }.getOrDefault(0)
+                            // The result, not a defaulted zero: a cashbook that will not open used to read as "no rows", and the app then
+                            // offered to make a fresh empty book over a cashbook that may hold every cash entry the merchant has
+                            // (deep check, 22 Dec 2026). Fail closed: an unreadable cashbook refuses the create and says which file.
+                            val rowsRead = runCatching { app.cashbookOf(target).snapshot().entries.size }
                             withContext(Dispatchers.Main.immediate) {
                                 if (mine != switchAttempt) return@withContext
                                 val book = if (target == Mode.PERSONAL) S.modePersonal else S.modeBusiness
                                 // A cashbook that outlived its ledger is a book that is incomplete, not a book to replace: a
                                 // fresh empty ledger beside those rows is exactly what would look like the merchant's own book.
                                 // So that case is refused outright, with the rows named, and nothing is created.
-                                if (rows > 0) switchRefusal = S.modeMissingLine(book) + " " + S.modeCashbookLeftBehind(book, rows)
-                                else pendingCreate = PendingCreate(target, rows)
+                                val rows = rowsRead.getOrNull()
+                                if (rowsRead.isFailure) switchRefusal = S.modeCashbookUnreadableLine(book)
+                                else if (rows != null && rows > 0) switchRefusal = S.modeMissingLine(book) + " " + S.modeCashbookLeftBehind(book, rows)
+                                else pendingCreate = PendingCreate(target, rows ?: 0)
                             }
                             deferred = true
                             null

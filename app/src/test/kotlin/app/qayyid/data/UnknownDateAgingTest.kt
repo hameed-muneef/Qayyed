@@ -28,7 +28,7 @@ class UnknownDateAgingTest {
 
     @Test fun aDamagedDateIsNotZeroDaysOldAndLandsInItsOwnBucket() {
         val s = snap(debt("d1", "not-a-date", 5_000L))
-        assertEquals("nothing lands in 0-30 for a date that cannot be read", listOf(0L, 0L, 0L, 0L), s.aging(Side.RECEIVABLE, "YER", today))
+        assertEquals("nothing lands in 0-30 for a date that cannot be read", listOf(0L, 0L, 0L, 0L), s.agingReport(Side.RECEIVABLE, "YER", today).buckets.map { it.amountMinor })
         val report = s.agingReport(Side.RECEIVABLE, "YER", today)
         assertEquals(5_000L, report.unknown.amountMinor)
         assertEquals(listOf("p"), report.unknown.customers.map { it.partyId })

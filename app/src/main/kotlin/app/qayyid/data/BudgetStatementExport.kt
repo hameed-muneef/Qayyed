@@ -643,8 +643,10 @@ object BudgetStatementExport {
         canvas!!.drawRoundRect(RectF(M.toFloat(), y, (W - M).toFloat(), y + 106f), 10f, 10f, stroke)
         drawText(m.budgetName, M + 12f, CW - 24, tp(14f, ink, true), atY = y + 10f)
         drawText("الفترة: ${periodRangeText(m.period)} · العملة: ${S.currencyName(m.currency)}", M + 12f, CW - 24, tp(9.5f, grey), atY = y + 31f)
-        // Five figures, not four: the period's income and what is left of it against the plan are the two the card draws, and a
-        // paper that omitted them disagreed with the screen about the same budget (main's sweep, 22 Dec 2026).
+        // Five figures, not four. The card draws the period's income and four cells - budgeted, spent, remaining (or over) and the
+        // percentage used - and this box prints the same five: the income on its own line, then those four cells. There is no separate
+        // remainder line and this comment used to claim one; what the paper calls «المتاح» is the card's remaining cell, printed once
+        // (main, 22 Dec 2026).
         // The income sits on its own line above the KPI cells, not inside them and not appended to the period line: that line
         // is a single drawText that wraps, and appending to it would push the wrapped text into the KPI row below (Fateh's
         // inventory, 22 Dec 2026). The box, the KPI row and the table origin all move together so nothing overlaps.

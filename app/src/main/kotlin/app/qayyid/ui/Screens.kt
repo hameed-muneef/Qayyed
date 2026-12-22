@@ -422,6 +422,8 @@ fun MoreScreen(onOpen: (String) -> Unit, cashbookEnabled: Boolean = true, person
         add(Triple("backup", S.backupTitle, "حفظ واسترجاع البيانات"))
         add(Triple("rates", S.ratesTitle, "تحويل العملات"))
         add(Triple("license", S.licenseTitle, "تفاصيل الاشتراك"))
+        // The edit log had a route and no way to reach it: the menu is where he looks for it (deep check, 22 Dec 2026).
+        add(Triple("editlog", S.editLogTitle, S.moreEditLogSub))
         add(Triple("security", S.security, "حماية التطبيق"))
         add(Triple("settings", S.settings, "العملة والمظهر"))
         add(Triple("about", S.aboutTitle, "معلومات النسخة"))

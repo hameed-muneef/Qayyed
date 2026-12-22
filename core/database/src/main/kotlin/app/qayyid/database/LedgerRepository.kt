@@ -1396,6 +1396,9 @@ class LedgerRepository(
         // Same rule as recordDebt: nothing is dated after today (owner, 14 Dec 2026).
         if (date > todayIso()) return@tx err(LedgerError.FutureDate)
         if (o.type == EntryType.REVERSAL.name) return@tx err(LedgerError.CannotReverseReversal)
+        // Not before the movement it undoes: the pair would read as money going out before it came in, and every period between the
+        // two dates would be wrong in both directions (deep check, 22 Dec 2026).
+        if (date < o.entryDate) return@tx err(LedgerError.ReversalBeforeOriginal)
         if (dao.isReversed(entryId)) return@tx err(LedgerError.AlreadyReversed)
         if (o.type == EntryType.DEBT.name && dao.activeAllocationsOfDebt(entryId) > 0) return@tx err(LedgerError.DebtHasActiveAllocations)
         if (o.type == EntryType.PAYMENT.name) {
@@ -1429,6 +1432,16 @@ class LedgerRepository(
         // The same rule recordDebt applies (domain EntryDates): a debt's date may not move past its own due date. Without this,
         // editing a date reached a state the app refuses to create, and every age figure was built on a due date before the debt.
         if (!app.qayyid.domain.EntryDates.dueIsAllowed(newDate, o.dueDate)) return@tx err(LedgerError.InvalidDate)
+        // A movement and its reversal keep their order through an edit too. Reversing already refuses a date before its target; an edit
+        // could still put the cancellation before the payment, and the visible damage is a statement that ends between the two dates:
+        // it carries the reversal alone and shows a closing figure that goes UP before the payment exists (StatementExport.kt:27,
+        // 59-60, 236-240). Both directions are checked here, so no path can set either date out of order (deep check, 22 Dec 2026).
+        if (o.type == EntryType.REVERSAL.name) {
+            val target = o.reversesEntryId?.let { dao.entry(it) }
+            if (target != null && newDate < target.entryDate) return@tx err(LedgerError.ReversalBeforeOriginal)
+        }
+        val reversal = dao.reversalOf(entryId)
+        if (reversal != null && newDate > reversal.entryDate) return@tx err(LedgerError.ReversalBeforeOriginal)
         dao.setEntryDate(entryId, newDate)
         audit("entry.date.edit", "ledger_entry", entryId, json("entry_date" to o.entryDate), json("entry_date" to newDate))
         Result.Ok(Unit)

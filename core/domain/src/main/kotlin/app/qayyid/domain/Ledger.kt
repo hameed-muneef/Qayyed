@@ -49,6 +49,11 @@ sealed interface LedgerError {
     data object CurrencyNeedsPro : LedgerError
     data object AlreadyReversed : LedgerError
     data object CannotReverseReversal : LedgerError
+    /**
+     * A reversal dated before the movement it undoes. The pair then reads as money going out before it came in, and every period
+     * between the two dates is wrong in both directions (deep check, 22 Dec 2026).
+     */
+    data object ReversalBeforeOriginal : LedgerError
     data object AllocationExceedsPayment : LedgerError
     data object AllocationExceedsDebt : LedgerError
     data object AllocationMismatch : LedgerError
@@ -247,6 +252,8 @@ class Ledger(private val enabledCurrencies: Set<String>) {
         val orig = entriesById[entryId] ?: return err(LedgerError.UnknownEntry)
         if (!IsoDate.isValid(date)) return err(LedgerError.InvalidDate)
         if (orig.type == EntryType.REVERSAL) return err(LedgerError.CannotReverseReversal)
+        // A reversal cannot be dated before the movement it undoes: the pair would then move money out before it came in.
+        if (date < orig.date) return err(LedgerError.ReversalBeforeOriginal)
         if (isReversed(entryId)) return err(LedgerError.AlreadyReversed)
         if (orig.type == EntryType.DEBT && allocations.any { !it.voided && it.debtId == entryId }) {
             return err(LedgerError.DebtHasActiveAllocations)

@@ -345,7 +345,7 @@ class ScenarioSuite {
                 expect("unapplied credit", 3_000, w.total, "case 1, oracle")
                 expect("signed net, lifetime", -3_000, s.balance(pid, Side.RECEIVABLE, "YER"), "case 1, oracle")
                 expect("debtor count membership", 0, s.customersWithBalance().toLong(), "case 1, oracle")
-                expect("aging 31-60", 0, s.aging(Side.RECEIVABLE, "YER", LocalDate.of(2026, 12, 13))[1], "case 1, oracle")
+                expect("aging 31-60", 0, s.agingReport(Side.RECEIVABLE, "YER", LocalDate.of(2026, 12, 13)).buckets[1].amountMinor, "case 1, oracle")
                 expect("December collections on the month card", 9_000, s.flow("PAYMENT", Side.RECEIVABLE, "YER", "2026-12-01", "2026-12-31"), "case 1, oracle (collected 9000)")
                 expect("November collections on the month card", 4_000, s.flow("PAYMENT", Side.RECEIVABLE, "YER", "2026-11-01", "2026-11-30"), "case 1, oracle (collected 4000)")
                 // The screen: the party card carries one row of 30.00 YER with the credit word, and nothing is owed.
@@ -372,7 +372,7 @@ class ScenarioSuite {
                 expect("unapplied credit", 3_000, s.wallet(pid, Side.RECEIVABLE, "YER").total, "case 2, oracle")
                 expect("signed net, lifetime", 7_000, s.balance(pid, Side.RECEIVABLE, "YER"), "case 2, oracle")
                 expect("debtor count membership", 1, s.customersWithBalance().toLong(), "case 2, oracle")
-                expect("aging 31-60 as at 2026-12-13", 10_000, s.aging(Side.RECEIVABLE, "YER", LocalDate.of(2026, 12, 13))[1], "case 2, oracle")
+                expect("aging 31-60 as at 2026-12-13", 10_000, s.agingReport(Side.RECEIVABLE, "YER", LocalDate.of(2026, 12, 13)).buckets[1].amountMinor, "case 2, oracle")
                 openPeople()
                 rule.waitUntil(10_000) { has(personRow("عميل التخصيص")) }
                 // Changed subject, and the change is deliberate: «بحث» states the OPEN amount of each direction, not the signed

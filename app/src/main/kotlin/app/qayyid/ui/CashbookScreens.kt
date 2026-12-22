@@ -2670,19 +2670,12 @@ fun AddCashEntryScreen(
         }
         submitInFlight = false
     }
-    // Set when a second opening balance for the same currency is about to be saved: the value stays in the field, so "رجوع"
-    // costs him nothing and "كمّل" saves exactly what the button would have saved.
-    var openingAgain by remember { mutableStateOf(false) }
-    // The opening balance is parsed by the currency's own decimals, exactly as the entry field above it is.
     /**
      * The typed amount, read by the same parser the ledger form uses (parseAmount): one rule for both fields, so the cashbook
      * cannot read a figure the ledger refuses. The hand parser that stood here turned an unreadable whole part into 0 and cut a
      * fraction longer than the currency allows; null means "not money", and the save below says so in the existing words.
      */
     fun typedMinor(): Long? = parseAmount(text, cur)
-    fun openingBalanceExists(): Boolean = cash.entries.any {
-        it.kind == CashKind.INCOME && !it.cancelled && it.category == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && it.currency == cur
-    }
     androidx.compose.runtime.LaunchedEffect(saving) { if (saving) { kotlinx.coroutines.delay(2000); saving = false } } // a failed save must not leave the button dead
     val categories = cash.categoriesFor(kind)
     // The chosen category is part of the draft too: a restored amount must never be saved under a category the merchant
@@ -3115,10 +3108,6 @@ fun AddCashEntryScreen(
                         error = S.budgetAmountAboveLimit(formatMoney(app.qayyid.domain.Ledger.MAX_UNITS, cur))
                     } else if (saving) {
                         // a save is already on its way: ignore this tap before anything is asked, so a dialog never leads to a no-op
-                    } else if (kind == CashKind.INCOME && selectedCat == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && openingBalanceExists()) {
-                        // A second opening balance for a currency the book already has one for silently doubles the opening figure,
-                        // and a merchant who records it twice never finds out. Warn first; this is a question, not a block.
-                        openingAgain = true
                     } else {
                         saving = true
                         submitInFlight = true
@@ -3134,37 +3123,6 @@ fun AddCashEntryScreen(
             }
             }
     }
-        if (openingAgain) {
-            QayyidDialog(
-                onDismiss = { openingAgain = false },
-                title = S.cashOpeningAgainTitle,
-                confirmButton = {
-                    TextButton(onClick = {
-                        openingAgain = false
-                        if (!saving) {
-                            saving = true
-                            submitInFlight = true
-                            val amount = typedMinor()
-                            val written = note.trim().takeIf { it.isNotEmpty() }
-                            if (amount == null) { saving = false; submitInFlight = false; error = S.errAmount; return@TextButton }
-                            // Cleared on the confirmed result, not before it: clearing first lost what the merchant typed when the
-                            // write failed, and left nothing to re-save without retyping the amount.
-                            onSave(kind, selectedCat, cur, amount, dateIso, written, saveKey) { ok ->
-                                saving = false
-                                submitInFlight = false
-                                if (ok) { setAmount(""); note = ""; error = null; forgetSave(saveKey) }
-                            }
-                        }
-                    }, modifier = Modifier.testTag("cash_opening_yes")) { Text(S.cashOpeningAgainYes, color = c.accent, fontWeight = FontWeight.Bold) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { openingAgain = false }, modifier = Modifier.testTag("cash_opening_no")) { Text(S.cashOpeningAgainNo) }
-                },
-            ) {
-                Text(S.cashOpeningAgainBody)
-            }
-    }
-
 }
 
 /** Shown instead of the cashbook when its file cannot be read. Nothing is shown as empty and nothing is written; the owner can put back the last good copy. */

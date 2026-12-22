@@ -69,18 +69,24 @@ data class CashbookSnapshot(
     fun categoriesFor(kind: CashKind): List<String> {
         val list = if (kind == CashKind.INCOME) incomeCats else expenseCats
         val base = if (list.isNotEmpty()) list else defaultsFor(kind)
-        // Existing cashbooks keep a saved list without the opening-balance category: it is always offered, never stored twice.
-        return if (kind == CashKind.INCOME && OPENING_BALANCE_CAT !in base) base + OPENING_BALANCE_CAT else base
+        // The opening-balance category is not offered at all: the opening balance is gone (22 Dec 2026). A stored list that still carries
+        // it is shown without it, so an old file cannot put the category back in front of the merchant.
+        return if (kind == CashKind.INCOME) base.filter { it != OPENING_BALANCE_CAT } else base
     }
 
     companion object {
         /** The opening balance is a normal income entry in this category, one per currency. It cannot be renamed or removed. */
+        /**
+         * The old opening-balance category. NOT OFFERED ANY MORE and not counted anywhere: the owner's answer to the proposal was
+         * «مش عايز رصيد افتتاحي», and the opening balance is gone entirely - no field at entry, no effect on the cashbox, the period, the
+         * budgets or any total (22 Dec 2026). Rows already written in this category stay in the file untouched and are ignored by every
+         * figure and by the feed. The name is kept so those rows can be recognised.
+         */
         const val OPENING_BALANCE_CAT = "رصيد افتتاحي"
         val DEFAULT_INCOME_CATS = listOf(
             "مبيعات نقدية",
             "إيرادات خدمات",
             "رأس مال / إيداع",
-            OPENING_BALANCE_CAT,
             "مدخول آخر",
         )
         val DEFAULT_EXPENSE_CATS = listOf(
@@ -94,7 +100,7 @@ data class CashbookSnapshot(
             "مصروف آخر",
         )
         /** The personal book's own lists (decided by the owner): income راتب، مدخول آخر، رصيد افتتاحي; expense طعام، إيجار، مواصلات، فواتير، صحة، تعليم، مصروف آخر. */
-        val PERSONAL_INCOME_CATS = listOf("راتب", "مدخول آخر", OPENING_BALANCE_CAT)
+        val PERSONAL_INCOME_CATS = listOf("راتب", "مدخول آخر")
         val PERSONAL_EXPENSE_CATS = listOf("طعام", "إيجار", "مواصلات", "فواتير", "صحة", "تعليم", "مصروف آخر")
         fun defaults(mode: Mode, kind: CashKind): List<String> = when {
             mode == Mode.PERSONAL && kind == CashKind.INCOME -> PERSONAL_INCOME_CATS
@@ -125,12 +131,15 @@ data class CashSummary(
 )
 
 /**
- * Which ledger payments move the cashbox. Decided by Hameed: ALL customer and supplier payments count, whatever the payment method.
- * [ONLY_CASH_PAYMENTS] stays false. Old non-cash flags already stored in a cashbook are still read and written back (so backups stay compatible) but have no effect.
+ * Which ledger payments move the cashbox: the ones paid in cash.
+ *
+ * This used to read the other way - every payment counted whatever the method, with the stored non-cash flags kept but ignored (an earlier
+ * decision of Hameed's). A payment he had marked as not cash was therefore counted in the till, which is money that never went into it
+ * (deep check, 22 Dec 2026). The flag wins now: a payment marked not cash is not cash movement, and the flag is still read and written back
+ * so backups stay compatible.
  */
 object CashPolicy {
-    const val ONLY_CASH_PAYMENTS = false
-    fun moves(paymentId: String, cash: CashbookSnapshot): Boolean = !ONLY_CASH_PAYMENTS || paymentId !in cash.nonCashPaymentIds
+    fun moves(paymentId: String, cash: CashbookSnapshot): Boolean = paymentId !in cash.nonCashPaymentIds
 }
 
 /** Category names the app uses for payments taken from the ledger. A manual category with the same name would merge with them in the totals, so these names cannot be added or renamed to. */
@@ -159,6 +168,9 @@ object CashbookAggregator {
     fun unifiedItems(ledger: Snapshot, cash: CashbookSnapshot): List<CashItem> {
         val out = ArrayList<CashItem>(cash.entries.size + 32)
         for (c in cash.entries) {
+            // An opening balance written before this rule is IGNORED, not migrated: it is a starting position the owner asked to be rid
+            // of, and counting it as income is exactly what inflated the period and every budget reading (22 Dec 2026).
+            if (c.category == CashbookSnapshot.OPENING_BALANCE_CAT) continue
             out += CashItem(
                 id = c.id,
                 kind = c.kind,

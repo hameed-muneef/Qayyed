@@ -38,7 +38,7 @@ class CollectionsCoverageTest {
         val es = listOf(entry("d1", "DEBT", "old", 40_000, "2026-08-23", due = "2027-01-01"))
         val s = Snapshot(null, listOf("YER"), listOf(party("old", "قديم")), es)
 
-        val buckets = s.aging(Side.RECEIVABLE, "YER", today)
+        val buckets = s.agingReport(Side.RECEIVABLE, "YER", today).buckets.map { it.amountMinor }
         assertEquals("over 90 days, whatever the due date says", 40_000L, buckets[3])
         assertEquals(0L, buckets[0] + buckets[1] + buckets[2])
 
@@ -56,7 +56,7 @@ class CollectionsCoverageTest {
         val s = Snapshot(null, listOf("YER"), listOf(party("new", "جديد")), es)
         val row = s.collection(today, CollectionFilter.Filter()).single()
 
-        assertEquals("six days old: the bucket is the first one", 0L, s.aging(Side.RECEIVABLE, "YER", today)[1])
+        assertEquals("six days old: the bucket is the first one", 0L, s.agingReport(Side.RECEIVABLE, "YER", today).buckets[1].amountMinor)
         assertEquals(6L, row.oldestDays)
         val groups = RemindToday.groups(listOf(RemindToday.Row(row.partyId, row.name, row.phone, row.currency, row.openMinor, row.oldestDays, row.openDebts)), 30, today)
         assertEquals("and it is late, because its due date has passed", listOf("جديد"), groups.single().rows.map { it.name })
