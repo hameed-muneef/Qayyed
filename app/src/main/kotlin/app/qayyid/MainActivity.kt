@@ -138,6 +138,8 @@ sealed interface Route {
     data class NewTx(val side: Side? = null) : Route
     data object Rates : Route
     data object EditLog : Route
+    /** The archived parties of both books: the visible route back for a party no list shows. */
+    data object Archived : Route
     data object Budgets : Route
     data object SharedBox : Route
     data object Currencies : Route
@@ -980,6 +982,7 @@ fun QayyidRoot(
                     if (res is Result.Err) toastIfErr(res) else toast(S.partyRestored)
                 }
             },
+            onArchived = { push(Route.Archived) },
             onEntry = { push(Route.Details(it)) },
             onMore = {
                 when (it) {
@@ -990,6 +993,7 @@ fun QayyidRoot(
                     "rates" -> push(Route.Rates)
                     "search" -> push(Route.Search)
                     "editlog" -> push(Route.EditLog)
+                    "archived" -> push(Route.Archived)
                     "about" -> push(Route.About)
                     "license" -> push(Route.License())
                     else -> push(Route.Settings)
@@ -1124,6 +1128,11 @@ fun QayyidRoot(
         Route.Backup -> BackupScreen(app, { push(Route.Restore(true)) }) { pop() }
         is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) { applyRestore() }
         Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
+        Route.Archived -> app.qayyid.ui.ArchivedPartiesScreen(sn, onRestore = { id ->
+            io(work = { s.restoreParty(id) }, label = "restoreParty") { res, fresh ->
+                if (res is Result.Err) toastIfErr(res) else { snap = fresh; toast(S.partyRestored) }
+            }
+        }, onBack = { pop() })
         Route.Budgets -> {
             // The budgets of the book he is standing in: the shop's file and the shop's categories in the shop, the personal ones in the
             // personal book. The seam is what makes this one screen for both, and the categories below come from the same book's cashbook,

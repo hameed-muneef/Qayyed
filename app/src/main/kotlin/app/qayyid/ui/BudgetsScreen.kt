@@ -654,6 +654,10 @@ private fun BudgetCard(
                 // The cell keeps the signed figure: income 10,000 with 12,000 planned has to reconcile as -2,000, or the three
                 // numbers on the card stop adding up and it reads as a bug even when the line under them is right (main's read,
                 // 22 Dec 2026). The gap is not said twice: the line below says it in words, without repeating the figure.
+                // A period that has ended is read as of its last day: a cancellation dated after that day is not in these figures, and
+                // the same month read on the cashbox (which applies present cancellation status) can differ. The label says which reading
+                // this is instead of changing either calculation to match the other (main, 22 Dec 2026).
+                if (p.ended) Text(S.budgetAsOfPeriodEnd, color = t.textSecondary, fontSize = 10.sp, modifier = Modifier.testTag("budget_as_of_end_" + b.id))
                 for (fig in listOf(
                     Triple(S.budgetIncomeOfPeriod, incomeMinor, "budget_income_"),
                     Triple(S.budgetPlanned, p.budgetedMinor, "budget_planned_"),
@@ -826,6 +830,9 @@ private fun BudgetDialog(
     var lastAdded by remember { mutableStateOf("") }
     // The amount field takes the focus back after an add, so the next line is a keypad away rather than a scroll away.
     val amountFocus = remember { FocusRequester() }
+    // The amount is the field he came to fill and at font scale 2.0 it sits below the fold. Asking for focus when the sheet opens scrolls
+    // it into view and brings the keyboard up, so it is visible without hunting, on every font scale (deep check, 22 Dec 2026).
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { amountFocus.requestFocus() } }
     // Whether that last add replaced a line already in the list (the one-line-per-category rule) or appended a new one: the two are
     // different things to him, so the confirmation says which happened.
     var lineReplaced by remember { mutableStateOf(false) }

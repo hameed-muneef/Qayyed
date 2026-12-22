@@ -723,6 +723,9 @@ object S {
         LedgerError.CannotReverseReversal -> errReversalNotReversible
         // Composed by the agent (22 Dec 2026) for Hamed to reword: the cancellation date is refused because it is older than the
         // movement it cancels.
+        // Composed by the agent (22 Dec 2026) for Hamed to reword: the party is archived, so the cancellation is refused and the route
+        // back is named. Refusing beats reopening a balance on someone no list shows.
+        LedgerError.PartyArchived -> "لا يمكن إلغاء عملية لطرف محفوظ: قد يعود عليه رصيد ولا يظهر في أي قائمة. أعد الطرف إلى القوائم من «المحفوظون» ثم ألغِ العملية."
         LedgerError.ReversalBeforeOriginal -> "لا يمكن إلغاء عملية بتاريخ أقدم من تاريخها. اختر تاريخ العملية نفسه أو تاريخًا بعده."
         LedgerError.AllocationExceedsPayment -> errAllocExceedsPayment
         LedgerError.AllocationExceedsDebt -> errAllocExceedsDebt
@@ -1053,6 +1056,24 @@ object S {
     const val reminderAnyDay = "أي يوم"
 
     // Edit log screen
+    // COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the archived-parties screen and its lines.
+    /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: there are more period chips off the right edge. */
+    /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: these period figures stop at the period's last day. */
+    /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the Debts figure is a credit AFTER open invoices, and the held amount. */
+    const val debtsCreditAfterInvoices = "بعد خصم الفواتير المفتوحة"
+    const val debtsWalletHeld = "المحفوظ في المحفظة:"
+    /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: a wallet deposit is an advance, not a payment of a bill. */
+    const val cashAdvanceWord = "دفعة مقدمة"
+    const val budgetAsOfPeriodEnd = "حتى آخر الفترة"
+    const val cashPeriodMoreRight = "← مرّر للمزيد من الفترات"
+    const val archivedTitle = "المحفوظون"
+    const val archivedSub = "طرف محفوظ مع رصيده، وإعادته إلى القوائم"
+    const val archivedNone = "لا يوجد طرف محفوظ."
+    const val archivedNoBalance = "لا رصيد عليه"
+    const val archivedRestore = "إعادة إلى القوائم"
+    const val archivedSideCustomer = "عميل محفوظ"
+    const val archivedSideSupplier = "مورد محفوظ"
+    fun archivedWithMoneyLine(n: Int) = "طرف محفوظ عليه رصيد: " + n + ". اضغط للعرض."
     const val editLogTitle = "سجل التعديلات"
     /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the unsent-day count could not be read, so it is unknown, not zero. */
     const val boxUnsentReadFailed = "تعذّرت قراءة الأيام غير المرسلة من هذا الكتاب، فالعدد غير معروف. لم يُرسل شيء ولم يتغيّر شيء."
@@ -1210,6 +1231,21 @@ object S {
      * not be read. The file is left alone rather than cleared, and the sentence says which file and why, because the alternative was his
      * only copy of the budgets replaced by nothing while the restore reported success.
      */
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: a restore whose backup carries no budgets over a file that cannot be
+     * read. Said on the confirm screen, before the tap, because the restore then leaves that file exactly as it is.
+     */
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the book and the cashbook came back and the backup's budgets did not,
+     * over a budgets file that reads fine. The old budgets are still there and no longer describe the restored book.
+     */
+    const val budgetsRestoreNotWritten = "استُعيدت النسخة، لكن ميزانياتها لم تُكتب فبقي ملف الميزانيات القديم كما هو، وهو يصف الكتاب السابق."
+    const val restoreBudgetsKeptUnreadable = "ميزانياتك الحالية لا يمكن قراءتها، والنسخة المستعادة لا تحتوي ميزانيات، فسيبقى ملف الميزانيات كما هو."
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: a backup that failed on a book whose budgets file will not open. Names
+     * the file and the way out, so the failure is not a bare «فشل».
+     */
+    const val backupFailedBudgetsReason = "ملف الميزانيات في هذا الكتاب غير مقروء: النسخة التي تُحفظ لا تحتوي الميزانيات. لاستعادة الميزانيات، افتح نسخة احتياطية تحتوي عليها من شاشة الاستعادة."
     const val budgetsRestoreNotCleared = "استُعيدت النسخة، لكن ملف الميزانيات الحالي لا يمكن قراءته فلم يُحذف وبقي كما هو. النسخة المستعادة لا تحتوي ميزانيات."
     const val budgetDiscardAsk = "تُلغى التعديلات غير المحفوظة؟"
     const val budgetDiscard = "إلغاء التعديلات"

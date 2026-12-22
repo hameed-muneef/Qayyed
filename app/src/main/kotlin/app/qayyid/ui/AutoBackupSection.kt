@@ -130,12 +130,23 @@ fun AutoBackupSection(mod: Modifier = Modifier) {
         newKey?.let { k ->
             Text(S.recoveryKeyTitle, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(S.recoveryKeyExplain, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            Text(k, modifier = Modifier.testTag("auto_backup_key"))
+            // The same isolation, monospace and size the backup screen gives the key. Without them a key read in the wrong order is a
+            // backup that will not open, and the merchant writes it down exactly as it is drawn here (deep check, 22 Dec 2026).
+            Text(
+                isolate(k),
+                color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("auto_backup_key"),
+            )
             BigButton(S.keySaved, "auto_backup_key_saved") { newKey = null }
         }
         if (askKey) {
             Text(S.autoBackupAskKey, fontSize = 14.sp)
-            OutlinedTextField(typed, { typed = it; msg = null }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("auto_backup_key_input"))
+            // The typed key is Latin digits and dashes inside an Arabic screen: the same isolation the printed key gets, so the caret and
+            // the characters cannot be laid out in a different order from the key he is copying.
+            OutlinedTextField(typed, { typed = it; msg = null }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                textStyle = androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                modifier = Modifier.fillMaxWidth().testTag("auto_backup_key_input"))
             msg?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("auto_backup_msg")) }
             val t = tree
             BigButton(S.autoBackupToggle, "auto_backup_confirm") {

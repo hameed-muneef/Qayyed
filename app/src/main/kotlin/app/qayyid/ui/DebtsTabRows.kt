@@ -61,6 +61,22 @@ object DebtsTabRows {
      * It is stated beside the open total rather than folded into it. The big number has to keep equalling the rows, and a credit is
      * real money owed the other way, so it gets its own smaller line and only when one exists.
      */
+    /**
+     * How many archived parties still hold money on either side. Archiving is refused while money is owed, so this can only be a state a
+     * later reversal or a restore brought back - and an archived party is on no list, so without this the balance is invisible and there is
+     * nothing to tap (deep check, 22 Dec 2026). The count is over BOTH sides: the merchant is told once, wherever he is standing.
+     */
+    fun archivedWithMoney(
+        parties: List<PartyEntity>,
+        currencies: List<String>,
+        balance: (partyId: String, side: Side, currency: String) -> Long,
+    ): Int = Side.values().sumOf { side ->
+        parties.count { p ->
+            p.archivedAt != null && (if (side == Side.RECEIVABLE) p.isCustomer else p.isSupplier) &&
+                currencies.any { c -> balance(p.id, side, c) != 0L }
+        }
+    }
+
     fun credits(
         parties: List<PartyEntity>,
         side: Side,

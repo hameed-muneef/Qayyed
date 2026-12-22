@@ -37,6 +37,12 @@ data class CashItem(
     val cancelled: Boolean = false,
     val reference: String? = null,
     val transactionType: String? = null,
+    /**
+     * The ledger row's own purpose, carried through unchanged: "wallet_deposit" marks an advance (money paid ahead, on either side).
+     * Without it a supplier or customer advance landed in the feed as an ordinary «سداد موردين» / «تحصيل عملاء» row with a blank note and
+     * nothing said it was not a payment of a bill (deep check, 22 Dec 2026). The cash direction is untouched and no second row is made.
+     */
+    val purpose: String? = null,
 )
 
 data class CashbookSnapshot(
@@ -131,15 +137,17 @@ data class CashSummary(
 )
 
 /**
- * Which ledger payments move the cashbox: the ones paid in cash.
+ * Which ledger payments move the cashbox: ALL of them, whichever way they were paid. This is the owner's own decision, taken when the
+ * «ليست نقدًا» switch was turned off, and the ledger and the statement count every payment the same way.
  *
- * This used to read the other way - every payment counted whatever the method, with the stored non-cash flags kept but ignored (an earlier
- * decision of Hameed's). A payment he had marked as not cash was therefore counted in the till, which is money that never went into it
- * (deep check, 22 Dec 2026). The flag wins now: a payment marked not cash is not cash movement, and the flag is still read and written back
- * so backups stay compatible.
+ * The non-cash flag is still READ and WRITTEN, for one reason only: older files carry it and a backup has to stay compatible both ways.
+ * It has no effect on any figure. Nothing in the app can set it any more (setPaymentCash has no production caller), so the only source is
+ * an old file. Do not read that inert flag as an oversight and switch it back on: counting only cash payments here would make the till
+ * disagree with the ledger and the statement about the same money (main, 22 Dec 2026).
  */
 object CashPolicy {
-    fun moves(paymentId: String, cash: CashbookSnapshot): Boolean = paymentId !in cash.nonCashPaymentIds
+    const val ONLY_CASH_PAYMENTS = false
+    fun moves(paymentId: String, cash: CashbookSnapshot): Boolean = !ONLY_CASH_PAYMENTS || paymentId !in cash.nonCashPaymentIds
 }
 
 /** Category names the app uses for payments taken from the ledger. A manual category with the same name would merge with them in the totals, so these names cannot be added or renamed to. */
@@ -204,6 +212,7 @@ object CashbookAggregator {
                 cancelled = e.id in rev,
                 reference = e.reference,
                 transactionType = e.type,
+                purpose = e.purpose,
             )
         }
         return out.sortedWith(compareByDescending<CashItem> { it.dateIso }.thenByDescending { it.id })

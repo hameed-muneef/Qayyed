@@ -291,6 +291,8 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
     var lastBudgetsRefusedUnreadable: Boolean = false
     /** The last restore left the budgets file alone because it could not be read AND the backup carried none: it was not cleared. */
     var lastBudgetsClearRefusedUnreadable: Boolean = false
+    /** The last restore installed the book and the cashbook but could NOT write the backup's budgets over a readable file: never silent. */
+    var lastBudgetsNotWritten: Boolean = false
         private set
 
     /** True when this book holds a budgets file that cannot be decoded: the state a restore must not silently overwrite. */
@@ -299,6 +301,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
     fun commit(staged: StagedRestore, backupCreatedAt: Long = 0L): Boolean {
         lastBudgetsRefusedUnreadable = false
         lastBudgetsClearRefusedUnreadable = false
+        lastBudgetsNotWritten = false
         val dir: File = app.getDatabasePath(mode.slot.db).parentFile!!
         // The whole window — close, rename, reopen, finish — runs under the app's own monitor, which is the monitor store() and closeForSwap()
         // are synchronized on. A reminder or backup alarm lands in THIS process (ReminderReceiver and ScheduledBackupReceiver have no
@@ -359,6 +362,9 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
                     lastBudgetsClearRefusedUnreadable = restored == null
                     app.prefsOf(mode).recordStartupFailure("restore: the budgets file could not be read, so it was left exactly as it was and the backup's budgets were not written")
                 } else if (!ok) {
+                    // The book and the cashbook are installed and the budgets are not. A log line is not enough: the result says it, on the
+                    // screen he is looking at, because the old budgets now describe a book that is gone (main, 22 Dec 2026).
+                    lastBudgetsNotWritten = true
                     app.prefsOf(mode).recordStartupFailure("restore: the budgets file was not written; the book was restored")
                 }
             }.onFailure { e ->

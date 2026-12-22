@@ -290,6 +290,8 @@ fun MainScaffold(
     onAddParty: (Side) -> Unit, onParty: (String, Side) -> Unit, onEntry: (String) -> Unit, onMore: (String) -> Unit,
     /** Brings an archived party back to the lists, from the archived view of a party list. */
     onRestoreParty: (String) -> Unit = {},
+    /** Opens the archived-parties screen, the one visible route back for a party no list shows. */
+    onArchived: () -> Unit = {},
     onNewTx: () -> Unit = {},
     /** The same action started from a known direction, for the screens that are already showing one. */
     onNewTxSide: (Side) -> Unit = {},
@@ -353,7 +355,7 @@ fun MainScaffold(
                 // The row decides the side: a «دين عليك» row is the shop's own debt, and opening it on the receivable side
                 // showed the merchant a profile whose actions were the other direction's. The «عملية جديدة» button is the tab's own,
                 // and it opens the form on the side the visible view names.
-                MainTab.DEBTS -> DebtsScreen(snap, onParty = { id, side -> onParty(id, side) }, onNewTx = onNewTxSide, onAddParty = onAddParty)
+                MainTab.DEBTS -> DebtsScreen(snap, onParty = { id, side -> onParty(id, side) }, onNewTx = onNewTxSide, onAddParty = onAddParty, onArchived = onArchived)
                 // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
                 MainTab.CASHBOOK -> {}
                 // The bar's «الميزانيات» opens its own route (the tab's onClick does it), so this scaffold never renders it - the same
@@ -411,6 +413,54 @@ fun MainScaffold(
     }
 }
 
+/**
+ * The archived parties, both sides, with the balance each one still holds and the one action there is: bring it back to the lists.
+ *
+ * Archiving is refused while money is owed, so a party here with a balance is a state a later reversal or a restore produced. Until this
+ * screen existed the only way back was the archived filter inside one party list, which a merchant has to remember, and there was no route
+ * at all from «المزيد» (deep check, 22 Dec 2026). The balance is shown because a party on no list must not hold money silently.
+ */
+@Composable
+fun ArchivedPartiesScreen(snap: Snapshot, onRestore: (String) -> Unit, onBack: () -> Unit) {
+    val t = LocalTokens.current
+    val personal = isPersonalBook()
+    val rows = remember(snap) {
+        Side.values().flatMap { side ->
+            snap.archivedParties(side).map { p -> Triple(p, side, snap.balances(p.id, side).filter { it.second != 0L }) }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(S.archivedTitle, onBack)
+        if (rows.isEmpty()) {
+            Box(Modifier.fillMaxSize(), androidx.compose.ui.Alignment.Center) {
+                Text(S.archivedNone, color = t.textSecondary, modifier = Modifier.testTag("archived_none"))
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(rows.size) { i ->
+                    val (p, side, bal) = rows[i]
+                    Column(
+                        Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
+                            .padding(14.dp).testTag("archived_party_" + p.name),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (side == Side.RECEIVABLE) S.archivedSideCustomer else S.archivedSideSupplier, color = t.textSecondary, fontSize = 12.sp)
+                        if (bal.isEmpty()) Text(S.archivedNoBalance, color = t.textSecondary, fontSize = 13.sp)
+                        else for ((c, v) in bal) Text(
+                            rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
+                            color = t.rust, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("archived_balance_" + p.name),
+                        )
+                        SoftButton(S.archivedRestore, "archived_restore_" + p.name, Modifier.fillMaxWidth()) { onRestore(p.id) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun MoreScreen(onOpen: (String) -> Unit, cashbookEnabled: Boolean = true, personal: Boolean = false) {
     val t = LocalTokens.current
@@ -419,6 +469,9 @@ fun MoreScreen(onOpen: (String) -> Unit, cashbookEnabled: Boolean = true, person
         // «الميزانيات» in both books: each book has its own file and counts its own spending, so the shop's row opens the shop's budgets.
         add(Triple("budgets", S.budgetsTitle, S.budgetsSub))
         add(Triple("search", S.searchTab, S.moreSearchSub))
+        // The archived parties, where he looks for them: the party lists keep their own archived view, and this is the route that does not
+        // depend on remembering which list it was in.
+        add(Triple("archived", S.archivedTitle, S.archivedSub))
         add(Triple("backup", S.backupTitle, "حفظ واسترجاع البيانات"))
         add(Triple("rates", S.ratesTitle, "تحويل العملات"))
         add(Triple("license", S.licenseTitle, "تفاصيل الاشتراك"))
@@ -3428,8 +3481,14 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
  * debt header, «رصيد زائد» (core:export Unsigned.ROW_EXCESS, his words of 10 Dec); using the personal label there made a supplier the shop had
  * overpaid read as another sum owed.
  */
-internal fun debtsCreditLabel(personal: Boolean): String =
-    if (personal) P.creditors else app.qayyid.export.Unsigned.ROW_EXCESS
+internal fun debtsCreditLabel(personal: Boolean, net: Boolean = false): String = when {
+    // The figure on this tab is the credit left after open invoices, while home and the statement show what is held. The word «بعد» is the
+    // whole difference between two honest numbers and one misleading one (deep check, 22 Dec 2026).
+    net && personal -> P.creditors + " " + S.debtsCreditAfterInvoices
+    net -> app.qayyid.export.Unsigned.ROW_EXCESS + " " + S.debtsCreditAfterInvoices
+    personal -> P.creditors
+    else -> app.qayyid.export.Unsigned.ROW_EXCESS
+}
 
 /**
  * Every currency the debts summary has something to say about: those with an open total and those with only a credit.
@@ -3454,6 +3513,8 @@ fun DebtsScreen(
     snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {},
     /** The personal book's third view is the one people list, so the tab passes its add action down to that list. */
     onAddParty: (Side) -> Unit = {},
+    /** Opens the archived-parties screen. This tab is where a balance nobody can see has to announce itself. */
+    onArchived: () -> Unit = {},
 ) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
@@ -3476,6 +3537,14 @@ fun DebtsScreen(
     }
     val rows = remember(snap, side) {
         DebtsTabRows.rows(snap.parties, side, currencyOrder(snap.currencies, snap.currencyUsage)) { id, s, c -> snap.openDebts(id, s, c) }
+    }
+    // A party nobody can see holding money: the tab is where it has to say so, because the party is on no other list and there is no row to
+    // tap (deep check, 22 Dec 2026). Counted over both sides, so it is said once wherever he is standing.
+    // What is held in the wallet, gross, the figure home and the statement show. The credit line below is net of open invoices, so the two
+    // are different measures of the same money and the screen says both rather than letting one be read as the other (deep check, 22 Dec 2026).
+    val walletHeld = remember(snap, side) { snap.walletTotals(side) }
+    val archivedWithMoney = remember(snap) {
+        DebtsTabRows.archivedWithMoney(snap.parties, currencyOrder(snap.currencies, snap.currencyUsage)) { id, s, c -> snap.balance(id, s, c) }
     }
     Column(Modifier.fillMaxSize()) {
         // One app bar for the whole tab, in the place every other screen puts it. The two views sit under it: drawn above it, the
@@ -3521,14 +3590,25 @@ fun DebtsScreen(
                                 // The book's own word for a credit: the personal book says «لهم دين», the work book the owner's «رصيد زائد» for a
                                 // credit under a debt header. The personal label on a shop's supplier read as more money owed rather than money
                                 // already paid.
-                                Text(debtsCreditLabel(personal), color = t.textSecondary, fontSize = 11.sp)
+                                // The label names the measure: this is the credit LEFT after open invoices, not everything the party holds.
+                                Text(debtsCreditLabel(personal, net = true), color = t.textSecondary, fontSize = 11.sp)
                                 Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
                                     modifier = Modifier.testTag("debts_credit_value_" + c))
+                                // And the gross, whenever open invoices hide part of it, so the money is reachable from here too.
+                                val held = walletHeld.firstOrNull { it.first == c }?.second ?: 0L
+                                if (held > credit) Text(
+                                    S.debtsWalletHeld + " " + formatMinor(held, c) + " " + S.currencyShort(c),
+                                    color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.testTag("debts_wallet_held_" + c),
+                                )
                             }
                         }
                     }
                 }
                 if (debtsSummaryCurrencies(totals, credits).isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
+                if (archivedWithMoney > 0) Text(
+                    S.archivedWithMoneyLine(archivedWithMoney),
+                    color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("archived_with_money").clickable { onArchived() },
+                )
             }
             // «+ عملية جديدة» inside the debts tab, in both keys, starting from the key's own direction: under «دين لك» it opens the
             // person picker already on the receivable side, under «دين عليك» on the payable side. It never asks the type again, which is

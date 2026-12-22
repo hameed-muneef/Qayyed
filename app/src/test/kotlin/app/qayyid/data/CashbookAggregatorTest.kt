@@ -26,6 +26,32 @@ class CashbookAggregatorTest {
     private fun debt(id: String, party: String, side: String, cur: String, amt: Long, date: String) =
         LedgerEntryEntity(id, "R-$id", "DEBT", party, side, cur, amt, amt, date, null, null, 1L, null, null, "t")
 
+    /** The opening balance is gone: a row written in that category before the rule is ignored by the feed and by every total. */
+    @Test fun anOpeningBalanceRowIsIgnoredByTheFeedAndTheTotals() {
+        val cash = CashbookSnapshot(
+            listOf(
+                manual("o1", CashKind.INCOME, "YER", 100_000, "2026-11-01", CashbookSnapshot.OPENING_BALANCE_CAT),
+                manual("m1", CashKind.INCOME, "YER", 3_000, "2026-11-02", "مبيعات نقدية"),
+            ),
+            mode = Mode.BUSINESS,
+        )
+        val snap = Snapshot(null, listOf("YER"), parties, emptyList())
+        val items = CashbookAggregator.unifiedItems(snap, cash)
+        assertEquals("an opening-balance row is still in the feed", listOf("m1"), items.map { it.id })
+        assertEquals("the opening balance still counts as income", 3_000L, items.filter { it.kind == CashKind.INCOME }.sumOf { it.amountMinor })
+    }
+
+    /** An advance carries the ledger's own purpose onto the cashbox row, so it cannot read as a payment of a bill. */
+    @Test fun anAdvanceKeepsItsPurposeOnTheCashboxRow() {
+        val deposit = LedgerEntryEntity("w1", "R-w1", "PAYMENT", "s1", "PAYABLE", "YER", 5_000, -5_000,
+            "2026-11-12", null, null, 1L, null, null, "t", LedgerEntryEntity.PURPOSE_WALLET_DEPOSIT)
+        val snap = Snapshot(null, listOf("YER"), parties, listOf(deposit))
+        val item = CashbookAggregator.unifiedItems(snap, CashbookSnapshot.EMPTY).single()
+        assertEquals("the advance lost its purpose on the way into the cashbox", LedgerEntryEntity.PURPOSE_WALLET_DEPOSIT, item.purpose)
+        assertEquals("an advance must not change the cash direction", CashKind.EXPENSE, item.kind)
+        assertEquals(5_000L, item.amountMinor)
+    }
+
     @Test fun reversedPaymentStaysInTheFeedMarkedCancelled_andDebtsAreNever() {
         val p1 = payment("p1", "c1", "RECEIVABLE", "YER", 500, "2026-11-10")
         val p2 = payment("p2", "c1", "RECEIVABLE", "YER", 700, "2026-11-11")

@@ -30,6 +30,44 @@ class LedgerRepositoryTest {
     private var idSeq = 0
     private lateinit var cust: String
 
+    /** A cancellation cannot be dated before the payment it undoes, and an edit cannot put the pair out of order either way. */
+    @Test fun aReversalCannotBeDatedBeforeThePaymentItUndoes() {
+        repo.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(1_000), "2026-01-01").ok()
+        val p = repo.recordPayment(cust, Side.RECEIVABLE, "YER", Minor(500), "2026-01-05").ok()
+        val before = repo.reverse(p.id, "2026-01-04")
+        assertTrue("a cancellation dated before its payment must be refused, got " + before, before is Result.Err)
+        assertEquals(LedgerError.ReversalBeforeOriginal, (before as Result.Err).error)
+        // The payment's own day is allowed: the pair is ordered, not separated.
+        val sameDay = repo.reverse(p.id, "2026-01-05")
+        assertTrue("a cancellation on the payment's own day must be accepted, got " + sameDay, sameDay is Result.Ok)
+    }
+
+    /** Editing a date cannot reopen the same hole: the reversal and the payment keep their order whichever one is edited. */
+    @Test fun aDateEditCannotPutACancellationBeforeItsPayment() {
+        val p = repo.recordPayment(cust, Side.RECEIVABLE, "YER", Minor(500), "2026-01-05").ok()
+        val r = repo.reverse(p.id, "2026-01-06").ok()
+        assertEquals("moving the cancellation before its payment must be refused",
+            LedgerError.ReversalBeforeOriginal, (repo.editEntryDate(r.id, "2026-01-04") as Result.Err).error)
+        assertEquals("moving the payment after its cancellation must be refused",
+            LedgerError.ReversalBeforeOriginal, (repo.editEntryDate(p.id, "2026-01-07") as Result.Err).error)
+        // The same day is ordered, not inverted.
+        val sameDay = repo.editEntryDate(r.id, "2026-01-05")
+        assertTrue("a cancellation dated the payment's own day must be accepted, got " + sameDay, sameDay is Result.Ok)
+    }
+
+    /** A cancellation that would reopen a balance on an archived party is refused, and the route back is the restore. */
+    @Test fun cancellingAPaymentOnAnArchivedPartyIsRefusedUntilHeIsBack() {
+        repo.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(500), "2026-01-01").ok()
+        val p = repo.recordPayment(cust, Side.RECEIVABLE, "YER", Minor(500), "2026-01-05").ok()
+        val archived = repo.deleteParty(cust)
+        assertTrue("the party must be archivable with nothing owed, got " + archived, archived is Result.Ok)
+        val refused = repo.reverse(p.id, "2026-01-06")
+        assertTrue("cancelling a payment of an archived party must be refused, got " + refused, refused is Result.Err)
+        assertEquals(LedgerError.PartyArchived, (refused as Result.Err).error)
+        assertTrue(repo.restoreParty(cust) is Result.Ok)
+        assertTrue("with the party back, the cancellation must be allowed", repo.reverse(p.id, "2026-01-06") is Result.Ok)
+    }
+
     @Test fun aDueDateBeforeTheDebtDateIsRefused() {
         // A mistyped year would otherwise make the debt late the instant it is saved.
         val refused = repo.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(100_00), "2026-12-13", due = "2025-12-13")

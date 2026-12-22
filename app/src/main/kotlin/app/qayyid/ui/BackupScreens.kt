@@ -181,6 +181,10 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                 Step.FAILED -> {
                     Text(S.backupFailed, color = t.rust, fontSize = 18.sp, modifier = Modifier.testTag("backup_failed"))
                     failNote?.let { Text(it, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("backup_fail_note")) }
+                    // A failed backup on a book whose budgets file will not open: the reason and the way out are said here, not left to a
+                    // log line. The backup itself no longer fails because of the budgets, so this names the file that is broken and what to
+                    // do about it, beside whatever else failed (main, 22 Dec 2026).
+                    if (budgetsUnreadable) Text(S.backupFailedBudgetsReason, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("backup_fail_budgets"))
                     BigButton(S.back, "bk_back") { key = null; pw = ""; pw2 = ""; step = Step.HOME }
                 }
             }
@@ -240,7 +244,7 @@ fun budgetsClearedByRestore(summary: RestoreSummary?): Boolean = summary?.budget
  * carried no budgets clears the budgets file, and the backup itself worked, so the result says what happened there and
  * then rather than leaving it to a screen he may never open.
  */
-fun restoreDoneLines(cashbookApplied: Boolean, budgetsCleared: Boolean = false, budgetsRefusedUnreadable: Boolean = false, budgetsClearRefusedUnreadable: Boolean = false): List<String> = buildList {
+fun restoreDoneLines(cashbookApplied: Boolean, budgetsCleared: Boolean = false, budgetsRefusedUnreadable: Boolean = false, budgetsClearRefusedUnreadable: Boolean = false, budgetsNotWritten: Boolean = false): List<String> = buildList {
     if (cashbookApplied) add(S.restoredDone) else { add(S.restoredCashNotApplied); add(S.cashFileKept) }
     if (budgetsCleared) add(S.budgetsRestoreCleared)
     // The budgets file there could not be read, so the restore did not replace it: the one thing he must not learn later, on a
@@ -248,6 +252,9 @@ fun restoreDoneLines(cashbookApplied: Boolean, budgetsCleared: Boolean = false, 
     // Two sentences, not one: "the backup's budgets were not written" and "your file could not be read so it was not cleared" are
     // different facts, and a backup with no budgets was being told the first when the second was true.
     if (budgetsRefusedUnreadable) add(if (budgetsClearRefusedUnreadable) S.budgetsRestoreNotCleared else S.budgetsRestoreRefused)
+    // The book came back, the budgets did not, and the old ones stayed: a half-installed restore that says nothing is the one outcome a
+    // merchant cannot discover by looking (main, 22 Dec 2026).
+    if (budgetsNotWritten) add(S.budgetsRestoreNotWritten)
 }
 
 /**
@@ -280,13 +287,21 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
     )
     // And what will happen to the file that is there now: a file this build cannot read is not replaced, and he is told before the
     // tap rather than after it (audit, 20 Dec 2026).
-    if (budgetsUnreadable) Text(S.restoreBudgetsUnreadable, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_budgets_unreadable"))
+    // The announcement is here, on the screen where he can still say no, for both halves: a backup that carries budgets replaces the file,
+    // and a backup that carries none leaves an unreadable file exactly as it is rather than clearing it (main, 22 Dec 2026).
+    if (budgetsUnreadable) Text(
+        if (summary.budgets != null) S.restoreBudgetsUnreadable else S.restoreBudgetsKeptUnreadable,
+        color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_budgets_unreadable"),
+    )
     if (summary.reactivated.isNotEmpty()) Text(restoreReactivatedLine(summary.reactivated)!!, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_reactivated"))
     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
     // A backup with no budgets deletes his, so the button says so and the choice is on the control he presses, not only in the line
     // above it (his words, 19 Dec 2026).
+    // The label says what the tap will do. With an unreadable file and a backup that carries no budgets the restore does NOT delete his
+    // budgets, so the delete label would promise the one thing the commit now refuses.
+    val clearsBudgets = summary.budgets == null && !budgetsUnreadable
     BigButton(
-        if (summary.budgets != null) S.replaceNow else S.restoreAndDeleteBudgets,
+        if (clearsBudgets) S.restoreAndDeleteBudgets else S.replaceNow,
         "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit,
     )
 }
@@ -567,7 +582,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                 RStep.DONE -> {
                     CheckDisc(t.teal)
                     val lines = restoreDoneLines(cashApplied, budgetsCleared = budgetsClearedByRestore(summary), budgetsRefusedUnreadable = ctl.lastBudgetsRefusedUnreadable,
-                        budgetsClearRefusedUnreadable = ctl.lastBudgetsClearRefusedUnreadable)
+                        budgetsClearRefusedUnreadable = ctl.lastBudgetsClearRefusedUnreadable, budgetsNotWritten = ctl.lastBudgetsNotWritten)
                     Text(lines.first(), color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
                     lines.drop(1).forEachIndexed { i, l -> Text(l, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("restored_note_$i")) }
                     BigButton(S.done, "rs_done", onClick = onRestored)

@@ -54,6 +54,12 @@ sealed interface LedgerError {
      * between the two dates is wrong in both directions (deep check, 22 Dec 2026).
      */
     data object ReversalBeforeOriginal : LedgerError
+    /**
+     * The movement belongs to an archived party, and undoing it would put a balance back on someone who is on no list. Archiving is
+     * refused while money is owed, so this is the one path that can reopen a balance on an archived party; it is refused here and the
+     * merchant is told to bring the party back first (deep check, 22 Dec 2026).
+     */
+    data object PartyArchived : LedgerError
     data object AllocationExceedsPayment : LedgerError
     data object AllocationExceedsDebt : LedgerError
     data object AllocationMismatch : LedgerError

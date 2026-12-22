@@ -1396,6 +1396,9 @@ class LedgerRepository(
         // Same rule as recordDebt: nothing is dated after today (owner, 14 Dec 2026).
         if (date > todayIso()) return@tx err(LedgerError.FutureDate)
         if (o.type == EntryType.REVERSAL.name) return@tx err(LedgerError.CannotReverseReversal)
+        // An archived party is on no list: undoing a movement of his would reopen a balance nobody can see, and the debts tab would keep
+        // him out. The merchant is told to bring him back first, which is one tap on the archived-parties screen (deep check, 22 Dec 2026).
+        if (dao.party(o.partyId)?.archivedAt != null) return@tx err(LedgerError.PartyArchived)
         // Not before the movement it undoes: the pair would read as money going out before it came in, and every period between the
         // two dates would be wrong in both directions (deep check, 22 Dec 2026).
         if (date < o.entryDate) return@tx err(LedgerError.ReversalBeforeOriginal)

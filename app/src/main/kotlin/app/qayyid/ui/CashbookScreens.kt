@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -459,18 +460,27 @@ private fun CashCard(
  */
 @Composable
 private fun PeriodRow(c: CashTokens, period: String, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("cash_period_row"),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        listOf(
-            "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
-            "this_month" to S.periodThisMonth, "this_year" to S.cashPeriodSummaryYear,
-            "all" to S.periodAll,
-        ).forEach { (key, label) ->
-            CashFilterChip(c, label, period == key, tag = "cash_period_" + key) { onPick(key) }
+    // The row keeps its scroll, and now says so: with the chips wider than the screen and nothing at the edge, a merchant on a small
+    // phone with a large font saw four chips and had no reason to think a fifth existed (deep check, 22 Dec 2026).
+    val scroll = rememberScrollState()
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(scroll).testTag("cash_period_row"),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(
+                "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
+                "this_month" to S.periodThisMonth, "this_year" to S.cashPeriodSummaryYear,
+                "all" to S.periodAll,
+            ).forEach { (key, label) ->
+                CashFilterChip(c, label, period == key, tag = "cash_period_" + key) { onPick(key) }
+            }
         }
+        if (scroll.canScrollForward) Text(
+            S.cashPeriodMoreRight,
+            color = c.text2, fontSize = 10.5.sp, modifier = Modifier.padding(start = 2.dp).testTag("cash_period_more"),
+        )
     }
 }
 
@@ -633,23 +643,28 @@ private fun CashActionButton(
     heightDp: Int = 38,
     onClick: () -> Unit,
 ) {
+    // The label must survive the largest font. Two buttons in one row share a prefix («إضافة دخل» / «إضافة مصروف») and the word that
+    // tells them apart is the one an ellipsis cut, so at a large font the button grows to a second line instead of truncating, and the
+    // minimum height is the touch target rather than a ceiling (deep check, 22 Dec 2026).
+    val bigFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = bg,
         border = BorderStroke(1.dp, borderColor),
         modifier = modifier
-            .height(heightDp.dp)
+            .heightIn(min = heightDp.dp)
             .let { if (testTag != null) it.testTag(testTag) else it }
             .clickable(onClick = onClick),
     ) {
-        Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = 12.dp, vertical = if (bigFont) 6.dp else 0.dp), contentAlignment = Alignment.Center) {
             Text(
                 label,
                 color = fg,
-                fontSize = 13.5.sp,
+                fontSize = if (bigFont) 12.sp else 13.5.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                maxLines = if (bigFont) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
     }
@@ -1160,8 +1175,12 @@ internal fun CashDateGroupedLedger(
                             }
                             val textCol: @Composable (Modifier) -> Unit = { m ->
                                 Column(m, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    // An advance is not a payment of a bill, and the ledger row says so (purpose = wallet_deposit). The row is
+                                    // titled for what it is; the category underneath still carries the totals it belongs to, so no figure moves
+                                    // (deep check, 22 Dec 2026).
+                                    val title = if (item.purpose == "wallet_deposit") S.cashAdvanceWord else item.category
                                     Text(
-                                        item.category,
+                                        title,
                                         color = if (item.cancelled) c.text2 else c.text,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
@@ -1199,7 +1218,7 @@ internal fun CashDateGroupedLedger(
                             BoxWithConstraints(Modifier.fillMaxWidth()) {
                                 // Match the row's normal icon, padding, gaps and amount limit. If the actual amount
                                 // and title do not share the remainder, use the same stacked row as large text.
-                                val titleWidth = measureText.measure(item.category,
+                                val titleWidth = measureText.measure(if (item.purpose == "wallet_deposit") S.cashAdvanceWord else item.category,
                                     style = textStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1).size.width
                                 val amountWidth = measureText.measure(formatMoney(item.amountMinor, item.currency),
                                     style = textStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,

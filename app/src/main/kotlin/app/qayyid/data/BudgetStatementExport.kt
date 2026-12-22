@@ -650,8 +650,11 @@ object BudgetStatementExport {
         // The income sits on its own line above the KPI cells, not inside them and not appended to the period line: that line
         // is a single drawText that wraps, and appending to it would push the wrapped text into the KPI row below (Fateh's
         // inventory, 22 Dec 2026). The box, the KPI row and the table origin all move together so nothing overlaps.
+        // A closed period is read as of its last day, and the paper says so: the same month on the cashbox applies present cancellation
+        // status, so the two can differ after a later cancellation, and the label is what stops that reading as an arithmetic error.
+        val asOf = if (m.period.end < m.today) " · " + S.budgetAsOfPeriodEnd else ""
         drawText(
-            "${S.budgetIncomeOfPeriod}: ${fmtAmount(m.incomeMinor, m.currency)}",
+            "${S.budgetIncomeOfPeriod}: ${fmtAmount(m.incomeMinor, m.currency)}$asOf",
             M + 12f, CW - 24, tp(9.5f, ink, true), atY = y + 45f,
         )
         val qW = (CW - 24) / 4
