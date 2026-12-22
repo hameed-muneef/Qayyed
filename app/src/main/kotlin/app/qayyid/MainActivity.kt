@@ -1205,7 +1205,11 @@ fun QayyidRoot(
             refusal = currencyRefusal,
             onDismissRefusal = { currencyRefusal = null },
             onToggle = { code, on ->
-                io({ s.setCurrencyEnabled(code, on, cashSnap.entries.count { it.currency == code }) }) { res, _ ->
+                // The counts above come from a substituted empty snapshot when the cashbook could not be read, so a currency that holds
+                // cash rows would look free to switch off and the guard would be weakened by a failure (deep check, 22 Dec 2026). Fail
+                // closed: with no readable cashbook there is no honest count, so the switch is refused and the reason is said.
+                if (cashError != null) currencyRefusal = S.currencyNeedsCashRead
+                else io({ s.setCurrencyEnabled(code, on, cashSnap.entries.count { it.currency == code }) }) { res, _ ->
                     if (res is app.qayyid.domain.Result.Err) currencyRefusal = res.error
                 }
             },

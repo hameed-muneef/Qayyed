@@ -1060,6 +1060,8 @@ object S {
     /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: there are more period chips off the right edge. */
     /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: these period figures stop at the period's last day. */
     /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the Debts figure is a credit AFTER open invoices, and the held amount. */
+    /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the cashbook cannot be read, so no currency is switched off or on. */
+    const val currencyNeedsCashRead = "تعذّرت قراءة الصندوق، فلا يمكن تغيير العملات الآن: قد تكون هناك حركات نقدية بعملة تريد إيقافها. أعد المحاولة بعد أن يُقرأ الصندوق."
     const val debtsCreditAfterInvoices = "بعد خصم الفواتير المفتوحة"
     const val debtsWalletHeld = "المحفوظ في المحفظة:"
     /** COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: a wallet deposit is an advance, not a payment of a bill. */

@@ -391,8 +391,18 @@ class CashbookFiles(
             }
             return snap
         }
+        // Nothing to read and no copy that reads. Two very different states looked identical here: a book that never had a cashbook,
+        // and a book whose cashbook is GONE with nothing to recover it from. The second is the merchant's money and it must be said, not
+        // shown as an empty till (deep check, 22 Dec 2026). The marker is written on the first save, so a book that never saved one stays
+        // silent and only a book that had a cashbook can raise this.
+        if (everSaved.exists()) {
+            throw CashbookUnreadableException("the cashbook file is missing and no readable copy was found", false)
+        }
         return CashbookSnapshot.emptyFor(mode)
     }
+
+    /** Written on the first successful save: the one fact that tells "never had a cashbook" from "had one and it is gone". */
+    private val everSaved = File(dir, "$base.enc.saved")
 
     private fun migrateLegacy(f: File): CashbookSnapshot {
         val snap = try { CashbookCodec.fromMap(CashbookCodec.parse(f.readText(Charsets.UTF_8)), legacy = true, mode = mode) }
@@ -434,7 +444,11 @@ class CashbookFiles(
     private fun replaceMain() {
         // A leftover aside from an earlier fallback is stale once a replace has gone through: delete it, so it can never be
         // offered later in place of a newer file.
-        if (rename(tmp, main)) { aside.delete(); keep.delete(); return }
+        if (rename(tmp, main)) {
+            // The marker that makes a later missing file say "gone" instead of "empty". Failure to write it is not a reason to fail the save.
+            runCatching { if (!everSaved.exists()) everSaved.writeBytes(ByteArray(0)) }
+            aside.delete(); keep.delete(); return
+        }
         // While the current file is missing the aside may be the only whole copy left: it is kept.
         if (main.exists()) aside.delete()
         if (main.exists()) check(rename(main, aside)) { "could not replace the cashbook file (the current file is untouched)" }

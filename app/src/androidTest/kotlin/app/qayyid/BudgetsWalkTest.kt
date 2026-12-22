@@ -2436,6 +2436,50 @@ class BudgetsWalkTest {
     }
 
     /**
+     * The cashbook at 320dp and font 2.0, as pixels.
+     *
+     * Four findings are measured, not device-tested: the two action buttons sharing a prefix, the period row with nothing saying it
+     * continues, and a long figure cut in the analysis and in the export preview. This case seeds a figure long enough to be cut, opens
+     * the screen at 2.0 and photographs it. Presence is asserted; the layout is for a person to look at, and a frame that shows the
+     * problem is not there means the finding was not a 2.0 problem.
+     */
+    @Test fun theCashbookAtDoubleTheFontSizeIsPhotographed() {
+        deviceShape("double-font-cashbook")
+        freshPersonalBook()
+        val (currency, catA, _) = seedSpending()
+        // Nine digits and a fraction: the shape that lost its tail to an ellipsis in the analysis and in the export preview.
+        val incomeCat = (ctx as QayyidApp).cashbook.snapshot().categoriesFor(CashKind.INCOME).first()
+        (ctx as QayyidApp).cashbook.addEntry(CashKind.INCOME, incomeCat, currency, 99_999_999_99L, today, "دفعة كبيرة")
+        relaunch()
+        setScreen(fontScale = 2.0f)
+        relaunch()
+        click("tab_4")
+        rule.expectTagShown("menu_cashbook", "the More screen did not open")
+        click("menu_cashbook")
+        waitTag("cash_period_row")
+        settle()
+        // 12: both action buttons, each with the whole of its label.
+        rule.expectTagShown("home_add_income", "the income action is not on the glass at 2.0")
+        rule.expectTagShown("home_add_expense", "the expense action is not on the glass at 2.0")
+        settle()
+        shot("cashbook_2_0_actions")
+        // 13: the period row, and the cue that there is more of it.
+        shot("cashbook_2_0_periods")
+        // 14: the analysis with the long figure.
+        if (hasSafe("cash_card_analytics")) {
+            click("cash_card_analytics")
+            settle()
+            shot("cashbook_2_0_analysis")
+        }
+        // And the export preview with the same figure.
+        if (hasSafe("cashbook_toggle_export")) {
+            click("cashbook_toggle_export")
+            settle()
+            shot("cashbook_2_0_export_preview")
+        }
+    }
+
+    /**
      * At font scale 2.0 on a 320dp window no two blocks in the new-budget dialog share space. Presence was never the question: the
      * three income figures were each one displayed node and still lay across the currency note and the date row, because the block
      * sat beside the scrolling column instead of in it (run 50972118214's 2.0 frames, main's reading 22 Dec 2026). This case fails on

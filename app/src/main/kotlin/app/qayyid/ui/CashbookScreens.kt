@@ -2168,7 +2168,10 @@ fun CashbookScreen(
                                     ) {
                                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(lbl, color = c.text2, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(value, color = col, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            // The net figure is the longest cell - «فائض»/«عجز» plus the currency - so an ellipsis cut it first and the
+                                            // cell showed a number that was not the number. It shrinks to fit instead, and the exported files are
+                                            // untouched: this was a screen and preview problem only (deep check, 22 Dec 2026).
+                                            FitAmountText(value, col, 13f, FontWeight.ExtraBold)
                                         }
                                     }
                                 }
@@ -2319,15 +2322,16 @@ fun CashbookScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Column(Modifier.weight(1f)) {
                                         Text("المدخولات", color = c.text3, fontSize = 10.5.sp)
-                                        Text(formatMoney(sec.incomeMinor, activeExportCur), color = c.inc, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                        FitAmountText(formatMoney(sec.incomeMinor, activeExportCur), c.inc, 12.5f, FontWeight.ExtraBold)
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text("المصروفات", color = c.text3, fontSize = 10.5.sp)
-                                        Text(formatMoney(sec.expenseMinor, activeExportCur), color = c.exp, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                        FitAmountText(formatMoney(sec.expenseMinor, activeExportCur), c.exp, 12.5f, FontWeight.ExtraBold)
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text("الصافي", color = c.text3, fontSize = 10.5.sp)
-                                        Text(netText(sec.netMinor, activeExportCur), color = if (sec.netMinor >= 0) c.text else c.exp, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Rtl))
+                                        // The preview's net figure is the one that was cut: it fits now, and the file it previews is unchanged.
+                                        FitAmountText(netText(sec.netMinor, activeExportCur), if (sec.netMinor >= 0) c.text else c.exp, 12.5f, FontWeight.ExtraBold)
                                     }
                                 }
                             }
