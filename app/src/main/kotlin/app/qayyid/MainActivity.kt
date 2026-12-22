@@ -1070,7 +1070,8 @@ fun QayyidRoot(
                             .getOrDefault(0)
                     } else 0
                     withContext(Dispatchers.Main.immediate) {
-                        if (planned > 0) toast(S.cashCategoryInUseByBudget(planned))
+                        val refusal = categoryDeleteRefusal(used, planned)
+                        if (refusal != null) toast(refusal)
                         else cashRun({ app.cashbook.removeCategory(kind, name) })
                     }
                 }
@@ -1358,4 +1359,18 @@ internal fun isBoxFileIntent(action: String?, uri: String?, type: String?): Bool
 private fun boxFileUri(intent: android.content.Intent?): android.net.Uri? {
     if (intent == null) return null
     return if (isBoxFileIntent(intent.action, intent.data?.toString(), intent.type)) intent.data else null
+}
+
+/**
+ * Why a category cannot be deleted, or null when it can.
+ *
+ * Two counts, two sentences, and the order matters: a category with cashbook rows is refused with the number of rows, which is
+ * the sentence he has read since 17 Dec 2026, and a category a budget line still names is refused with the number of lines,
+ * because renaming moves those lines and deleting would leave them pointing at a name the book no longer offers (main's sweep,
+ * 22 Dec 2026). Pure, so a JVM case can hold both without a screen.
+ */
+fun categoryDeleteRefusal(entries: Int, budgetLines: Int): String? = when {
+    entries > 0 -> S.cashCategoryInUse(entries)
+    budgetLines > 0 -> S.cashCategoryInUseByBudget(budgetLines)
+    else -> null
 }

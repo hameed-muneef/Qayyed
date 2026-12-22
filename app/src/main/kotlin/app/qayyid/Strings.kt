@@ -1114,6 +1114,12 @@ object S {
      */
     fun budgetOverIncome(amount: String) =
         "المخطط يتجاوز ما دخل الصندوق في هذه الفترة بمقدار " + amount + ". الحفظ مسموح، وقد يكون الداخل لم يُسجَّل بعد."
+    /**
+     * COMPOSED BY THE AGENT (22 Dec 2026) for the owner to reword: the same warning with no figure in it, for the card and the
+     * dialog, where the three figures above already carry the signed shortfall. Saying it in the cell and again in the sentence was
+     * the same gap twice; the cell keeps the number, so the sentence says it in words.
+     */
+    const val budgetOverIncomeWords = "المخطط أكبر من الداخل في هذه الفترة. الحفظ مسموح، وقد يكون الداخل لم يُسجَّل بعد."
     const val budgetStateOver = "تجاوزت الميزانية"
     const val budgetStateAhead = "الإنفاق أسرع من الفترة"
     const val budgetStateOnPace = "الإنفاق داخل الفترة"

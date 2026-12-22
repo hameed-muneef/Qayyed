@@ -264,43 +264,6 @@ internal fun groupedAmountInput(raw: String, currency: String, cursor: Int): Gro
     return GroupedAmount(grouped, i)
 }
 
-/** True when [raw] carries a separator that thousands grouping would not put there. */
-internal fun malformedSeparator(raw: String): Boolean {
-    val n = app.qayyid.domain.Digits.toAscii(raw).replace('\u066C', ',')
-    if (!n.contains(',')) return false
-    if (n.substringAfter('.', "").contains(',')) return true
-    return !validThousands(n.substringBefore('.'))
-}
-
-/** True when [raw] carries more decimals than [currency] has. */
-internal fun overlongFraction(raw: String, currency: String): Boolean {
-    val frac = app.qayyid.domain.Digits.toAscii(raw).substringAfter('.', "")
-    return frac.count { it.isDigit() } > app.qayyid.domain.Currencies.exponent(currency)
-}
-
-/**
- * A change that arrives as a paste or a fill and cannot be read as money is refused whole, so the field keeps what it had:
- * a pasted "12,5" is never turned into 125, and a pasted "1,234.567" in a two-decimal currency is never shortened to
- * "1,234.56". Nothing is saved that the merchant did not type.
- *
- * Typing keeps the rules it always had. A single added character is a keystroke: an extra decimal digit is still dropped by
- * the sanitiser, and a digit typed at the end of a grouped figure ("1,234" + "5" reads "1,2345") is accepted and regrouped.
- * A deletion is always allowed, because it leaves a comma that no longer groups ("1,23") and that has to stay editable.
- */
-internal fun refusesPastedAmount(previous: String, raw: String, currency: String): Boolean {
-    if (raw.length <= previous.length + 1) return false
-    if (overlongFraction(raw, currency)) return true
-    return malformedSeparator(raw) && malformedSeparator(raw.dropLast(1))
-}
-
-/** The one character [raw] has that [previous] does not, when exactly one was inserted, or null. */
-internal fun insertedChar(previous: String, raw: String): Char? {
-    if (raw.length != previous.length + 1) return null
-    var i = 0
-    while (i < previous.length && raw[i] == previous[i]) i++
-    return raw.getOrNull(i)
-}
-
 /** Why an amount field would not take a change. The cause is kept so the field can say which one it was. */
 internal enum class AmountRefusal { NONE, FRACTION, NO_DECIMALS, SEPARATOR, NOT_MONEY }
 

@@ -2552,4 +2552,40 @@ class BudgetsWalkTest {
         val id = tagsUnder("budgets_list").first { it.startsWith("budget_card_") }.removePrefix("budget_card_")
         rule.expectTextContains("budget_state_" + id, S.budgetStateEnded, "an ended period does not read as ended on its card")
     }
+
+    /**
+     * The cashbox amount field takes a long figure whole. This is the bug he reported - the field stopped him at four digits - and
+     * until now the fix was held by JVM cases on the rule helper and by nothing that drives a field.
+     *
+     * Said plainly about what this proves: the harness types through InsertTextAtCursor, one insertion of the whole string, not a
+     * real IME's keystroke sequence (HarnessActions.kt:164-173). So this holds that the field keeps exactly what arrived and saves it
+     * whole; the keystroke-by-keystroke drift is held by the rule's own cases, not by this one.
+     */
+    @Test fun theCashboxAmountFieldKeepsALongFigureWhole() {
+        deviceShape("cash-amount-long")
+        freshPersonalBook()
+        val (currency, _, _) = seedSpending()
+        val qApp = ctx as QayyidApp
+        var unit = 1L
+        repeat(Currencies.exponent(currency)) { unit *= 10 }
+        val typedMinor = 1_234_567L * unit
+        relaunch()
+        click("tab_4")
+        waitTag("menu_cashbook")
+        click("menu_cashbook")
+        rule.waitUntil(20_000) { hasSafe("cashbook_add_expense") }
+        settle()
+        click("cashbook_add_expense")
+        waitTag("cash_amount_input")
+        settle()
+        clearAndType("cash_amount_input", "1234567")
+        settle()
+        // The value is what was typed, with no separators the app put there: that is the rule that keeps the keyboard's own text
+        // intact, and a field that rewrites it is how digits stop arriving.
+        rule.expectTextContains("cash_amount_input", "1234567", "the cashbox amount field did not keep the figure as typed")
+        click("save_cash_entry")
+        rule.waitUntil(20_000) {
+            runCatching { qApp.cashbook.snapshot().entries.any { it.kind == CashKind.EXPENSE && it.amountMinor == typedMinor } }.getOrDefault(false)
+        }
+    }
 }
