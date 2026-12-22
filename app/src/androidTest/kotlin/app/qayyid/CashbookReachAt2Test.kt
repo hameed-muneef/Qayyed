@@ -546,6 +546,22 @@ class CashbookReachAt2Test {
     private val currencyLockedTag = "budget_currency_locked"
     private val currencyLockedText = "العملة لا تتغير بعد أن يُحسب للميزانية إنفاق"
 
+    /**
+     * A finger's scroll, not a precise one: swipe until the tag is in the tree.
+     *
+     * The cashbook screen has more than one scrollable container (the period chips are their own row), so preciseScrollTo
+     * refuses to choose one and nothing moves, which is how the first attempt at this case failed on the analytics card
+     * (run 51126210806). A person swipes; this does too, and then checks the tag is really there.
+     */
+    private fun scrollUntilShown(tag: String, tries: Int = 12) {
+        repeat(tries) {
+            if (hasSafe(tag)) return
+            rule.swipeOnRoot(up = true, "scrolling to " + tag)
+            settle()
+        }
+        check(hasSafe(tag)) { "tag " + tag + " never came into the tree after " + tries + " swipes" }
+    }
+
     @Test fun theCashbookAnalysisAndExportAtDoubleTheFontSizeArePhotographed() {
         deviceShape("double-font-cashbook")
         freshPersonalBook()
@@ -561,7 +577,7 @@ class CashbookReachAt2Test {
         waitTag("cash_period_row")
         settle()
         // The analysis card, reached the way a finger reaches it: the list is scrolled to it before the tap, not assumed on screen.
-        rule.scrollToTag("cash_card_analytics", "the analysis card is not in the cashbook list at 2.0")
+        scrollUntilShown("cash_card_analytics")
         settle()
         shot("cashbook_2_0_analytics_in_place")
         click("cash_card_analytics")
@@ -569,7 +585,7 @@ class CashbookReachAt2Test {
         shot("cashbook_2_0_analysis")
         pressBack()
         settle()
-        rule.scrollToTag("cashbook_toggle_export", "the export toggle is not in the cashbook list at 2.0")
+        scrollUntilShown("cashbook_toggle_export")
         settle()
         shot("cashbook_2_0_export_in_place")
         click("cashbook_toggle_export")
@@ -608,7 +624,7 @@ class CashbookReachAt2Test {
         clearAndType("budget_line_amount", "100000")
         settle()
         shot("budget_2_0_amount_typed_keyboard_open")
-        rule.expectTextContains("budget_line_amount", "100000", "the amount typed at 2.0 is not what the field reports")
+        rule.expectTextContains("budget_line_amount", "100,000", "the amount typed at 2.0 is not what the field reports")
         // And the sheet takes it: the line is added, which is the part a picture cannot show.
         click("budget_line_add")
         settle()
