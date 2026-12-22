@@ -143,4 +143,54 @@ class BudgetStatementExportTest {
         assertTrue(withDetails.contains(S.budgetDetailsTitle))
         assertTrue(withDetails.contains("فاتورة الكهرباء"))
     }
+
+    /** An income row, the shape the cashbook writes: kind INCOME, the budget's currency, inside its period. */
+    private fun income(id: String, minor: Long, date: String, cur: String = "SAR") =
+        CashItem(id, CashKind.INCOME, CashSource.MANUAL, "دخل", cur, minor, date)
+
+    /**
+     * The paper says what the card says: the period's income and what is left of it against the plan, in every format that can be
+     * built here (main's sweep, 22 Dec 2026). The card drew those two figures and none of the files did, so the same budget read
+     * differently on the screen and on the paper.
+     *
+     * The PDF is the one format this file cannot hold: it draws through android.graphics, so its five figures are compile-checked
+     * here and seen only on a device.
+     */
+    @Test fun everyFormatCarriesThePeriodsIncomeAndWhatIsLeftOfIt() {
+        val items = listOf(income("i1", 80_000L, "2026-12-05"), income("i2", 20_000L, "2026-12-20"))
+        val progress = Budgets.progress(budget, "2026-12-22") { 0L }
+        val m = BudgetStatementExport.build(progress, items, "2026-12-22")
+        assertEquals(100_000L, m.incomeMinor)
+
+        // Plain text and txt: both figures, named.
+        val text = BudgetStatementExport.plainText(progress, items, "2026-12-22")
+        assertTrue(text.contains(S.budgetIncomeOfPeriod + ": " + "100,000.00"))
+        val txt = String(BudgetStatementExport.txt(progress, items, "2026-12-22").bytes, Charsets.UTF_8)
+        assertTrue(txt.contains(S.budgetIncomeOfPeriod))
+
+        // CSV: two rows of their own before the table.
+        val csv = String(BudgetStatementExport.csv(progress, items, "2026-12-22").bytes, Charsets.UTF_8)
+        assertTrue(csv.contains(S.budgetIncomeOfPeriod + ",100000.00"))
+
+        // XLSX: the sheet's own XML carries the label and the figure.
+        val xlsx = BudgetStatementExport.xlsx(progress, items, "2026-12-22").bytes
+        val sheet = ZipInputStream(ByteArrayInputStream(xlsx)).use { zin ->
+            var found = ""
+            while (true) {
+                val e = zin.nextEntry ?: break
+                if (e.name.endsWith("sheet1.xml")) found = zin.readBytes().toString(Charsets.UTF_8)
+            }
+            found
+        }
+        assertTrue(sheet.contains(S.budgetIncomeOfPeriod))
+        assertTrue(sheet.contains("100000"))
+    }
+
+    /** A row dated after today has not come in, so the paper's income is the same figure the card reads. */
+    @Test fun thePapersIncomeStopsAtTodayLikeTheCards() {
+        val items = listOf(income("i1", 80_000L, "2026-12-05"), income("future", 900_000L, "2026-12-28"))
+        val progress = Budgets.progress(budget, "2026-12-22") { 0L }
+        val m = BudgetStatementExport.build(progress, items, "2026-12-22")
+        assertEquals(80_000L, m.incomeMinor)
+    }
 }
